@@ -1,5 +1,6 @@
 import { getSearchStatus } from '@prosekit/extensions/search'
-import { describe, expect, it } from 'vitest'
+import { Selection } from '@prosekit/pm/state'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
 import { LINK_URI_MARK_CLASS } from '../class-names.ts'
@@ -15,6 +16,10 @@ function setupFind(markdown: string): Fixture {
 function getSelectedText(fixture: Fixture): string {
   const { from, to } = fixture.state.selection
   return fixture.state.doc.textBetween(from, to)
+}
+
+function moveCaretToEnd(fixture: Fixture): void {
+  fixture.view.dispatch(fixture.state.tr.setSelection(Selection.atEnd(fixture.doc)))
 }
 
 describe('find over hidden source', () => {
@@ -38,5 +43,42 @@ describe('find over hidden source', () => {
 
     expect(getSearchStatus(fixture.state)).toEqual({ total: 1, active: 1 })
     expect(getSelectedText(fixture)).toBe('Shown label')
+  })
+})
+
+describe('find while the document changes', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('pauses the matches on a change and resumes them without a selection change', () => {
+    using fixture = setupFind('one two one')
+    const { editor } = fixture
+    editor.commands.setSearchQuery({ search: 'one', literal: true })
+    moveCaretToEnd(fixture)
+
+    editor.commands.insertText({ text: ' one' })
+    expect(getSearchStatus(fixture.state)).toEqual({ total: 0, active: 0 })
+
+    vi.runOnlyPendingTimers()
+    expect(getSearchStatus(fixture.state)).toEqual({ total: 3, active: 0 })
+    expect(fixture.state.selection.empty).toBe(true)
+  })
+
+  it('walks the matches at once after a change', () => {
+    using fixture = setupFind('one two one')
+    const { editor } = fixture
+    editor.commands.setSearchQuery({ search: 'one', literal: true })
+    moveCaretToEnd(fixture)
+    editor.commands.insertText({ text: ' one' })
+
+    editor.commands.resumeFind()
+    editor.commands.findPrev()
+
+    expect(getSearchStatus(fixture.state)).toEqual({ total: 3, active: 3 })
   })
 })

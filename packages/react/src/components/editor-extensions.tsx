@@ -1,5 +1,5 @@
 import {
-  defineSearchStatusHandler,
+  defineFindStatusHandler,
   updateEditorConfig,
   type EditorConfig,
   type EditorExtension,
@@ -56,7 +56,7 @@ export function EditorExtensions({
   )
   useExtension(
     useMemo(
-      () => (onSearchChange ? defineSearchStatusHandler(onSearchChange) : null),
+      () => (onSearchChange ? defineFindStatusHandler(onSearchChange) : null),
       [onSearchChange],
     ),
   )

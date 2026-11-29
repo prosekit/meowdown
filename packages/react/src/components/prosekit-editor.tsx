@@ -706,9 +706,11 @@ export function ProseKitEditor({
       editor.commands.discardPendingReplacement()
     }
     function findNext(): void {
+      editor.commands.resumeFind()
       editor.commands.findNext()
     }
     function findPrevious(): void {
+      editor.commands.resumeFind()
       editor.commands.findPrev()
     }
     return {
