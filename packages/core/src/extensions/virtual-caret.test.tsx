@@ -75,10 +75,10 @@ describe('virtual caret rendering', () => {
     using fixture = setupMode('hide', '<a>hello world')
     void fixture
     await expect.element(caret).toBeVisible()
-    const start = Number.parseFloat(getCaretElement().style.left)
+    const start = new DOMMatrixReadOnly(getCaretElement().style.transform).e
     await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
     await expect.element(caret).toBeVisible()
-    const moved = Number.parseFloat(getCaretElement().style.left)
+    const moved = new DOMMatrixReadOnly(getCaretElement().style.transform).e
     expect(moved).toBeGreaterThan(start)
   })
 
@@ -152,7 +152,7 @@ describe('virtual caret geometry next to hidden runs (hide mode)', () => {
       using fixture = setupMode('hide', text)
       void fixture
       await expect.element(caret).toBeVisible()
-      return Number.parseFloat(getCaretElement().style.left)
+      return new DOMMatrixReadOnly(getCaretElement().style.transform).e
     }
     const contentEdge = await measureLeftAt('foo **bold<a>** bar')
     const outerEdge = await measureLeftAt('foo **bold**<a> bar')
