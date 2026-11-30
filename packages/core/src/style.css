@@ -439,6 +439,8 @@
 
   .md-virtual-caret-layer .md-virtual-caret {
     position: absolute;
+    top: 0;
+    left: 0;
     display: none;
     /* Pinned so a host `*` box-sizing reset (Tailwind preflight) cannot
      * change the box math. */
@@ -450,10 +452,11 @@
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
+    /* The position is a transform so the glide runs on the compositor. */
     transition:
-      left var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1),
-      top var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1),
+      transform var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1),
       height var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1);
+    will-change: transform;
   }
 
   @media (prefers-reduced-motion: reduce) {

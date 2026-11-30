@@ -201,8 +201,11 @@ class VirtualCaretView implements PluginView {
     const skipGlide = wasHidden || getIsPointerSelection()
     if (skipGlide) this.#caret.style.transitionProperty = 'none'
     this.#caret.style.visibility = ''
-    this.#caret.style.left = `${rect.left}px`
-    this.#caret.style.top = `${rect.top}px`
+    // A transform at a fractional device pixel draws a blurred bar.
+    const pixelRatio = this.#document.defaultView?.devicePixelRatio ?? 1
+    const x = Math.round(rect.left * pixelRatio) / pixelRatio
+    const y = Math.round(rect.top * pixelRatio) / pixelRatio
+    this.#caret.style.transform = `translate(${x}px, ${y}px)`
     this.#caret.style.height = `${rect.height}px`
     view.dom.setAttribute(DATA_ATTRIBUTE, '')
     if (skipGlide) {
