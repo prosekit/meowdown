@@ -1,5 +1,12 @@
 # @meowdown/react
 
+## 0.85.2
+
+### Patch Changes
+
+- Updated dependencies [[`00a3d4d`](https://github.com/prosekit/meowdown/commit/00a3d4deae99cabdcd9f4fe58c81574f3bb447c6)]:
+  - @meowdown/core@0.85.1
+
 ## 0.85.1
 
 ### Patch Changes
