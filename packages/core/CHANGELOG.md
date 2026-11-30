@@ -1,5 +1,11 @@
 # @meowdown/core
 
+## 0.85.1
+
+### Patch Changes
+
+- [#792](https://github.com/prosekit/meowdown/pull/792) [`00a3d4d`](https://github.com/prosekit/meowdown/commit/00a3d4deae99cabdcd9f4fe58c81574f3bb447c6) Thanks [@ocavuebot](https://github.com/ocavuebot)! - The virtual caret now moves with a `transform` transition, so its glide stays smooth while the main thread is busy.
+
 ## 0.85.0
 
 ### Minor Changes
