@@ -6,7 +6,6 @@ export {
 } from '@prosekit/extensions/code-block'
 export { definePlaceholder, type PlaceholderOptions } from '@prosekit/extensions/placeholder'
 export {
-  defineSearchStatusHandler,
   getSearchStatus,
   type SearchStatus,
   type SearchStatusHandler,
@@ -62,6 +61,7 @@ export {
   type FileInfoResolver,
   type FileViewOptions,
 } from './extensions/file-view.ts'
+export { defineFindStatusHandler } from './extensions/find.ts'
 export { defineFollowLinkHandler, type FollowLinkHandlers } from './extensions/follow-link.ts'
 export { getLinkUnitAt, type LinkUnit } from './extensions/get-link-unit-at.ts'
 export { defineHTMLComment, type MeowdownHTMLCommentAttrs } from './extensions/html-comment.ts'
