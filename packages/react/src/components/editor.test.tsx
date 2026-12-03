@@ -159,6 +159,44 @@ describe('MarkdownEditor', () => {
     await expect.element(screen.getByText('AHi!')).toBeInTheDocument()
   })
 
+  it('supports a function selection hint', async () => {
+    const ref = createRef<EditorHandle>()
+    const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown={'Hi\n\nBye'} />)
+    await expect.element(screen.getByText('Hi')).toBeInTheDocument()
+
+    await pmRoot.click()
+    ref.current?.setSelection((doc) => {
+      const position = doc.child(0).nodeSize - 1
+      return { type: 'text', anchor: position, head: position }
+    })
+    await userEvent.keyboard('!')
+    await expect.element(screen.getByText('Hi!')).toBeInTheDocument()
+
+    ref.current?.setSelection(() => 'end')
+    await userEvent.keyboard('?')
+    await expect.element(screen.getByText('Bye?')).toBeInTheDocument()
+  })
+
+  it('starts with the initialSelection', async () => {
+    const ref = createRef<EditorHandle>()
+    const screen = await render(
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown={'# Hello\n\nWorld'}
+        initialSelection={(doc) => {
+          const position = doc.child(0).nodeSize - 1
+          return { type: 'text', anchor: position, head: position }
+        }}
+      />,
+    )
+    await expect.element(screen.getByText('Hello')).toBeInTheDocument()
+    expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 6, head: 6 })
+
+    ref.current?.focus()
+    await userEvent.keyboard('!')
+    await expect.element(screen.getByText('Hello!')).toBeInTheDocument()
+  })
+
   it('clamps out-of-range selection hints without throwing', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
