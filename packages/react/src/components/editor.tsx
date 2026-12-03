@@ -71,6 +71,12 @@ export interface EditorProps {
   initialMarkdown?: string | undefined
 
   /**
+   * The initial selection of the editor. Only the value provided on the first
+   * render is used, and only when the editor has initial content.
+   */
+  initialSelection?: SelectionHint | undefined
+
+  /**
    * Edit a single paragraph of inline Markdown. Read on mount.
    */
   singleParagraph?: boolean | undefined
@@ -485,6 +491,7 @@ export interface EditorProps {
 export function MarkdownEditor({
   mode = 'focus',
   initialMarkdown,
+  initialSelection,
   singleParagraph,
   referenceDefinitions,
   onDocChange,
@@ -646,6 +653,7 @@ export function MarkdownEditor({
         ref={childRef}
         markMode={mode}
         initialMarkdown={initialMarkdown}
+        initialSelection={initialSelection}
         singleParagraph={singleParagraph}
         referenceDefinitions={referenceDefinitions}
         onDocChange={onDocChange}

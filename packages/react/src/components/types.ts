@@ -6,11 +6,17 @@ import type {
   TypedEditor,
 } from '@meowdown/core'
 import type { SelectionJSON } from '@prosekit/core'
+import type { EditorNode } from '@prosekit/pm/model'
 
 /**
- * A selection to restore: an exact JSON selection, or a document edge.
+ * A selection to restore: an exact JSON selection, a document edge, or a
+ * function that returns one of them for the given document.
  */
-export type SelectionHint = SelectionJSON | 'start' | 'end'
+export type SelectionHint =
+  | SelectionJSON
+  | 'start'
+  | 'end'
+  | ((doc: EditorNode) => SelectionJSON | 'start' | 'end')
 
 /**
  * The current Markdown and selection. Selection positions are in the mounted

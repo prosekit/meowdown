@@ -81,6 +81,7 @@ import { WikilinkMenu } from './wikilink-menu.tsx'
 // Selections coming through `setState` are hints: restore them exactly when
 // possible, otherwise clamp to the nearest valid text selection.
 function resolveSelection(doc: EditorNode, selection: SelectionHint): Selection {
+  if (typeof selection === 'function') selection = selection(doc)
   if (selection === 'start') return Selection.atStart(doc)
   if (selection === 'end') return Selection.atEnd(doc)
   try {
@@ -140,6 +141,11 @@ export interface ProseKitEditorProps {
    * first render is used; later changes are ignored.
    */
   initialMarkdown?: string
+  /**
+   * The initial selection of the editor. Read on first render, and only when
+   * the editor has initial content.
+   */
+  initialSelection?: SelectionHint
   /**
    * Edit one paragraph of inline Markdown. Typed block prefixes stay literal
    * and the `[[` / `#` menus and substitutions keep working. The initial
@@ -412,6 +418,7 @@ export interface ProseKitEditorProps {
 export function ProseKitEditor({
   markMode = 'focus',
   initialMarkdown,
+  initialSelection,
   singleParagraph = false,
   referenceDefinitions,
   onDocChange,
@@ -575,11 +582,10 @@ export function ProseKitEditor({
         : union(baseExtension, defineCodeBlockView(CodeBlockView))
     const editor: TypedEditor = createEditor({ extension })
     if (initialMarkdown || singleParagraph) {
-      editor.setContent(
-        singleParagraph
-          ? paragraphMarkdownToDoc(initialMarkdown ?? '', editor.nodes)
-          : markdownToDoc(initialMarkdown ?? '', { nodes: editor.nodes, frontmatter }),
-      )
+      const doc = singleParagraph
+        ? paragraphMarkdownToDoc(initialMarkdown ?? '', editor.nodes)
+        : markdownToDoc(initialMarkdown ?? '', { nodes: editor.nodes, frontmatter })
+      editor.setContent(doc, initialSelection && resolveSelection(doc, initialSelection))
     }
     return editor
   })
