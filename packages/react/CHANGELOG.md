@@ -1,5 +1,11 @@
 # @meowdown/react
 
+## 0.85.4
+
+### Patch Changes
+
+- [#799](https://github.com/prosekit/meowdown/pull/799) [`cd2b1b7`](https://github.com/prosekit/meowdown/commit/cd2b1b7f8dc4822fe806bfe1ba26f26d8478e474) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Add the `initialSelection` prop, and let a `SelectionHint` be a function that receives the document.
+
 ## 0.85.3
 
 ### Patch Changes
