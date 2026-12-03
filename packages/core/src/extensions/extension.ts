@@ -23,6 +23,7 @@ import { defineClipboard } from './clipboard/clipboard.ts'
 import { defineCodeBlockSyntaxHighlight } from './code-block-highlight.ts'
 import { defineCodeBlock } from './code-block.ts'
 import { defineEditorCommands } from './commands.ts'
+import { defineCompositionStart } from './composition-start.ts'
 import { defineCrossEditorDrag } from './cross-editor-drag.ts'
 import { getEditorConfig } from './editor-config-getter.ts'
 import type { EditorConfig } from './editor-config-types.ts'
@@ -170,6 +171,7 @@ function defineEditorExtensionImpl(options: EditorExtensionOptions) {
     defineClipboard(),
     defineScrollToSelection(),
     defineHiddenRunCaret(),
+    defineCompositionStart(),
     defineSystemSubstitutionGuard(),
     defineAtomMarkNavigation({
       marks: ATOM_SOURCE_MARK_NAMES.map((name) => ({ name, modes: ['hide', 'focus', 'show'] })),
