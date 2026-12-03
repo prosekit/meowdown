@@ -60,6 +60,7 @@
     "prosemirror-enter-rules": "^0.1.6",
     "prosemirror-flat-list": "^0.7.4",
     "prosemirror-highlight": "^0.16.0",
+    "prosemirror-safari-ime-span": "^1.0.4",
     "rehype-remark": "^10.0.1",
     "remark-gfm": "^4.0.1",
     "remark-stringify": "^11.0.0",

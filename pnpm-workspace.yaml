@@ -24,6 +24,7 @@ minimumReleaseAgeExclude:
   - eslint-plugin-ocavue
   - vitest-browser-commands
   - prosemirror-flat-list
+  - prosemirror-safari-ime-span
 
 allowBuilds:
   esbuild: false
