@@ -1,5 +1,15 @@
 # @meowdown/core
 
+## 0.85.2
+
+### Patch Changes
+
+- [#796](https://github.com/prosekit/meowdown/pull/796) [`f389f03`](https://github.com/prosekit/meowdown/commit/f389f03eb2a9fd960aaadfacfd16d1d090e6389d) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Fixed Safari ending an IME composition early and leaving its text selected.
+
+- [#798](https://github.com/prosekit/meowdown/pull/798) [`a6fd50f`](https://github.com/prosekit/meowdown/commit/a6fd50fd64b6c267e56b1bcbf95eaaa37b52f033) Thanks [@ocavue](https://github.com/ocavue)! - Fix IME composition after soft line breaks and with pre-existing stored marks or uneditable elements before marked text.
+
+- [#794](https://github.com/prosekit/meowdown/pull/794) [`b72bc90`](https://github.com/prosekit/meowdown/commit/b72bc90b650c01fe71b044044ac151e7785ae447) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Fix a wikilink, image, or file at the start of a paragraph disappearing while an IME composition is active before it.
+
 ## 0.85.1
 
 ### Patch Changes
