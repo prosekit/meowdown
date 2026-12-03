@@ -141,6 +141,9 @@ importers:
       prosemirror-highlight:
         specifier: ^0.16.0
         version: 0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+      prosemirror-safari-ime-span:
+        specifier: ^1.0.4
+        version: 1.0.4
       rehype-remark:
         specifier: ^10.0.1
         version: 10.0.1
@@ -4484,8 +4487,8 @@ packages:
   prosemirror-model@1.25.13:
     resolution: {integrity: sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==}
 
-  prosemirror-safari-ime-span@1.0.2:
-    resolution: {integrity: sha512-QJqD8s1zE/CuK56kDsUhndh5hiHh/gFnAuPOA9ytva2s85/ZEt2tNWeALTJN48DtWghSKOmiBsvVn2OlnJ5H2w==}
+  prosemirror-safari-ime-span@1.0.4:
+    resolution: {integrity: sha512-QGHptPzrFCkDsXZ51vTbK4YXqrm7iNjtV6oo62QrQBkXlDk/rIrN9IykKX2GBoN0YbqTyD5NTCPOLdVZf3hO/g==}
 
   prosemirror-search@1.1.1:
     resolution: {integrity: sha512-1dbxbF1YYlP9mYJnFbfdOb9+RTdFHeZ/GwgEyHD4jg9szA8EVitMCnfXUBYLmFun500FMZBkRvcV0gp5BpLw4Q==}
@@ -9644,7 +9647,7 @@ snapshots:
       prosemirror-commands: 1.7.2
       prosemirror-inputrules: 1.5.1
       prosemirror-model: 1.25.13
-      prosemirror-safari-ime-span: 1.0.2
+      prosemirror-safari-ime-span: 1.0.4
       prosemirror-splittable: 1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.5
@@ -9698,7 +9701,7 @@ snapshots:
     dependencies:
       orderedmap: 2.1.1
 
-  prosemirror-safari-ime-span@1.0.2:
+  prosemirror-safari-ime-span@1.0.4:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9

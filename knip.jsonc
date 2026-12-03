@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreDependencies": ["@iconify-json/.*"],
+  "ignore": ["packages/react/src/components/*.module.d.css.ts"],
+  "workspaces": {
+    "packages/core": {
+      // Remove this with the temporary `prosemirror-safari-ime-span`
+      // dependency after a ProseKit update requires version 1.0.4.
+      "ignoreDependencies": ["prosemirror-safari-ime-span"],
+    },
+    "website": {
+      "entry": ["src/stories/*.stories.{ts,tsx}"],
+    },
+    "packages/react": {
+      "vitest": {
+        "config": ["vitest.*.config.ts"],
+      },
+    },
+  },
+}
