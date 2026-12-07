@@ -11,6 +11,7 @@ declare const styles = {
   'PreviewBody': '' as string,
   'Title': '' as string,
   'Host': '' as string,
+  'DescriptionWrap': '' as string,
   'Description': '' as string,
   'ReplaceRow': '' as string,
   'ReplaceButton': '' as string,
