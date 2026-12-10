@@ -4,7 +4,14 @@ import { Plugin, PluginKey } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
-import { forceReflow } from '../utils/force-reflow.ts'
+import {
+  createRestingCaretSpring,
+  parseCssTimeMs,
+  retargetCaretSpring,
+  sampleCaretKeyframes,
+  shouldSkipCaretGlide,
+  type CaretSpringState,
+} from '../utils/caret-spring.ts'
 import {
   getIsPointerSelection,
   getIsTouchInput,
@@ -66,6 +73,9 @@ class VirtualCaretView implements PluginView {
   readonly #unsubscribeModality: () => void
   #lastRect: CaretRect | undefined
   #lastTail: CaretTail | undefined
+  #lastSelectionHead: number | undefined
+  #spring: CaretSpringState | undefined
+  #animation: Animation | undefined
   #blinkIndex = 0
   #repositionRequested = false
 
@@ -100,6 +110,9 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
     this.#resizeObserver?.disconnect()
+    this.#animation?.cancel()
+    this.#animation = undefined
+    this.#spring = undefined
     this.#caret.remove()
     this.#layer.classList.remove(VIRTUAL_CARET_LAYER_CLASS)
     delete this.#layer.dataset.focused
@@ -171,7 +184,22 @@ class VirtualCaretView implements PluginView {
         ? getCaretTail(state, selection.head)
         : undefined
     this.#renderTail(tail)
-    this.#renderCaret(rect)
+    this.#renderCaret(rect, selection.head, tail == null)
+  }
+
+  #readGlideDurationMs(): number {
+    const viewWindow = this.#document.defaultView
+    if (viewWindow == null) return 0
+    if (viewWindow.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0
+    const raw = viewWindow.getComputedStyle(this.#caret).getPropertyValue('--meowdown-caret-glide')
+    return parseCssTimeMs(raw)
+  }
+
+  #getActiveAnimationElapsedSeconds(): number | undefined {
+    const animation = this.#animation
+    if (animation == null || animation.playState !== 'running') return undefined
+    const currentTime = animation.currentTime
+    return typeof currentTime === 'number' ? currentTime / 1000 : 0
   }
 
   #renderTail(tail?: CaretTail) {
@@ -185,33 +213,74 @@ class VirtualCaretView implements PluginView {
     }
   }
 
-  #renderCaret(rect?: CaretRect) {
+  #renderCaret(rect?: CaretRect, selectionHead?: number, allowStretch = true) {
+    const previousHead = this.#lastSelectionHead
+    this.#lastSelectionHead = rect == null ? undefined : selectionHead
     if (sameRect(rect, this.#lastRect)) return
     const wasHidden = !this.#lastRect
     this.#lastRect = rect
     const view = this.#view
 
     if (rect == null) {
+      this.#animation?.cancel()
+      this.#animation = undefined
+      this.#spring = undefined
       this.#caret.style.visibility = 'hidden'
       view.dom.removeAttribute(DATA_ATTRIBUTE)
       return
     }
 
-    // Pointer placement and a reappearing caret must reach their target immediately.
-    const skipGlide = wasHidden || getIsPointerSelection()
-    if (skipGlide) this.#caret.style.transitionProperty = 'none'
-    this.#caret.style.visibility = ''
     // A transform at a fractional device pixel draws a blurred bar.
-    const pixelRatio = this.#document.defaultView?.devicePixelRatio ?? 1
+    const viewWindow = this.#document.defaultView
+    const pixelRatio = viewWindow?.devicePixelRatio ?? 1
     const x = Math.round(rect.left * pixelRatio) / pixelRatio
     const y = Math.round(rect.top * pixelRatio) / pixelRatio
+
+    const previousSpring = this.#spring
+    const glideMs = wasHidden || getIsPointerSelection() ? 0 : this.#readGlideDurationMs()
+    const isRtl = viewWindow?.getComputedStyle(view.dom).direction === 'rtl'
+    const shouldGlide =
+      glideMs > 0 &&
+      previousSpring != null &&
+      selectionHead != null &&
+      typeof this.#caret.animate === 'function' &&
+      !shouldSkipCaretGlide({
+        previousX: previousSpring.targetX,
+        previousY: previousSpring.targetY,
+        nextX: x,
+        nextY: y,
+        caretHeight: rect.height,
+        previousHead,
+        nextHead: selectionHead,
+        isFocusMode: getMarkMode(view.state) === 'focus',
+        isRtl,
+      })
+
+    const elapsedSeconds = shouldGlide ? this.#getActiveAnimationElapsedSeconds() : undefined
+    this.#animation?.cancel()
+    this.#animation = undefined
+
+    this.#caret.style.visibility = ''
     this.#caret.style.transform = `translate(${x}px, ${y}px)`
     this.#caret.style.height = `${rect.height}px`
     view.dom.setAttribute(DATA_ATTRIBUTE, '')
-    if (skipGlide) {
-      forceReflow(this.#caret)
-      this.#caret.style.transitionProperty = ''
+
+    if (!shouldGlide) {
+      this.#spring = createRestingCaretSpring(x, y)
+      return
     }
+
+    const baseSpring =
+      elapsedSeconds == null
+        ? createRestingCaretSpring(previousSpring.targetX, previousSpring.targetY)
+        : previousSpring
+    const nextSpring = retargetCaretSpring(baseSpring, elapsedSeconds ?? 0, x, y, glideMs)
+    const { keyframes, durationMs } = sampleCaretKeyframes(nextSpring, allowStretch)
+    this.#spring = nextSpring
+    this.#animation = this.#caret.animate(keyframes, {
+      duration: durationMs,
+      easing: 'linear',
+    })
   }
 }
 
