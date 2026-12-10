@@ -1,57 +1,39 @@
 /**
- * Critically damped spring motion for the virtual caret, rendered through
- * multi-keyframe Web Animations API (`element.animate`).
+ * Critically damped spring motion for the virtual caret over Web Animations API.
  *
- * Why not a CSS transition:
- * CSS transitions drop the current velocity whenever a new target arrives.
- * An `ease-out` curve also launches at a steep initial slope (4x average speed
- * for `cubic-bezier(0.25, 1, 0.5, 1)`). When the user holds an arrow key on
- * macOS (30ms repeat), each tick interrupts the curve and resets velocity to
- * the peak slope, creating a visible stutter instead of a smooth glide.
- * Reversing direction mid-flight flips velocity instantaneously.
+ * CSS transitions reset velocity on every target change, so holding an arrow
+ * key (~30ms repeat) stutters and reversing direction snaps abruptly. A
+ * critically damped spring keeps position and velocity continuous across
+ * retargets and settles without overshoot from rest:
  *
- * Why a critically damped spring (damping ratio zeta = 1):
- * A second-order spring preserves both position and velocity (`C1` continuity)
- * across every retarget and settles without overshoot from rest. Under steady
- * key repeat, it acts as a low-pass filter that merges discrete 30ms repeats
- * into a smooth cruise with constant tracking lag `2 / omega` (~30ms, under
- * one character). Reversing direction brakes over less than 1px (~7ms) and
- * turns back smoothly. Short steps use a stiffer spring (`SHORT_STEP_OMEGA`)
- * for snappy single-character taps; longer word jumps use a softer spring
- * (`LONG_STEP_OMEGA`) so the eye can track the move without strobing.
+ *   p(t) = target + (coeffA + coeffB * t) * e^(-omega * t)
+ *   v(t) = (coeffB - omega * (coeffA + coeffB * t)) * e^(-omega * t)
  *
- * Why multi-keyframe WAAPI with plain `easing: 'linear'`:
- * A `requestAnimationFrame` spring loop caps at 60fps in WebKit
- * (`PreferPageRenderingUpdatesNear60FPSEnabled`), and Core Animation rejects
- * CSS `linear()` curves that carry control points. Pre-sampling the closed-form
- * spring solution into 20 non-uniform `transform` keyframes with plain
- * `easing: 'linear'` runs entirely on the GPU compositor at 120Hz across
- * WebKit, Blink, and Gecko with zero main-thread work per frame.
+ * On retarget from live `(p0, v0)`: `coeffA = p0 - target`,
+ * `coeffB = v0 + omega * coeffA`. Sampling stops at `t = 10 / omega` (< 0.05%
+ * residual), so slower `--meowdown-caret-glide` values never truncate early.
  *
- * How retargeting works with zero layout reads:
- * The caller writes the device-pixel-snapped endpoint to `style.transform` and
- * plays the WAAPI animation with `fill: 'none'`, so finished animations leave
- * no retained effect. When a new target arrives mid-flight, we read
- * `animation.currentTime` (a pure timeline property, no reflow), evaluate the
- * exact analytical curve at that elapsed time to recover `(x, y, vx, vy)`,
- * and sample a fresh curve from that live state.
+ * We pre-sample 16 quadratic-spaced `transform` intervals (`offset = (i/16)^2`,
+ * denser near `t = 0` where acceleration peaks) and play them with plain
+ * `easing: 'linear'`. This avoids WebKit's 60Hz `rAF` cap and Core Animation's
+ * main-thread fallback for multi-stop CSS `linear()`, running on the compositor
+ * up to 120Hz while supporting independent 2D velocity and horizontal stretch.
  *
- * Why trailing-edge micro-stretch:
- * At 30ms key repeat (~317px/s), a rigid 2px bar travels more than its own
- * width per frame, leaving empty inter-frame gaps that read as ghosting.
- * Scaling width by `min(2.25, 1 + 0.0025 * |vx|)` with `transform-origin: 0 50%`
- * keeps the leading edge pinned to `x(t)` while extending only the trailing
- * edge to bridge the gap. At rest `scaleX` returns to 1 (exact 2px bar).
- * Stretch turns off when a typing-affinity tail (`data-tail`) is shown so the
- * horizontal foot is never distorted.
+ * `style.transform` holds the snapped endpoint while WAAPI plays with
+ * `fill: 'none'`. Mid-flight retargets read `animation.currentTime` analytically
+ * (no transform readback) and anchor `startTime` to `timeline.currentTime` so
+ * the next vsync advances immediately instead of repeating the previous frame.
  *
- * When we snap instead of gliding (`shouldSkipCaretGlide`):
- * Pointer clicks, reappearing carets, layout reflows with unchanged selection,
- * soft line wraps, opposite-direction focus-mode syntax reveals, and jumps
- * over `MAX_GLIDE_DISTANCE_PX` skip the animation and reset velocity to zero.
+ * Trailing-edge `scaleX` widens the bar with `|vx|` to bridge inter-frame gaps
+ * on fast repeat, then returns to `1` at rest. With `transform-origin: 0 50%`,
+ * leftward travel pins the left edge and rightward travel shifts `translateX`
+ * left by `width * (scaleX - 1)` to pin the right edge. Stretch disables when
+ * `data-tail` is visible. Keep `.md-virtual-caret` `width` (`2px`),
+ * `transform-origin` (`0 50%`), and `--meowdown-caret-glide` (`80ms`) in
+ * `packages/core/src/style.css` in sync with the constants below.
  */
 
-export interface CaretSpringState {
+interface SpringCurve {
   readonly targetX: number
   readonly targetY: number
   readonly coeffAX: number
@@ -61,196 +43,181 @@ export interface CaretSpringState {
   readonly omega: number
 }
 
-export interface CaretSpringSample {
+interface CaretPoint {
   readonly x: number
   readonly y: number
-  readonly velocityX: number
-  readonly velocityY: number
-}
-
-export interface CaretGlideContext {
-  readonly previousX: number
-  readonly previousY: number
-  readonly nextX: number
-  readonly nextY: number
-  readonly caretHeight: number
-  readonly previousHead: number | undefined
-  readonly nextHead: number
-  readonly isFocusMode: boolean
-  readonly isRtl: boolean
 }
 
 const DEFAULT_GLIDE_MS = 80
-const SHORT_STEP_OMEGA = 68
-const LONG_STEP_OMEGA = 48
-const SHORT_STEP_PX = 24
-const LONG_STEP_PX = 150
-const KEYFRAME_COUNT = 20
-const TIME_CURVE_EXPONENT = 1.4
-const SETTLE_THRESHOLD_PX = 0.08
-const MAX_DURATION_MS = 220
-const LINE_WRAP_HORIZONTAL_PX = 120
-const MAX_GLIDE_DISTANCE_PX = 350
+const BASE_OMEGA = 60
+const SETTLE_CYCLES = 10
+const KEYFRAME_INTERVALS = 16
+// Must match `.md-virtual-caret` `width` and `transform-origin: 0 50%` in `style.css`.
 const CARET_WIDTH_PX = 2
 const STRETCH_VELOCITY_FACTOR = 0.0025
 const MAX_STRETCH_SCALE = 2.25
 
 const CSS_TIME_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(ms|s)?$/i
 
-export function createRestingCaretSpring(x: number, y: number): CaretSpringState {
-  return {
-    targetX: x,
-    targetY: y,
-    coeffAX: 0,
-    coeffBX: 0,
-    coeffAY: 0,
-    coeffBY: 0,
-    omega: SHORT_STEP_OMEGA,
-  }
-}
-
-export function evaluateCaretSpring(
-  state: CaretSpringState,
-  elapsedSeconds: number,
-): CaretSpringSample {
+export function evaluateSpring(curve: SpringCurve, elapsedSeconds: number) {
   const elapsed = Math.max(0, elapsedSeconds)
-  const decay = Math.exp(-state.omega * elapsed)
-  const offsetX = (state.coeffAX + state.coeffBX * elapsed) * decay
-  const offsetY = (state.coeffAY + state.coeffBY * elapsed) * decay
-  const velocityX =
-    (state.coeffBX - state.omega * (state.coeffAX + state.coeffBX * elapsed)) * decay
-  const velocityY =
-    (state.coeffBY - state.omega * (state.coeffAY + state.coeffBY * elapsed)) * decay
+  const decay = Math.exp(-curve.omega * elapsed)
+  const offsetX = (curve.coeffAX + curve.coeffBX * elapsed) * decay
+  const offsetY = (curve.coeffAY + curve.coeffBY * elapsed) * decay
   return {
-    x: state.targetX + offsetX,
-    y: state.targetY + offsetY,
-    velocityX,
-    velocityY,
+    x: curve.targetX + offsetX,
+    y: curve.targetY + offsetY,
+    velocityX: curve.coeffBX * decay - curve.omega * offsetX,
+    velocityY: curve.coeffBY * decay - curve.omega * offsetY,
   }
 }
 
-export function computeCaretSpringOmega(distancePx: number, glideMs: number): number {
-  const blend = Math.max(
-    0,
-    Math.min(1, (distancePx - SHORT_STEP_PX) / (LONG_STEP_PX - SHORT_STEP_PX)),
-  )
-  const baseOmega = SHORT_STEP_OMEGA + (LONG_STEP_OMEGA - SHORT_STEP_OMEGA) * blend
-  return baseOmega * (DEFAULT_GLIDE_MS / glideMs)
-}
-
-export function retargetCaretSpring(
-  previous: CaretSpringState,
-  elapsedSeconds: number,
+export function retargetSpring(
+  from: { x: number; y: number; velocityX: number; velocityY: number },
   targetX: number,
   targetY: number,
   glideMs: number,
-): CaretSpringState {
-  const current = evaluateCaretSpring(previous, elapsedSeconds)
-  const stepDistance = Math.hypot(targetX - previous.targetX, targetY - previous.targetY)
-  const omega = computeCaretSpringOmega(stepDistance, glideMs)
-  const coeffAX = current.x - targetX
-  const coeffAY = current.y - targetY
+): SpringCurve {
+  const omega = BASE_OMEGA * (DEFAULT_GLIDE_MS / Math.max(glideMs, 1))
+  const coeffAX = from.x - targetX
+  const coeffAY = from.y - targetY
   return {
     targetX,
     targetY,
     coeffAX,
-    coeffBX: current.velocityX + omega * coeffAX,
+    coeffBX: from.velocityX + omega * coeffAX,
     coeffAY,
-    coeffBY: current.velocityY + omega * coeffAY,
+    coeffBY: from.velocityY + omega * coeffAY,
     omega,
   }
 }
 
-export function sampleCaretKeyframes(
-  state: CaretSpringState,
-  microStretch = true,
-): {
-  keyframes: Keyframe[]
-  durationMs: number
-} {
-  const maxOffset = Math.max(
-    Math.hypot(state.coeffAX, state.coeffAY),
-    Math.hypot(state.coeffBX, state.coeffBY) / state.omega,
-  )
-  // Solve `(1 + omega * t) * exp(-omega * t) <= SETTLE_THRESHOLD_PX / maxOffset`
-  // conservatively so the final keyframe lands within 0.08px of the exact curve.
-  const targetRatio = Math.min(0.5, SETTLE_THRESHOLD_PX / Math.max(maxOffset, 1))
-  const dimensionlessTime = Math.max(4.5, -Math.log(targetRatio) + 2.2)
-  const durationSeconds = Math.min(MAX_DURATION_MS / 1000, dimensionlessTime / state.omega)
+export function sampleSpringKeyframes(curve: SpringCurve, stretch: boolean) {
+  const durationSeconds = SETTLE_CYCLES / curve.omega
   const keyframes: Keyframe[] = []
 
-  for (let i = 0; i <= KEYFRAME_COUNT; i++) {
-    const progress = i / KEYFRAME_COUNT
-    const offset = progress ** TIME_CURVE_EXPONENT
-    const isFinal = i === KEYFRAME_COUNT
-    const sample = isFinal
-      ? { x: state.targetX, y: state.targetY, velocityX: 0, velocityY: 0 }
-      : evaluateCaretSpring(state, offset * durationSeconds)
-
-    if (!microStretch) {
-      const xText = isFinal ? String(sample.x) : sample.x.toFixed(2)
-      const yText = isFinal ? String(sample.y) : sample.y.toFixed(2)
-      keyframes.push({
-        offset,
-        transform: `translate(${xText}px, ${yText}px)`,
-      })
-      continue
-    }
-
-    const scaleX = isFinal
-      ? 1
-      : Math.min(MAX_STRETCH_SCALE, 1 + STRETCH_VELOCITY_FACTOR * Math.abs(sample.velocityX))
-    const extraWidth = CARET_WIDTH_PX * (scaleX - 1)
-    const trailingX = sample.velocityX >= 0 ? sample.x - extraWidth : sample.x
-    const xText = isFinal ? String(trailingX) : trailingX.toFixed(2)
-    const yText = isFinal ? String(sample.y) : sample.y.toFixed(2)
-    const scaleText = isFinal ? '1' : scaleX.toFixed(3)
-    // Keep the transform function list homogeneous across every keyframe so
-    // browsers interpolate directly without matrix decomposition.
+  for (let i = 0; i < KEYFRAME_INTERVALS; i++) {
+    const progress = i / KEYFRAME_INTERVALS
+    const offset = progress * progress
+    const sample = evaluateSpring(curve, offset * durationSeconds)
+    const scaleX = stretch
+      ? Math.min(MAX_STRETCH_SCALE, 1 + STRETCH_VELOCITY_FACTOR * Math.abs(sample.velocityX))
+      : 1
+    const translateX = sample.velocityX >= 0 ? sample.x - CARET_WIDTH_PX * (scaleX - 1) : sample.x
+    const scalePart = stretch ? ` scaleX(${scaleX.toFixed(3)})` : ''
+    // Keep the transform function list homogeneous so browsers interpolate without matrix decomposition.
     keyframes.push({
       offset,
-      transform: `translate(${xText}px, ${yText}px) scaleX(${scaleText})`,
+      transform: `translate(${translateX.toFixed(2)}px, ${sample.y.toFixed(2)}px)${scalePart}`,
     })
   }
+
+  keyframes.push({
+    offset: 1,
+    transform: `translate(${curve.targetX}px, ${curve.targetY}px)${stretch ? ' scaleX(1)' : ''}`,
+  })
 
   return { keyframes, durationMs: durationSeconds * 1000 }
 }
 
-export function shouldSkipCaretGlide(context: CaretGlideContext): boolean {
-  const deltaX = context.nextX - context.previousX
-  const deltaY = context.nextY - context.previousY
-  const distance = Math.hypot(deltaX, deltaY)
-  if (distance > MAX_GLIDE_DISTANCE_PX) return true
-
-  // Selection stayed put: a resize or reflow shifted the paragraph, not user travel.
-  if (context.previousHead != null && context.nextHead === context.previousHead) return true
-
-  const sameLine = Math.abs(deltaY) <= context.caretHeight * 0.5
-  // Soft line wrap moves vertically across a line and swings horizontally back to the margin.
-  if (!sameLine && Math.abs(deltaX) > LINE_WRAP_HORIZONTAL_PX) return true
-
-  // In focus mode, revealing or hiding inline syntax shifts the line in place.
-  // If that shift pushes the caret opposite to logical travel, snap with the text.
-  if (
-    sameLine &&
-    context.isFocusMode &&
-    !context.isRtl &&
-    context.previousHead != null &&
-    Math.abs(deltaX) > 1
-  ) {
-    const headDirection = Math.sign(context.nextHead - context.previousHead)
-    if (headDirection !== 0 && Math.sign(deltaX) === -headDirection) return true
-  }
-
-  return false
-}
-
 export function parseCssTimeMs(rawValue: string): number {
-  const trimmed = rawValue.trim()
-  if (trimmed === '') return DEFAULT_GLIDE_MS
-  const match = CSS_TIME_PATTERN.exec(trimmed)
+  const match = CSS_TIME_PATTERN.exec(rawValue.trim())
   if (match == null) return DEFAULT_GLIDE_MS
   const numeric = Number.parseFloat(match[1])
   if (!Number.isFinite(numeric) || numeric <= 0) return 0
   return match[2]?.toLowerCase() === 's' ? numeric * 1000 : numeric
+}
+
+export class CaretMotion {
+  readonly #element: HTMLElement
+  readonly #reducedMotion: MediaQueryList | undefined
+  #target: CaretPoint | undefined
+  #curve: SpringCurve | undefined
+  #animation: Animation | undefined
+  #stretched = false
+
+  constructor(element: HTMLElement) {
+    this.#element = element
+    this.#reducedMotion = element.ownerDocument.defaultView?.matchMedia?.(
+      '(prefers-reduced-motion: reduce)',
+    )
+  }
+
+  reset(): void {
+    this.#animation?.cancel()
+    this.#animation = undefined
+    this.#curve = undefined
+    this.#target = undefined
+    this.#stretched = false
+  }
+
+  move(x: number, y: number, snap: boolean, stretch: boolean): void {
+    const previous = this.#target
+    if (previous != null && x === previous.x && y === previous.y) {
+      if (this.#animation?.playState === 'running' && this.#stretched && !stretch) {
+        this.#snap(x, y)
+      }
+      return
+    }
+
+    if (snap || previous == null || typeof this.#element.animate !== 'function') {
+      this.#snap(x, y)
+      return
+    }
+
+    const glideMs = this.#readGlideDurationMs()
+    if (glideMs <= 0) {
+      this.#snap(x, y)
+      return
+    }
+
+    const { from, anchorTime } = this.#readLiveState(previous)
+    const curve = retargetSpring(from, x, y, glideMs)
+    const { keyframes, durationMs } = sampleSpringKeyframes(curve, stretch)
+
+    this.#animation?.cancel()
+    this.#element.style.transform = `translate(${x}px, ${y}px)`
+    const animation = this.#element.animate(keyframes, { duration: durationMs, easing: 'linear' })
+    if (anchorTime != null) animation.startTime = anchorTime
+
+    this.#target = { x, y }
+    this.#curve = curve
+    this.#animation = animation
+    this.#stretched = stretch
+  }
+
+  #readLiveState(fallback: CaretPoint) {
+    const active = this.#animation
+    const rest = { x: fallback.x, y: fallback.y, velocityX: 0, velocityY: 0 }
+    if (
+      active?.playState !== 'running' ||
+      this.#curve == null ||
+      typeof active.currentTime !== 'number'
+    ) {
+      return { from: rest, anchorTime: undefined }
+    }
+    const from = evaluateSpring(this.#curve, active.currentTime / 1000)
+    const timelineTime = active.timeline?.currentTime
+    const anchorTime =
+      active.startTime != null && typeof timelineTime === 'number' && Number.isFinite(timelineTime)
+        ? timelineTime
+        : undefined
+    return { from, anchorTime }
+  }
+
+  #snap(x: number, y: number): void {
+    this.reset()
+    this.#target = { x, y }
+    this.#element.style.transform = `translate(${x}px, ${y}px)`
+  }
+
+  #readGlideDurationMs(): number {
+    if (this.#reducedMotion?.matches) return 0
+    const viewWindow = this.#element.ownerDocument.defaultView
+    if (viewWindow == null) return 0
+    const raw = viewWindow
+      .getComputedStyle(this.#element)
+      .getPropertyValue('--meowdown-caret-glide')
+    return parseCssTimeMs(raw)
+  }
 }

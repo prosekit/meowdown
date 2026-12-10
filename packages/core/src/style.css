@@ -445,6 +445,7 @@
     /* Pinned so a host `*` box-sizing reset (Tailwind preflight) cannot
      * change the box math. */
     box-sizing: border-box;
+    /* Keep `width` and `transform-origin` in sync with `caret-spring.ts`. */
     width: 2px;
     margin-left: 0.3px;
     border-radius: 999px;
@@ -452,8 +453,8 @@
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
-    /* Motion runs via Web Animations API `transform` keyframes on the compositor.
-     * Anchoring at `0 50%` lets `scaleX` stretch only the trailing edge. */
+    /* Motion runs via Web Animations API `transform` keyframes on the compositor;
+     * height snaps so block switches stay off main-thread layout. */
     transform-origin: 0 50%;
     will-change: transform;
   }

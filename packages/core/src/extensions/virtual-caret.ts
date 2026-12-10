@@ -4,14 +4,7 @@ import { Plugin, PluginKey } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
-import {
-  createRestingCaretSpring,
-  parseCssTimeMs,
-  retargetCaretSpring,
-  sampleCaretKeyframes,
-  shouldSkipCaretGlide,
-  type CaretSpringState,
-} from '../utils/caret-spring.ts'
+import { CaretMotion } from '../utils/caret-spring.ts'
 import {
   getIsPointerSelection,
   getIsTouchInput,
@@ -38,6 +31,9 @@ const DATA_ATTRIBUTE = 'data-meowdown-virtual-caret'
 // line-height; stand the caret taller around its center.
 const CARET_STRETCH = 1.2
 
+const LINE_WRAP_HORIZONTAL_PX = 120
+const MAX_GLIDE_DISTANCE_PX = 350
+
 function stretchCaretRect(rect: CaretRect): CaretRect {
   const extra = rect.height * (CARET_STRETCH - 1)
   return { left: rect.left, top: rect.top - extra / 2, height: rect.height + extra }
@@ -52,9 +48,27 @@ function measureCaretRect(
   return findAtomCaretRect(view)
 }
 
-function sameRect(a: CaretRect | undefined, b: CaretRect | undefined): boolean {
-  if (a == null || b == null) return a === b
-  return a.left === b.left && a.top === b.top && a.height === b.height
+// Snap instead of gliding on non-continuous jumps: layout reflows without a
+// selection change, soft line wraps, focus-mode syntax reveals that push the
+// caret opposite to logical travel, and large jumps such as Cmd+Arrow.
+export function shouldSnapCaret(
+  deltaX: number,
+  deltaY: number,
+  caretHeight: number,
+  previousHead: number,
+  nextHead: number,
+  isFocusMode: boolean,
+  isRtl: () => boolean,
+): boolean {
+  if (nextHead === previousHead) return true
+  if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
+  const sameLine = Math.abs(deltaY) <= caretHeight * 0.5
+  if (!sameLine && Math.abs(deltaX) > LINE_WRAP_HORIZONTAL_PX) return true
+  if (sameLine && isFocusMode && Math.abs(deltaX) > 1) {
+    const directionSign = isRtl() ? -1 : 1
+    if ((nextHead - previousHead) * deltaX * directionSign < 0) return true
+  }
+  return false
 }
 
 // The caret draws into a host-owned zero-size in-flow layer, never inside the
@@ -68,14 +82,12 @@ class VirtualCaretView implements PluginView {
   readonly #view: EditorView
   readonly #layer: HTMLElement
   readonly #caret: HTMLElement
+  readonly #motion: CaretMotion
   readonly #document: Document
   readonly #resizeObserver: ResizeObserver | undefined
   readonly #unsubscribeModality: () => void
-  #lastRect: CaretRect | undefined
+  #lastCaret: { x: number; y: number; height: number; head: number } | undefined
   #lastTail: CaretTail | undefined
-  #lastSelectionHead: number | undefined
-  #spring: CaretSpringState | undefined
-  #animation: Animation | undefined
   #blinkIndex = 0
   #repositionRequested = false
 
@@ -87,6 +99,7 @@ class VirtualCaretView implements PluginView {
     this.#caret = this.#layer.appendChild(this.#document.createElement('div'))
     this.#caret.className = VIRTUAL_CARET_CLASS
     this.#caret.dataset.testid = 'virtual-caret'
+    this.#motion = new CaretMotion(this.#caret)
     this.#document.addEventListener('selectionchange', this.#requestReposition)
     this.#unsubscribeModality = onIsTouchInputChange(this.#requestReposition)
     view.dom.addEventListener('focus', this.#handleFocus)
@@ -110,9 +123,7 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
     this.#resizeObserver?.disconnect()
-    this.#animation?.cancel()
-    this.#animation = undefined
-    this.#spring = undefined
+    this.#motion.reset()
     this.#caret.remove()
     this.#layer.classList.remove(VIRTUAL_CARET_LAYER_CLASS)
     delete this.#layer.dataset.focused
@@ -121,10 +132,12 @@ class VirtualCaretView implements PluginView {
 
   readonly #handleFocus = (): void => {
     this.#layer.dataset.focused = ''
+    this.#requestReposition()
   }
 
   readonly #handleBlur = (): void => {
     delete this.#layer.dataset.focused
+    this.#hideCaret()
   }
 
   #restartBlink() {
@@ -151,8 +164,7 @@ class VirtualCaretView implements PluginView {
     const drawable = isTextSelection(selection) && selection.empty
 
     if (!drawable) {
-      this.#renderTail()
-      this.#renderCaret()
+      this.#hideCaret()
       return
     }
 
@@ -162,44 +174,29 @@ class VirtualCaretView implements PluginView {
     // Use the native rect if it exists and the last input modality was touch.
     // This ensures that we can render the drag magnifier on touch devices.
     if (nativeRect && getIsTouchInput()) {
-      this.#renderTail()
-      this.#renderCaret()
+      this.#hideCaret()
       return
     }
 
     const viewportRect = measureCaretRect(view, nativeRect)
-    let rect: CaretRect | undefined
-    if (viewportRect != null) {
-      const layerRect = this.#layer.getBoundingClientRect()
-      rect = {
-        left: viewportRect.left - layerRect.left,
-        top: viewportRect.top - layerRect.top,
-        height: viewportRect.height,
-      }
+    if (viewportRect == null) {
+      this.#hideCaret()
+      return
+    }
+
+    const layerRect = this.#layer.getBoundingClientRect()
+    const rect: CaretRect = {
+      left: viewportRect.left - layerRect.left,
+      top: viewportRect.top - layerRect.top,
+      height: viewportRect.height,
     }
     // In hide mode the two doc positions at a hidden run boundary render at
     // one x; the tail (typing affinity) tells them apart.
     const tail =
-      rect != null && getMarkMode(state) === 'hide' && !getIsTouchInput()
+      getMarkMode(state) === 'hide' && !getIsTouchInput()
         ? getCaretTail(state, selection.head)
         : undefined
-    this.#renderTail(tail)
-    this.#renderCaret(rect, selection.head, tail == null)
-  }
-
-  #readGlideDurationMs(): number {
-    const viewWindow = this.#document.defaultView
-    if (viewWindow == null) return 0
-    if (viewWindow.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0
-    const raw = viewWindow.getComputedStyle(this.#caret).getPropertyValue('--meowdown-caret-glide')
-    return parseCssTimeMs(raw)
-  }
-
-  #getActiveAnimationElapsedSeconds(): number | undefined {
-    const animation = this.#animation
-    if (animation == null || animation.playState !== 'running') return undefined
-    const currentTime = animation.currentTime
-    return typeof currentTime === 'number' ? currentTime / 1000 : 0
+    this.#showCaret(rect, selection.head, tail)
   }
 
   #renderTail(tail?: CaretTail) {
@@ -213,74 +210,48 @@ class VirtualCaretView implements PluginView {
     }
   }
 
-  #renderCaret(rect?: CaretRect, selectionHead?: number, allowStretch = true) {
-    const previousHead = this.#lastSelectionHead
-    this.#lastSelectionHead = rect == null ? undefined : selectionHead
-    if (sameRect(rect, this.#lastRect)) return
-    const wasHidden = !this.#lastRect
-    this.#lastRect = rect
-    const view = this.#view
+  #hideCaret() {
+    this.#renderTail()
+    if (this.#lastCaret == null) return
+    this.#lastCaret = undefined
+    this.#motion.reset()
+    this.#caret.style.visibility = 'hidden'
+    this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
+  }
 
-    if (rect == null) {
-      this.#animation?.cancel()
-      this.#animation = undefined
-      this.#spring = undefined
-      this.#caret.style.visibility = 'hidden'
-      view.dom.removeAttribute(DATA_ATTRIBUTE)
-      return
-    }
-
-    // A transform at a fractional device pixel draws a blurred bar.
+  #showCaret(rect: CaretRect, head: number, tail: CaretTail | undefined) {
     const viewWindow = this.#document.defaultView
+    // A transform at a fractional device pixel draws a blurred bar.
     const pixelRatio = viewWindow?.devicePixelRatio ?? 1
     const x = Math.round(rect.left * pixelRatio) / pixelRatio
     const y = Math.round(rect.top * pixelRatio) / pixelRatio
+    const previous = this.#lastCaret
 
-    const previousSpring = this.#spring
-    const glideMs = wasHidden || getIsPointerSelection() ? 0 : this.#readGlideDurationMs()
-    const isRtl = viewWindow?.getComputedStyle(view.dom).direction === 'rtl'
-    const shouldGlide =
-      glideMs > 0 &&
-      previousSpring != null &&
-      selectionHead != null &&
-      typeof this.#caret.animate === 'function' &&
-      !shouldSkipCaretGlide({
-        previousX: previousSpring.targetX,
-        previousY: previousSpring.targetY,
-        nextX: x,
-        nextY: y,
-        caretHeight: rect.height,
-        previousHead,
-        nextHead: selectionHead,
-        isFocusMode: getMarkMode(view.state) === 'focus',
-        isRtl,
-      })
+    const snap =
+      previous == null ||
+      getIsPointerSelection() ||
+      shouldSnapCaret(
+        x - previous.x,
+        y - previous.y,
+        rect.height,
+        previous.head,
+        head,
+        getMarkMode(this.#view.state) === 'focus',
+        () => viewWindow?.getComputedStyle(this.#view.dom).direction === 'rtl',
+      )
 
-    const elapsedSeconds = shouldGlide ? this.#getActiveAnimationElapsedSeconds() : undefined
-    this.#animation?.cancel()
-    this.#animation = undefined
-
+    this.#lastCaret = { x, y, height: rect.height, head }
+    // Run `motion.move` before mutating `dataset.tail` or inline height so
+    // reading `--meowdown-caret-glide` does not trigger a read-after-write recalc.
+    this.#motion.move(x, y, snap, tail == null)
+    this.#renderTail(tail)
     this.#caret.style.visibility = ''
-    this.#caret.style.transform = `translate(${x}px, ${y}px)`
-    this.#caret.style.height = `${rect.height}px`
-    view.dom.setAttribute(DATA_ATTRIBUTE, '')
-
-    if (!shouldGlide) {
-      this.#spring = createRestingCaretSpring(x, y)
-      return
+    if (previous == null || previous.height !== rect.height) {
+      this.#caret.style.height = `${rect.height}px`
     }
-
-    const baseSpring =
-      elapsedSeconds == null
-        ? createRestingCaretSpring(previousSpring.targetX, previousSpring.targetY)
-        : previousSpring
-    const nextSpring = retargetCaretSpring(baseSpring, elapsedSeconds ?? 0, x, y, glideMs)
-    const { keyframes, durationMs } = sampleCaretKeyframes(nextSpring, allowStretch)
-    this.#spring = nextSpring
-    this.#animation = this.#caret.animate(keyframes, {
-      duration: durationMs,
-      easing: 'linear',
-    })
+    if (previous == null) {
+      this.#view.dom.setAttribute(DATA_ATTRIBUTE, '')
+    }
   }
 }
 

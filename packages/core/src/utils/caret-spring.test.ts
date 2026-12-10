@@ -1,76 +1,68 @@
+import { returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 
+import { shouldSnapCaret } from '../extensions/virtual-caret.ts'
+
 import {
-  computeCaretSpringOmega,
-  createRestingCaretSpring,
-  evaluateCaretSpring,
+  evaluateSpring,
   parseCssTimeMs,
-  retargetCaretSpring,
-  sampleCaretKeyframes,
-  shouldSkipCaretGlide,
+  retargetSpring,
+  sampleSpringKeyframes,
 } from './caret-spring.ts'
 
 describe('caret-spring physics', () => {
   it('moves monotonically from rest to target without overshoot', () => {
-    const start = createRestingCaretSpring(0, 0)
-    const moving = retargetCaretSpring(start, 0, 10, 0, 80)
+    const curve = retargetSpring({ x: 0, y: 0, velocityX: 0, velocityY: 0 }, 10, 0, 80)
     let previousX = 0
     for (let i = 1; i <= 150; i++) {
-      const sample = evaluateCaretSpring(moving, i * 0.001)
+      const sample = evaluateSpring(curve, i * 0.001)
       expect(sample.x).toBeGreaterThanOrEqual(previousX)
       expect(sample.x).toBeLessThanOrEqual(10 + 1e-6)
       previousX = sample.x
     }
-    expect(evaluateCaretSpring(moving, 0.12).x).toBeCloseTo(10, 1)
+    expect(evaluateSpring(curve, 0.14).x).toBeCloseTo(10, 1)
   })
 
-  it('preserves exact position and velocity across mid-flight retargets', () => {
-    let spring = createRestingCaretSpring(0, 0)
-    spring = retargetCaretSpring(spring, 0, 10, 0, 80)
-
-    const beforeSecond = evaluateCaretSpring(spring, 0.03)
-    expect(beforeSecond.velocityX).toBeGreaterThan(100)
-
-    const retargeted = retargetCaretSpring(spring, 0.03, 20, 0, 80)
-    const afterSecond = evaluateCaretSpring(retargeted, 0)
-
-    expect(afterSecond.x).toBeCloseTo(beforeSecond.x, 6)
-    expect(afterSecond.velocityX).toBeCloseTo(beforeSecond.velocityX, 6)
-  })
-
-  it('keeps velocity continuous on a direction reversal', () => {
-    let spring = createRestingCaretSpring(0, 0)
-    for (let i = 1; i <= 10; i++) {
-      spring = retargetCaretSpring(spring, 0.03, i * 9.5, 0, 80)
+  it('preserves exact position and velocity across mid-flight retargets and reversals', () => {
+    let curve = retargetSpring({ x: 0, y: 0, velocityX: 0, velocityY: 0 }, 9.5, 0, 80)
+    for (let i = 2; i <= 10; i++) {
+      const live = evaluateSpring(curve, 0.03)
+      curve = retargetSpring(live, i * 9.5, 0, 80)
+      const restarted = evaluateSpring(curve, 0)
+      expect(restarted.x).toBeCloseTo(live.x, 6)
+      expect(restarted.velocityX).toBeCloseTo(live.velocityX, 6)
     }
-    const beforeReverse = evaluateCaretSpring(spring, 0.03)
-    const reversed = retargetCaretSpring(spring, 0.03, 9 * 9.5, 0, 80)
-    const rightAfterReverse = evaluateCaretSpring(reversed, 0)
 
-    expect(rightAfterReverse.velocityX).toBeCloseTo(beforeReverse.velocityX, 6)
-    expect(evaluateCaretSpring(reversed, 0.12).x).toBeCloseTo(9 * 9.5, 1)
+    const beforeReverse = evaluateSpring(curve, 0.03)
+    expect(beforeReverse.velocityX).toBeGreaterThan(150)
+
+    const reversed = retargetSpring(beforeReverse, 9 * 9.5, 0, 80)
+    expect(evaluateSpring(reversed, 0).velocityX).toBeCloseTo(beforeReverse.velocityX, 6)
+    expect(evaluateSpring(reversed, 0.16).x).toBeCloseTo(9 * 9.5, 1)
   })
 
-  it('lowers stiffness for longer word jumps and scales with glideMs', () => {
-    const shortOmega = computeCaretSpringOmega(10, 80)
-    const longOmega = computeCaretSpringOmega(150, 80)
-    expect(shortOmega).toBeGreaterThan(longOmega)
-    expect(computeCaretSpringOmega(10, 160)).toBeCloseTo(shortOmega / 2, 6)
+  it('scales duration proportionally with glideMs without truncating slow glides', () => {
+    const fast = sampleSpringKeyframes(
+      retargetSpring({ x: 0, y: 0, velocityX: 0, velocityY: 0 }, 150, 0, 80),
+      true,
+    )
+    const slow = sampleSpringKeyframes(
+      retargetSpring({ x: 0, y: 0, velocityX: 0, velocityY: 0 }, 150, 0, 240),
+      true,
+    )
+    expect(slow.durationMs).toBeCloseTo(fast.durationMs * 3, 5)
+    expect(fast.keyframes.length).toBe(17)
+    expect(fast.keyframes[0].offset).toBe(0)
+    expect(fast.keyframes[fast.keyframes.length - 1].offset).toBe(1)
+    expect(fast.keyframes[fast.keyframes.length - 1].transform).toBe(
+      'translate(150px, 0px) scaleX(1)',
+    )
   })
 
-  it('samples keyframes with trailing-edge micro-stretch and settles at scaleX(1)', () => {
-    const start = createRestingCaretSpring(12, 40)
-    const spring = retargetCaretSpring(start, 0, 77, 40, 80)
-    const { keyframes, durationMs } = sampleCaretKeyframes(spring, true)
-
-    expect(keyframes.length).toBe(21)
-    expect(keyframes[0].offset).toBe(0)
-    expect(keyframes[keyframes.length - 1].offset).toBe(1)
-    expect(keyframes[keyframes.length - 1].transform).toBe('translate(77px, 40px) scaleX(1)')
-    expect(durationMs).toBeGreaterThan(60)
-    expect(durationMs).toBeLessThanOrEqual(220)
-
-    const peakTransform = String(keyframes[4].transform)
+  it('stretches only the trailing edge during fast motion and omits scaleX when disabled', () => {
+    const curve = retargetSpring({ x: 12, y: 40, velocityX: 0, velocityY: 0 }, 77, 40, 80)
+    const stretched = sampleSpringKeyframes(curve, true)
+    const peakTransform = String(stretched.keyframes[4].transform)
     const match =
       /translate\((-?\d+(?:\.\d*)?)px, (-?\d+(?:\.\d*)?)px\) scaleX\((\d+(?:\.\d*)?)\)/.exec(
         peakTransform,
@@ -79,70 +71,28 @@ describe('caret-spring physics', () => {
     const scaleX = Number.parseFloat(match?.[3] ?? '0')
     expect(scaleX).toBeGreaterThan(1.2)
     expect(scaleX).toBeLessThanOrEqual(2.25)
-  })
 
-  it('omits scaleX when micro-stretch is disabled', () => {
-    const start = createRestingCaretSpring(12, 40)
-    const spring = retargetCaretSpring(start, 0, 77, 40, 80)
-    const { keyframes } = sampleCaretKeyframes(spring, false)
-    expect(keyframes[keyframes.length - 1].transform).toBe('translate(77px, 40px)')
-    expect(String(keyframes[4].transform)).not.toContain('scaleX')
+    const rigid = sampleSpringKeyframes(curve, false)
+    expect(rigid.keyframes[rigid.keyframes.length - 1].transform).toBe('translate(77px, 40px)')
+    expect(String(rigid.keyframes[4].transform)).not.toContain('scaleX')
   })
 })
 
-describe('shouldSkipCaretGlide', () => {
-  const base = {
-    previousX: 100,
-    previousY: 20,
-    nextX: 110,
-    nextY: 20,
-    caretHeight: 24,
-    previousHead: 10,
-    nextHead: 11,
-    isFocusMode: true,
-    isRtl: false,
-  }
-
+describe('shouldSnapCaret', () => {
   it('glides for normal horizontal steps and word jumps', () => {
-    expect(shouldSkipCaretGlide(base)).toBe(false)
-    expect(shouldSkipCaretGlide({ ...base, nextX: 170, nextHead: 17 })).toBe(false)
+    expect(shouldSnapCaret(10, 0, 24, 10, 11, true, returnFalse)).toBe(false)
+    expect(shouldSnapCaret(70, 0, 24, 10, 17, true, returnFalse)).toBe(false)
   })
 
-  it('skips when layout reflows without a selection change', () => {
-    expect(shouldSkipCaretGlide({ ...base, nextHead: 10 })).toBe(true)
-  })
-
-  it('skips across soft line wraps', () => {
-    expect(shouldSkipCaretGlide({ ...base, previousX: 600, nextX: 40, nextY: 49 })).toBe(true)
-  })
-
-  it('skips when focus-mode syntax expansion shifts opposite to travel', () => {
-    expect(
-      shouldSkipCaretGlide({
-        ...base,
-        previousHead: 20,
-        nextHead: 19,
-        previousX: 200,
-        nextX: 230,
-      }),
-    ).toBe(true)
-  })
-
-  it('does not apply the opposite-direction check in RTL documents', () => {
-    expect(
-      shouldSkipCaretGlide({
-        ...base,
-        previousHead: 20,
-        nextHead: 19,
-        previousX: 200,
-        nextX: 230,
-        isRtl: true,
-      }),
-    ).toBe(false)
-  })
-
-  it('skips huge jumps such as Cmd+Arrow to line edges', () => {
-    expect(shouldSkipCaretGlide({ ...base, previousX: 20, nextX: 520, nextHead: 80 })).toBe(true)
+  it('snaps on reflows, soft line wraps, huge jumps, and opposite focus reveals', () => {
+    expect(shouldSnapCaret(10, 0, 24, 10, 10, true, returnFalse)).toBe(true)
+    expect(shouldSnapCaret(-560, 29, 24, 50, 51, true, returnFalse)).toBe(true)
+    expect(shouldSnapCaret(500, 0, 24, 10, 80, true, returnFalse)).toBe(true)
+    // Focus mode reveal pushes caret right while logical head moved left (LTR).
+    expect(shouldSnapCaret(30, 0, 24, 20, 19, true, returnFalse)).toBe(true)
+    // Pure RTL reverses visual direction relative to logical head.
+    expect(shouldSnapCaret(-30, 0, 24, 20, 19, true, returnTrue)).toBe(true)
+    expect(shouldSnapCaret(30, 0, 24, 20, 19, true, returnTrue)).toBe(false)
   })
 })
 
