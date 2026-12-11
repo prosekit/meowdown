@@ -19,9 +19,9 @@ import {
   type ListAttrs,
 } from '@prosekit/extensions/list'
 import { chainCommands, deleteSelection } from '@prosekit/pm/commands'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { ProseMirrorNode, ResolvedPos } from '@prosekit/pm/model'
 import type { Command, EditorState } from '@prosekit/pm/state'
-import { Plugin } from '@prosekit/pm/state'
+import { Plugin, TextSelection, type Selection } from '@prosekit/pm/state'
 import {
   createDedentListCommand,
   createIndentListCommand,
@@ -467,6 +467,32 @@ const onListClick: ListClickHandler = (node) => {
   return attrs
 }
 
+function isFoldedBullet(node: ProseMirrorNode): boolean {
+  if (!isNodeOfType(node, 'list')) return false
+  const attrs = node.attrs as MeowdownListAttrs
+  return attrs.kind === 'bullet' && !!attrs.collapsed
+}
+
+/**
+ * `$pos`, or when a folded bullet hides it, the end of the block that the
+ * outermost such bullet still shows.
+ */
+function resolveShownPos($pos: ResolvedPos): ResolvedPos {
+  for (let depth = 0; depth <= $pos.depth; depth++) {
+    if (isFoldedBullet($pos.node(depth)) && $pos.index(depth) >= 1) {
+      return TextSelection.near($pos.doc.resolve($pos.posAtIndex(1, depth)), -1).$head
+    }
+  }
+  return $pos
+}
+
+function keepSelectionShown(selection: Selection): Selection {
+  const $anchor = resolveShownPos(selection.$anchor)
+  const $head = resolveShownPos(selection.$head)
+  if ($anchor === selection.$anchor && $head === selection.$head) return selection
+  return TextSelection.between($anchor, $head)
+}
+
 /**
  * The list plugins, mirroring ProseKit's `defineListPlugins` but with a marker
  * mousedown handler that also folds bullets. ProseKit's default handler swallows
@@ -479,6 +505,7 @@ function defineMeowdownListPlugins(): PlainExtension {
         handleDOMEvents: {
           mousedown: (view, event) => handleListMarkerMouseDown({ view, event, onListClick }),
         },
+        adjustSelectionFromDOM: (_view, selection) => keepSelectionShown(selection),
       },
     }),
     createListRenderingPlugin(),
