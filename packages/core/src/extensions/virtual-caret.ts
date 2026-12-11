@@ -83,20 +83,32 @@ function applyPluginState(
     return createPluginState(newState, markMode)
   }
   if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
-  const nextRanges = getActiveRevealedRanges(newState, markMode)
-  if (prev.revealedRanges.length === 0 && nextRanges.length === 0) return prev
-  const rangesEqual =
-    prev.revealedRanges.length === nextRanges.length &&
+  const revealedRanges = getActiveRevealedRanges(newState, markMode)
+  if (prev.revealedRanges.length === 0 && revealedRanges.length === 0) return prev
+  const isSameReveal =
+    prev.revealedRanges.length === revealedRanges.length &&
     prev.revealedRanges.every((range, i) => {
-      const mappedFrom = tr.docChanged ? tr.mapping.map(range.from, 1) : range.from
-      const mappedTo = tr.docChanged ? tr.mapping.map(range.to, -1) : range.to
-      return mappedFrom === nextRanges[i].from && mappedTo === nextRanges[i].to
+      return (
+        tr.mapping.map(range.from, 1) === revealedRanges[i].from &&
+        tr.mapping.map(range.to, -1) === revealedRanges[i].to
+      )
     })
-  return {
-    markMode,
-    revealedRanges: nextRanges,
-    revealToken: rangesEqual ? prev.revealToken : Symbol('virtual-caret-reveal'),
-  }
+  if (!isSameReveal) return createPluginState(newState, markMode)
+  return { markMode, revealedRanges, revealToken: prev.revealToken }
+}
+
+interface DOMPoint {
+  readonly node: Node | undefined
+  readonly offset: number
+}
+
+function getDOMSelectionFocus(document: Document): DOMPoint {
+  const domSelection = document.getSelection()
+  return { node: domSelection?.focusNode ?? undefined, offset: domSelection?.focusOffset ?? -1 }
+}
+
+function isSameDOMPoint(a: DOMPoint, b: DOMPoint): boolean {
+  return a.node === b.node && a.offset === b.offset
 }
 
 interface CaretSnapshot {
@@ -105,8 +117,7 @@ interface CaretSnapshot {
   readonly height: number
   readonly head: number
   readonly revealToken: symbol | undefined
-  readonly focusNode: Node | undefined
-  readonly focusOffset: number
+  readonly focus: DOMPoint
 }
 
 // The caret draws into a host-owned zero-size in-flow layer, never inside the
@@ -128,14 +139,10 @@ class VirtualCaretView implements PluginView {
   #lastTail: CaretTail | undefined
   #blinkIndex = 0
   #repositionRequested = false
-  #selectionFrame: number | undefined
-  #selectionFrameTarget:
-    | {
-        readonly focusNode: Node | undefined
-        readonly focusOffset: number
-        readonly isCollapsed: boolean
-      }
-    | undefined
+  #frame: number | undefined
+  // The DOM selection focus that ProseMirror has seen: it either wrote it
+  // during an update or was told about it by a `selectionchange` event.
+  #settledFocus: DOMPoint
 
   constructor(view: EditorView, layer: HTMLElement) {
     this.#view = view
@@ -146,6 +153,7 @@ class VirtualCaretView implements PluginView {
     this.#caret.className = VIRTUAL_CARET_CLASS
     this.#caret.dataset.testid = 'virtual-caret'
     this.#motion = new CaretMotion(this.#caret)
+    this.#settledFocus = getDOMSelectionFocus(this.#document)
     this.#document.addEventListener('selectionchange', this.#handleSelectionChange)
     this.#unsubscribeModality = onIsTouchInputChange(this.#requestReposition)
     view.dom.addEventListener('focus', this.#handleFocus)
@@ -158,15 +166,15 @@ class VirtualCaretView implements PluginView {
     this.#requestReposition()
   }
 
-  update(view: EditorView, prevState: EditorState) {
-    if (!view.state.selection.eq(prevState.selection)) this.#restartBlink()
+  update() {
+    this.#settledFocus = getDOMSelectionFocus(this.#document)
     this.#requestReposition()
   }
 
   destroy() {
     this.#document.removeEventListener('selectionchange', this.#handleSelectionChange)
     this.#repositionRequested = false
-    this.#cancelSelectionFrame()
+    this.#cancelFrame()
     this.#unsubscribeModality()
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
@@ -194,68 +202,62 @@ class VirtualCaretView implements PluginView {
     this.#caret.style.animationName = BLINK_ANIMATIONS[this.#blinkIndex]
   }
 
-  #cancelSelectionFrame() {
-    this.#selectionFrameTarget = undefined
-    if (this.#selectionFrame == null) return
-    this.#document.defaultView?.cancelAnimationFrame(this.#selectionFrame)
-    this.#selectionFrame = undefined
+  #cancelFrame() {
+    if (this.#frame == null) return
+    this.#document.defaultView?.cancelAnimationFrame(this.#frame)
+    this.#frame = undefined
+  }
+
+  #requestFrame() {
+    this.#frame ??= this.#document.defaultView?.requestAnimationFrame(this.#flushFrame)
+  }
+
+  readonly #flushFrame = (): void => {
+    this.#frame = undefined
+    this.#reposition()
   }
 
   // `prosemirror-view` re-appends its `selectionchange` listener after ours, so
   // a microtask scheduled here would run with a stale `view.state`. Defer to
-  // the next frame so ProseMirror's synchronous `update()` wins and cancels
-  // this frame; snapshot the observed DOM selection so a dangling frame from an
-  // earlier echo `selectionchange` bails out if a newer native move is in flight.
+  // the next frame: when ProseMirror turns the event into a transaction, its
+  // synchronous `update()` repositions first and cancels this frame.
   readonly #handleSelectionChange = (): void => {
+    this.#settledFocus = getDOMSelectionFocus(this.#document)
     if (this.#repositionRequested || !this.#view.hasFocus()) return
-    const domSelection = this.#document.getSelection()
-    this.#selectionFrameTarget = {
-      focusNode: domSelection?.focusNode ?? undefined,
-      focusOffset: domSelection?.focusOffset ?? -1,
-      isCollapsed: domSelection?.isCollapsed ?? true,
-    }
-    if (this.#selectionFrame != null) return
-    const viewWindow = this.#document.defaultView
-    if (viewWindow == null) return
-    this.#selectionFrame = viewWindow.requestAnimationFrame(this.#flushSelectionFrame)
-  }
-
-  readonly #flushSelectionFrame = (): void => {
-    const expected = this.#selectionFrameTarget
-    this.#selectionFrame = undefined
-    this.#selectionFrameTarget = undefined
-    if (expected == null) return
-    const domSelection = this.#document.getSelection()
-    if (
-      (domSelection?.focusNode ?? undefined) !== expected.focusNode ||
-      (domSelection?.focusOffset ?? -1) !== expected.focusOffset ||
-      (domSelection?.isCollapsed ?? true) !== expected.isCollapsed
-    ) {
-      return
-    }
-    this.#reposition(true)
+    this.#requestFrame()
   }
 
   readonly #flushReposition = (): void => {
     if (this.#repositionRequested === false) return
     this.#repositionRequested = false
-    this.#reposition(false)
+    this.#reposition()
   }
 
   readonly #requestReposition = (): void => {
-    this.#cancelSelectionFrame()
+    this.#cancelFrame()
     if (this.#repositionRequested === true) return
     this.#repositionRequested = true
 
     queueMicrotask(this.#flushReposition)
   }
 
-  #reposition(fromSelectionFrame: boolean): void {
+  #reposition(): void {
     const view = this.#view
     if (view.isDestroyed) return
     if (!view.hasFocus()) {
       delete this.#layer.dataset.focused
       this.#hideCaret()
+      return
+    }
+
+    // The DOM selection moved and its `selectionchange` event is still in
+    // flight, so `view.state` is one step behind the DOM. Drawing now would
+    // mix the new DOM position with the old state. Try again on the next
+    // frame, unless the event repositions the caret first.
+    const focus = getDOMSelectionFocus(this.#document)
+    if (!isSameDOMPoint(focus, this.#settledFocus)) {
+      this.#settledFocus = focus
+      this.#requestFrame()
       return
     }
 
@@ -296,7 +298,7 @@ class VirtualCaretView implements PluginView {
       getMarkMode(state) === 'hide' && !getIsTouchInput()
         ? getCaretTail(state, selection.head)
         : undefined
-    this.#showCaret(rect, tail, fromSelectionFrame)
+    this.#showCaret(rect, tail)
   }
 
   #renderTail(tail?: CaretTail) {
@@ -319,52 +321,43 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
-  #shouldSnap(
-    previous: CaretSnapshot | undefined,
-    next: CaretSnapshot,
-    fromSelectionFrame: boolean,
-  ): boolean {
-    if (previous == null) return true
+  #shouldSnap(previous: CaretSnapshot, next: CaretSnapshot, selectionMoved: boolean): boolean {
     if (getEditorConfig(this.#view.state).caretGlide === false) return true
     if (next.revealToken !== previous.revealToken || getIsPointerSelection()) return true
     if (next.x === previous.x && next.y === previous.y) return false
-    const domSelectionMoved =
-      (fromSelectionFrame || this.#view.composing) &&
-      (next.focusNode !== previous.focusNode || next.focusOffset !== previous.focusOffset)
-    if (next.head === previous.head && !domSelectionMoved) return true
+    // The layout moved the caret (a reflow), not the selection.
+    if (!selectionMoved) return true
     return shouldSnapCaret(next.x - previous.x, next.y - previous.y, next.height, previous.height)
   }
 
-  #showCaret(rect: CaretRect, tail: CaretTail | undefined, fromSelectionFrame: boolean) {
+  #showCaret(rect: CaretRect, tail: CaretTail | undefined) {
     const viewWindow = this.#document.defaultView
     // A transform at a fractional device pixel draws a blurred bar.
     const pixelRatio = viewWindow?.devicePixelRatio ?? 1
     const state = this.#view.state
-    const domSelection = this.#document.getSelection()
     const next: CaretSnapshot = {
       x: Math.round(rect.left * pixelRatio) / pixelRatio,
       y: Math.round(rect.top * pixelRatio) / pixelRatio,
       height: rect.height,
       head: state.selection.head,
       revealToken: key.getState(state)?.revealToken,
-      focusNode: domSelection?.focusNode ?? undefined,
-      focusOffset: domSelection?.focusOffset ?? -1,
+      focus: this.#settledFocus,
     }
     const previous = this.#lastCaret
-    if (
-      fromSelectionFrame &&
-      previous != null &&
-      (next.x !== previous.x || next.y !== previous.y)
-    ) {
-      this.#restartBlink()
-    }
-    const snap = this.#shouldSnap(previous, next, fromSelectionFrame)
+    // The DOM selection can move while the head stays: ProseMirror keeps its
+    // state during a composition, and it rewrites the DOM selection to an
+    // equivalent position without moving the caret.
+    const headMoved = previous?.head !== next.head
+    const focusMoved = previous != null && !isSameDOMPoint(previous.focus, next.focus)
+    const positionMoved = previous?.x !== next.x || previous.y !== next.y
+    if (headMoved || (focusMoved && positionMoved)) this.#restartBlink()
+    const snap = previous == null || this.#shouldSnap(previous, next, headMoved || focusMoved)
 
     this.#lastCaret = next
     this.#motion.move(next.x, next.y, snap, tail == null)
     this.#renderTail(tail)
     this.#caret.style.visibility = ''
-    if (previous == null || previous.height !== next.height) {
+    if (previous?.height !== next.height) {
       this.#caret.style.height = `${next.height}px`
     }
     if (previous == null) {
