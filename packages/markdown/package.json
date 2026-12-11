@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@lezer/common": "^1.5.4",
-    "@lezer/markdown": "^1.8.1",
+    "@lezer/markdown": "^1.8.3",
     "@post-embed/schema": "^0.5.2"
   },
   "devDependencies": {

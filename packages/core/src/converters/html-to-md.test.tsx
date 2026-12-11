@@ -358,6 +358,11 @@ describe('toMeowdownUnsafe', () => {
           "inConstruct": "destinationLiteral",
         },
         {
+          "before": "[( ]",
+          "character": "<",
+          "inConstruct": "destinationRaw",
+        },
+        {
           "atBreak": true,
           "character": "=",
         },
@@ -889,6 +894,11 @@ describe('toMeowdownUnsafe', () => {
         {
           "character": "<",
           "inConstruct": "destinationLiteral",
+        },
+        {
+          "before": "[( ]",
+          "character": "<",
+          "inConstruct": "destinationRaw",
         },
         {
           "atBreak": true,

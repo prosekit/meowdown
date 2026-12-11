@@ -65,7 +65,7 @@ describe('parseReferenceDefinition', () => {
     expect(parseReferenceDefinition(`[${label}]: /docs`)?.href).toBe('/docs')
   })
 
-  it.fails('accepts a label at the CommonMark limit', () => {
+  it('accepts a label at the CommonMark limit', () => {
     const label = 'a'.repeat(999)
     expect(parseReferenceDefinition(`[${label}]: /docs`)?.href).toBe('/docs')
   })
