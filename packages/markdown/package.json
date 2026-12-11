@@ -24,7 +24,7 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@lezer/common": "^1.5.4",
+    "@lezer/common": "^1.5.7",
     "@lezer/markdown": "^1.8.3",
     "@post-embed/schema": "^0.5.2"
   },
@@ -34,7 +34,7 @@
     "commonmark.json": "^0.31.0",
     "dedent": "^1.7.2",
     "tsdown": "^0.23.7",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "exports": {

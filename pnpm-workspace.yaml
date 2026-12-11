@@ -25,7 +25,7 @@ minimumReleaseAgeExclude:
   - vitest-browser-commands
   - prosemirror-flat-list
   - prosemirror-safari-ime-span
-  - prosemirror-highlight@0.17.0
+  - prosemirror-highlight
 
 allowBuilds:
   esbuild: false

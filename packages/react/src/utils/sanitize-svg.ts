@@ -10,6 +10,7 @@ export function sanitizeSvg(svg: string): Element | undefined {
     ADD_ATTR: ['role'],
     RETURN_DOM_FRAGMENT: true,
   })
+  if (!fragment) return
   const element = fragment.firstElementChild
   if (fragment.childElementCount !== 1 || element?.localName !== 'svg') return
   return element
