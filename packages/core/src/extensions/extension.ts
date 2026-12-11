@@ -52,7 +52,6 @@ import { defineLinkPaste } from './link-paste.ts'
 import { defineMeowdownList } from './list.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { defineMarkMode } from './mark-mode.ts'
-import { ATOM_SOURCE_MARK_NAMES } from './mark-names.ts'
 import { defineMath } from './math.ts'
 import { defineMoveBlock } from './move-block.ts'
 import { defineMeowdownParagraph } from './paragraph.ts'
@@ -173,9 +172,7 @@ function defineEditorExtensionImpl(options: EditorExtensionOptions) {
     defineHiddenRunCaret(),
     defineCompositionStart(),
     defineSystemSubstitutionGuard(),
-    defineAtomMarkNavigation({
-      marks: ATOM_SOURCE_MARK_NAMES.map((name) => ({ name, modes: ['hide', 'focus', 'show'] })),
-    }),
+    defineAtomMarkNavigation(),
 
     // others
     defineBaseKeymap(),

@@ -18,6 +18,8 @@ export {
   traceKeyAt,
   traceKeySelection,
   traceShiftKeySelection,
+  traceShiftWordKeySelection,
+  traceWordKeySelection,
 } from './caret.ts'
 
 export interface SetupFixtureOptions {
