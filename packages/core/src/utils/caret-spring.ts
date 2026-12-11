@@ -87,23 +87,39 @@ export function retargetSpring(
   }
 }
 
+function buildKeyframe(curve: SpringCurve, offset: number, stretch: boolean): Keyframe {
+  const sample = evaluateSpring(curve, offset * SAMPLE_DURATION_SECONDS)
+  const scaleX = stretch
+    ? Math.min(MAX_STRETCH_SCALE, 1 + STRETCH_VELOCITY_FACTOR * Math.abs(sample.velocityX))
+    : 1
+  const translateX = sample.velocityX >= 0 ? sample.x - CARET_WIDTH_PX * (scaleX - 1) : sample.x
+  const scalePart = stretch ? ` scaleX(${scaleX.toFixed(3)})` : ''
+  // Keep the transform function list homogeneous so browsers interpolate without matrix decomposition.
+  return {
+    offset,
+    transform: `translate(${translateX.toFixed(2)}px, ${sample.y.toFixed(2)}px)${scalePart}`,
+  }
+}
+
 export function sampleSpringKeyframes(curve: SpringCurve, stretch: boolean) {
   const keyframes: Keyframe[] = []
+  // When `vx` flips sign mid-flight, insert the analytical `vx = 0` turnaround
+  // so WAAPI passes through `scaleX(1)` instead of blending across opposite edges.
+  const turnOffset =
+    stretch && curve.coeffBX !== 0
+      ? (curve.coeffBX - SPRING_OMEGA * curve.coeffAX) /
+        (SPRING_OMEGA * curve.coeffBX * SAMPLE_DURATION_SECONDS)
+      : -1
 
   for (let i = 0; i < KEYFRAME_INTERVALS; i++) {
     const progress = i / KEYFRAME_INTERVALS
     const offset = progress * progress
-    const sample = evaluateSpring(curve, offset * SAMPLE_DURATION_SECONDS)
-    const scaleX = stretch
-      ? Math.min(MAX_STRETCH_SCALE, 1 + STRETCH_VELOCITY_FACTOR * Math.abs(sample.velocityX))
-      : 1
-    const translateX = sample.velocityX >= 0 ? sample.x - CARET_WIDTH_PX * (scaleX - 1) : sample.x
-    const scalePart = stretch ? ` scaleX(${scaleX.toFixed(3)})` : ''
-    // Keep the transform function list homogeneous so browsers interpolate without matrix decomposition.
-    keyframes.push({
-      offset,
-      transform: `translate(${translateX.toFixed(2)}px, ${sample.y.toFixed(2)}px)${scalePart}`,
-    })
+    const nextProgress = (i + 1) / KEYFRAME_INTERVALS
+    const nextOffset = nextProgress * nextProgress
+    keyframes.push(buildKeyframe(curve, offset, stretch))
+    if (turnOffset > offset + 1e-4 && turnOffset < nextOffset - 1e-4) {
+      keyframes.push(buildKeyframe(curve, turnOffset, stretch))
+    }
   }
 
   keyframes.push({
@@ -177,14 +193,18 @@ export class CaretMotion {
     if (
       active?.playState !== 'running' ||
       this.#curve == null ||
-      typeof active.currentTime !== 'number'
+      typeof active.currentTime !== 'number' ||
+      !Number.isFinite(active.currentTime)
     ) {
       return { from: rest, anchorTime: undefined }
     }
     const from = evaluateSpring(this.#curve, active.currentTime / 1000)
     const timelineTime = active.timeline?.currentTime
     const anchorTime =
-      active.startTime != null && typeof timelineTime === 'number' && Number.isFinite(timelineTime)
+      active.startTime != null &&
+      active.currentTime >= 0 &&
+      typeof timelineTime === 'number' &&
+      Number.isFinite(timelineTime)
         ? timelineTime
         : undefined
     return { from, anchorTime }

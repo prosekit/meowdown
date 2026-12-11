@@ -62,6 +62,23 @@ describe('caret-spring physics', () => {
     expect(scaleX).toBeGreaterThan(1.2)
     expect(scaleX).toBeLessThanOrEqual(2.25)
 
+    // Leftward travel keeps `translateX` pinned directly at `sample.x`.
+    const leftward = retargetSpring({ x: 77, y: 40, velocityX: 0, velocityY: 0 }, 12, 40)
+    const leftwardSampled = sampleSpringKeyframes(leftward, true)
+    const leftPeakOffset = Number(leftwardSampled.keyframes[4].offset)
+    const leftSample = evaluateSpring(leftward, leftPeakOffset * (10 / 75))
+    expect(String(leftwardSampled.keyframes[4].transform)).toBe(
+      `translate(${leftSample.x.toFixed(2)}px, 40.00px) scaleX(2.250)`,
+    )
+
+    // Mid-flight reversal inserts the analytical `vx = 0` turnaround with `scaleX(1.000)`.
+    const reversed = retargetSpring({ x: 100, y: 0, velocityX: 1200, velocityY: 0 }, 0, 0)
+    const reversedSampled = sampleSpringKeyframes(reversed, true)
+    expect(reversedSampled.keyframes.length).toBe(18)
+    expect(
+      reversedSampled.keyframes.some((frame) => String(frame.transform).includes('scaleX(1.000)')),
+    ).toBe(true)
+
     const rigid = sampleSpringKeyframes(curve, false)
     expect(rigid.keyframes[rigid.keyframes.length - 1].transform).toBe('translate(77px, 40px)')
     expect(String(rigid.keyframes[4].transform)).not.toContain('scaleX')

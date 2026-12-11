@@ -85,9 +85,10 @@ export function shouldSnapCaret(
   previousHeight = caretHeight,
 ): boolean {
   if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
-  if (Math.abs(caretHeight - previousHeight) > Math.min(caretHeight, previousHeight)) return true
-  const sameLine = Math.abs(deltaY) <= caretHeight * 0.5
-  return !sameLine && Math.abs(deltaX) > caretHeight * 2
+  const referenceHeight = Math.min(caretHeight, previousHeight)
+  if (Math.abs(caretHeight - previousHeight) > referenceHeight) return true
+  const sameLine = Math.abs(deltaY) <= referenceHeight * 0.5
+  return !sameLine && Math.abs(deltaX) > referenceHeight * 2
 }
 
 // The caret draws into a host-owned zero-size in-flow layer, never inside the
@@ -339,6 +340,13 @@ class VirtualCaretView implements PluginView {
       focusOffset,
     }
     const previous = this.#lastCaret
+    if (
+      fromSelectionFrame &&
+      previous != null &&
+      (next.x !== previous.x || next.y !== previous.y)
+    ) {
+      this.#restartBlink()
+    }
     const snap = this.#shouldSnap(previous, next, fromSelectionFrame)
 
     this.#lastCaret = next
