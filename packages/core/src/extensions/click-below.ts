@@ -1,6 +1,6 @@
 import { defaultBlockAt, definePlugin, type PlainExtension } from '@prosekit/core'
 import type { ProseMirrorNode } from '@prosekit/pm/model'
-import { Plugin, PluginKey, TextSelection } from '@prosekit/pm/state'
+import { Plugin, PluginKey, Selection, TextSelection } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { isNodeOfType } from './node-names.ts'
@@ -10,6 +10,21 @@ const clickBelowKey = new PluginKey('meowdown-click-below')
 // A plain textblock already takes the caret from a click below it.
 function acceptsCaretAtEnd(node: ProseMirrorNode): boolean {
   return node.isTextblock && !node.type.spec.code
+}
+
+function isPositionHidden(view: EditorView, pos: number): boolean {
+  const { node } = view.domAtPos(pos)
+  const element = node instanceof Element ? node : node.parentElement
+  return !element || element.getClientRects().length === 0
+}
+
+function findLastShownSelection(view: EditorView): Selection | undefined {
+  const { doc } = view.state
+  let selection: Selection | null = Selection.atEnd(doc)
+  while (selection && isPositionHidden(view, selection.head)) {
+    selection = Selection.findFrom(doc.resolve(selection.$head.before()), -1, true)
+  }
+  return selection ?? undefined
 }
 
 function handleMouseDown(view: EditorView, event: MouseEvent): boolean {
@@ -26,7 +41,17 @@ function handleMouseDown(view: EditorView, event: MouseEvent): boolean {
   // An empty bottom line, such as a fresh bullet, already takes the native caret.
   let bottom: ProseMirrorNode | null = lastBlock
   while (bottom && !bottom.isTextblock && !isNodeOfType(bottom, 'table')) bottom = bottom.lastChild
-  if (bottom && bottom.content.size === 0 && acceptsCaretAtEnd(bottom)) return false
+  if (bottom && bottom.content.size === 0 && acceptsCaretAtEnd(bottom)) {
+    // A folded list hides its empty bottom line, so the caret goes to the end
+    // of the last line that is shown.
+    if (!isPositionHidden(view, Selection.atEnd(doc).head)) return false
+    const selection = findLastShownSelection(view)
+    if (!selection) return false
+    event.preventDefault()
+    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+    view.focus()
+    return true
+  }
 
   const lastBlockDOM = view.nodeDOM(doc.content.size - lastBlock.nodeSize)
   if (!(lastBlockDOM instanceof HTMLElement)) return false
