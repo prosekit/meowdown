@@ -1,5 +1,13 @@
 # @meowdown/react
 
+## 0.85.5
+
+### Patch Changes
+
+- [#801](https://github.com/prosekit/meowdown/pull/801) [`e58405e`](https://github.com/prosekit/meowdown/commit/e58405e86e9b57e98e3b92853b85c4bfea98ec78) Thanks [@ocavue](https://github.com/ocavue)! - Fix link preview descriptions leaking an extra clipped line into bottom padding, widen them to full card width, and clamp to three lines with standard `line-clamp` and `-webkit-line-clamp` fallback.
+- Updated dependencies [[`791e57e`](https://github.com/prosekit/meowdown/commit/791e57e0a056621736ec326d297befc79e8ceef7), [`8a6cd7d`](https://github.com/prosekit/meowdown/commit/8a6cd7db2464dfd7c1640fc7a8216533f0b54663)]:
+  - @meowdown/core@0.86.0
+
 ## 0.85.4
 
 ### Patch Changes

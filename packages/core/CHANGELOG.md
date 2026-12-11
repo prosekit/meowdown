@@ -1,5 +1,15 @@
 # @meowdown/core
 
+## 0.86.0
+
+### Minor Changes
+
+- [#802](https://github.com/prosekit/meowdown/pull/802) [`8a6cd7d`](https://github.com/prosekit/meowdown/commit/8a6cd7db2464dfd7c1640fc7a8216533f0b54663) Thanks [@ocavue](https://github.com/ocavue)! - Animate the virtual caret with a smoother spring motion, and replace the `--meowdown-caret-glide` CSS variable with the `caretGlide` editor config option.
+
+### Patch Changes
+
+- [#807](https://github.com/prosekit/meowdown/pull/807) [`791e57e`](https://github.com/prosekit/meowdown/commit/791e57e0a056621736ec326d297befc79e8ceef7) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Fix moving, selecting, and deleting by word next to a wikilink, image, or file link: each one now counts as a single word in every browser, and the caret no longer gets stuck before it in Chromium. Word motion in a paragraph that holds one of these stops at the end of each word going right and at the start going left on every platform.
+
 ## 0.85.2
 
 ### Patch Changes
