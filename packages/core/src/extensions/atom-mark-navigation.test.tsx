@@ -2,7 +2,7 @@ import { noop } from '@ocavue/utils'
 import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { page, server, userEvent } from 'vitest/browser'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { findText } from '../testing/find-text.ts'
@@ -748,13 +748,16 @@ describe('caret navigation between adjacent inline units', () => {
 })
 
 describe('word navigation across atom units', () => {
+  // https://github.com/prosekit/meowdown/issues/804
+  const itFailsOnChromium = server.browser === 'chromium' ? it.fails : it
+
   async function pressWordRight(): Promise<void> {
     await userEvent.keyboard(
       isApple ? '{Alt>}{ArrowRight}{/Alt}' : '{Control>}{ArrowRight}{/Control}',
     )
   }
 
-  it.fails('focus: word-right from before a wikilink moves past it', async () => {
+  itFailsOnChromium('focus: word-right from before a wikilink moves past it', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]] here'])
     await pressWordRight()
     const unitEnd = findText(fixture.doc, '[[Aaa]]') + '[[Aaa]]'.length
