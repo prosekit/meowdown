@@ -28,14 +28,7 @@ import type {
 import type { SelectionJSON } from '@prosekit/core'
 import type { ReactNodeViewComponent } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
-import {
-  useImperativeHandle,
-  useRef,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-} from 'react'
+import { useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
 
 import { ROOT_CLASS } from '../class-names.ts'
 import type { TimeFormat } from '../utils/date-format.ts'
@@ -54,8 +47,6 @@ import type {
 } from './types.ts'
 
 export type EditorMode = MarkMode
-
-const CARET_GLIDE_OFF = { '--meowdown-caret-glide': '0ms' } as CSSProperties
 
 export interface EditorProps {
   /**
@@ -363,8 +354,7 @@ export interface EditorProps {
 
   /**
    * Glides the caret between positions instead of jumping instantly. On by
-   * default. Set to `false` to disable the movement animation; equivalent to
-   * setting the `--meowdown-caret-glide` CSS variable to `0ms`.
+   * default. Set to `false` to snap the caret immediately on every move.
    */
   caretGlide?: boolean | undefined
 
@@ -645,10 +635,7 @@ export function MarkdownEditor({
   }, [])
 
   return (
-    <div
-      className={clsx(ROOT_CLASS, wrapperClassName)}
-      style={caretGlide ? undefined : CARET_GLIDE_OFF}
-    >
+    <div className={clsx(ROOT_CLASS, wrapperClassName)}>
       <ProseKitEditor
         ref={childRef}
         markMode={mode}
@@ -692,6 +679,7 @@ export function MarkdownEditor({
         substitution={substitution}
         frontmatter={frontmatter}
         blockHandle={blockHandle}
+        caretGlide={caretGlide}
         placeholder={placeholder}
         readOnly={readOnly}
         spellCheck={spellCheck}

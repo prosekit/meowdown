@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { TextSelection } from '@prosekit/pm/state'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { updateEditorConfig } from './editor-config.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const caret = page.getByTestId('virtual-caret')
@@ -462,5 +464,172 @@ describe('virtual caret under touch input', () => {
     touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+  })
+})
+
+describe('virtual caret glide animation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function enableMotion(): void {
+    const originalMatchMedia = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
+    })
+  }
+
+  it('animates on Left and Right arrow keys', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', 'hello <a>world')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    animateSpy.mockClear()
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('snaps without animating when the editor reflows', async () => {
+    enableMotion()
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.dom.style.width = '380px'
+    fixture.set(n.doc(n.paragraph('wrap and wrap '.repeat(12).trim()), n.paragraph('target<a>')))
+    fixture.view.focus()
+    await expect.element(caret).toBeVisible()
+    const initialTransform = getCaretElement().style.transform
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    fixture.dom.style.width = '220px'
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('snaps without animating on pointer clicks', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', '<a>hello world')
+    await expect.element(caret).toBeVisible()
+    const initialTransform = getCaretElement().style.transform
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    const rect = fixture.dom.getBoundingClientRect()
+    await userEvent.click(pmRoot, { position: { x: rect.width - 4, y: rect.height / 2 } })
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('snaps when focus mode syntax reveal pushes the caret opposite to travel', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', 'foo **bold** <a>bar')
+    void fixture
+    await expect.element(caret).toBeVisible()
+    const beforeX = new DOMMatrixReadOnly(getCaretElement().style.transform).e
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect
+      .poll(() => new DOMMatrixReadOnly(getCaretElement().style.transform).e)
+      .toBeGreaterThan(beforeX)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('glides without stretch when entering a hide-mode formatted boundary', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', 'foo<a> **bold** bar')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.element(caret).toHaveAttribute('data-tail', 'left')
+    expect(animateSpy).toHaveBeenCalledTimes(1)
+    const keyframes = animateSpy.mock.calls[0]?.[0]
+    expect(Array.isArray(keyframes)).toBe(true)
+    if (Array.isArray(keyframes)) {
+      expect(String(keyframes[4]?.transform)).not.toContain('scaleX')
+    }
+  })
+
+  it('snaps when undo swaps the revealed pack in focus mode', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', '**fo<a>o** **bar**')
+    const { editor, view } = fixture
+    await expect.element(caret).toBeVisible()
+
+    await userEvent.keyboard('x')
+    await expect.poll(() => fixture.selectionSnapshot).toBe('**fox┃o** **bar**')
+    const afterTypeTransform = getCaretElement().style.transform
+
+    // Move inside the second pack so it becomes the sole revealed pack.
+    const posInBar = view.state.doc.textContent.indexOf('bar') + 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posInBar)))
+    await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(afterTypeTransform)
+
+    const beforeTransform = getCaretElement().style.transform
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    editor.commands.undo()
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(beforeTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('glides across Latin text inside an RTL focus-mode editor', async () => {
+    enableMotion()
+    using fixture = setupFixture({ extensionOptions: { markMode: 'focus', dir: 'rtl' } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('abc<a>def')))
+    fixture.view.focus()
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('snaps when caretGlide is disabled in editor config', async () => {
+    enableMotion()
+    using fixture = setupFixture({ extensionOptions: { markMode: 'hide', caretGlide: false } })
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('hello <a>world')))
+    fixture.view.focus()
+    await expect.element(caret).toBeVisible()
+
+    const caretElement = getCaretElement()
+    const animateSpy = vi.spyOn(caretElement, 'animate')
+    const initialTransform = caretElement.style.transform
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => caretElement.style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+
+    updateEditorConfig(editor, { caretGlide: true })
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    animateSpy.mockClear()
+    updateEditorConfig(editor, { caretGlide: false })
+    const beforeDisabled = caretElement.style.transform
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('keeps gliding when typing inside a revealed link URL', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', '[docs](https://example<a>.com)')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('a')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    animateSpy.mockClear()
+    await userEvent.keyboard('b')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
   })
 })

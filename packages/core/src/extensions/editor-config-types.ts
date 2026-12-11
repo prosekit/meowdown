@@ -22,6 +22,10 @@ export interface EditorConfig
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
   substitution?: boolean | undefined
   /**
+   * Glides the virtual caret between positions. Defaults to `true`.
+   */
+  caretGlide?: boolean | undefined
+  /**
    * Keep the document to one paragraph of inline Markdown: typed block
    * prefixes (`# `, `> `, `- `, ```` ``` ````) stay literal and pasted blocks
    * flatten into soft lines. Seed the editor with `paragraphMarkdownToDoc` and

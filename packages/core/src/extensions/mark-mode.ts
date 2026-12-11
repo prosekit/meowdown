@@ -6,6 +6,7 @@ import { Decoration, DecorationSet } from '@prosekit/pm/view'
 
 import { SHOW_CLASS } from '../class-names.ts'
 import { guardDecorations } from '../utils/guard-plugin.ts'
+import type { PositionRange } from '../utils/range.ts'
 
 import type { MdPackAttrs } from './inline-marks.ts'
 import { isMarkOfType, type MarkName } from './mark-names.ts'
@@ -62,27 +63,17 @@ function findRevealablePack(
 }
 
 /**
- * Reveal the markdown syntax of the inline units the selection touches: the
- * unit before its start and the unit after its end, which for a caret are
- * the two units meeting at it.
- *
- * Every unit carries one `mdPack` mark spanning it, so one `getMarkRange`
- * per probed pack expands it to its whole unit, and one decoration over
- * each range flips the hidden punctuation/url/source visible via the `.show`
- * CSS rule. The two probes land on the same unit when the selection sits
- * inside one (equal ranges dedupe to one decoration), and on two units at a
- * shared boundary, so the characters an edit would touch are never hidden.
- * `#tag` carries no pack and never reveals.
+ * Document ranges of the `mdPack` units whose syntax reveals around the
+ * selection in `mode`. Probes both sides of the selection and dedupes equal
+ * ranges so the unit containing the caret reveals once and both units meeting
+ * at a shared boundary reveal together.
  */
-function computeRevealDecorations(
-  state: EditorState,
-  mode: 'focus' | 'hide',
-): DecorationSet | undefined {
+export function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
   const { $from, $to } = state.selection
   const packBefore = findRevealablePack($from, mode, -1)
   const packAfter = findRevealablePack($to, mode, 1)
 
-  const ranges: Array<{ from: number; to: number }> = []
+  const ranges: PositionRange[] = []
   for (const [$pos, pack] of [
     [$from, packBefore],
     [$to, packAfter],
@@ -90,9 +81,21 @@ function computeRevealDecorations(
     if (!pack) continue
     const range = getMarkRange($pos, 'mdPack' satisfies MarkName, pack.attrs)
     if (!range) continue
-    if (ranges.some((r) => r.from === range.from && r.to === range.to)) continue
+    if (ranges.some((existing) => existing.from === range.from && existing.to === range.to)) {
+      continue
+    }
     ranges.push({ from: range.from, to: range.to })
   }
+  return ranges
+}
+
+// Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
+// carries no pack and never reveals.
+function computeRevealDecorations(
+  state: EditorState,
+  mode: 'focus' | 'hide',
+): DecorationSet | undefined {
+  const ranges = getRevealedPackRanges(state, mode)
   if (ranges.length === 0) return
 
   const decorations = ranges.map((range) => {

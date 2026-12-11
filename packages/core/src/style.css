@@ -46,9 +46,6 @@
     /* the self-drawn caret */
     --meowdown-caret: var(--meowdown-accent);
 
-    /* how long the caret glides when it moves (0 disables the animation) */
-    --meowdown-caret-glide: 80ms;
-
     /* Markdown syntax characters */
     --meowdown-mark: var(--meowdown-muted);
 
@@ -445,6 +442,7 @@
     /* Pinned so a host `*` box-sizing reset (Tailwind preflight) cannot
      * change the box math. */
     box-sizing: border-box;
+    /* Keep `width` and `transform-origin` in sync with `caret-spring.ts`. */
     width: 2px;
     margin-left: 0.3px;
     border-radius: 999px;
@@ -452,17 +450,10 @@
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
-    /* The position is a transform so the glide runs on the compositor. */
-    transition:
-      transform var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1),
-      height var(--meowdown-caret-glide) cubic-bezier(0.25, 1, 0.5, 1);
+    /* Motion runs via Web Animations API `transform` keyframes on the compositor;
+     * height snaps so block switches stay off main-thread layout. */
+    transform-origin: 0 50%;
     will-change: transform;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .md-virtual-caret-layer .md-virtual-caret {
-      transition: none;
-    }
   }
 
   .md-virtual-caret-layer[data-focused] .md-virtual-caret {

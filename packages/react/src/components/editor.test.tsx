@@ -1,5 +1,6 @@
 import '../testing/index.ts'
 
+import { getEditorConfig } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
 import { noop } from '@ocavue/utils'
 import { pasteText } from '@prosekit/core/test'
@@ -459,21 +460,49 @@ describe('MarkdownEditor', () => {
     await expect.element(source).toHaveStyle({ fontSize: '0px' })
   })
 
-  // The test browser forces `prefers-reduced-motion: reduce`, which zeroes the
-  // caret transition outright, so assert the `--meowdown-caret-glide` variable
-  // the transition reads instead of the transition itself.
+  // The test browser forces `prefers-reduced-motion: reduce`, so override the
+  // media query locally to exercise the real caret animation path.
   it('disables the caret glide with caretGlide={false}', async () => {
-    const screen = await render(<MarkdownEditor initialMarkdown="Hi" />)
-    await pmRoot.click()
-    const caret = page.getByTestId('virtual-caret')
-    await expect.element(caret).toBeVisible()
-    const caretGlideValue = () => {
-      return getComputedStyle(caret.element()).getPropertyValue('--meowdown-caret-glide')
-    }
-    expect(caretGlideValue()).toBe('80ms')
+    const originalMatchMedia = window.matchMedia.bind(window)
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
+    })
+    try {
+      const ref = createRef<EditorHandle>()
+      const screen = await render(
+        <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
+      )
+      ref.current?.focus()
+      const caret = page.getByTestId('virtual-caret')
+      await expect.element(caret).toBeVisible()
+      const caretElement = caret.element() as HTMLElement
+      const animateSpy = vi.spyOn(caretElement, 'animate')
 
-    await screen.rerender(<MarkdownEditor initialMarkdown="Hi" caretGlide={false} />)
-    expect(caretGlideValue()).toBe('0ms')
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+      await screen.rerender(
+        <MarkdownEditor
+          handleRef={ref}
+          initialMarkdown="Hello world"
+          initialSelection="end"
+          caretGlide={false}
+        />,
+      )
+      await expect
+        .poll(() => {
+          const state = ref.current?.getEditor()?.state
+          return state == null ? undefined : getEditorConfig(state).caretGlide
+        })
+        .toBe(false)
+      animateSpy.mockClear()
+      const beforeDisabled = caretElement.style.transform
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
+      expect(animateSpy).not.toHaveBeenCalled()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
   })
 
   it('renders children inside the ProseKit context in rich modes', async () => {
