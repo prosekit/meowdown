@@ -1,4 +1,6 @@
+import { isChromium } from '@meowdown/vitest/helpers'
 import { noop } from '@ocavue/utils'
+import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -472,6 +474,18 @@ describe('caret snapping out of hidden atom source', () => {
 
     dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 7)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃ here"`)
+  })
+
+  // TODO: this test fails in Chromium (#804).
+  // Chromium's native word motion stops at the start of the hidden source text,
+  // which maps to the caret's own position, so ProseMirror puts the DOM caret
+  // back before the unit.
+  it.runIf(isChromium()).fails('focus: native word motion steps over the unit', async () => {
+    using fixture = setup('focus', ['see <a>[[Aaa]]'])
+    await userEvent.keyboard(
+      isApple ? '{Alt>}{ArrowRight}{/Alt}' : '{Control>}{ArrowRight}{/Control}',
+    )
+    expect(fixture.selectionSnapshot).toBe('see [[Aaa]]┃')
   })
 
   it('focus: Backspace from inside the source removes the whole unit', async () => {
