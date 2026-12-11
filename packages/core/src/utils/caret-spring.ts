@@ -29,7 +29,8 @@
  * leftward travel pins the left edge and rightward travel shifts `translateX`
  * left by `width * (scaleX - 1)` to pin the right edge. Stretch disables when
  * `data-tail` is visible. Keep `.md-virtual-caret` `width` (`2px`),
- * `transform-origin` (`0 50%`), and `--meowdown-caret-glide` (`80ms`) in
+ * `transform-origin` (`0 50%`), `transition-property: none`, and
+ * `transition-duration: var(--meowdown-caret-glide)` in
  * `packages/core/src/style.css` in sync with the constants below.
  */
 
@@ -121,7 +122,8 @@ export function sampleSpringKeyframes(curve: SpringCurve, stretch: boolean) {
 }
 
 export function parseCssTimeMs(rawValue: string): number {
-  const match = CSS_TIME_PATTERN.exec(rawValue.trim())
+  const firstValue = rawValue.split(',')[0]?.trim() ?? ''
+  const match = CSS_TIME_PATTERN.exec(firstValue)
   if (match == null) return DEFAULT_GLIDE_MS
   const numeric = Number.parseFloat(match[1])
   if (!Number.isFinite(numeric) || numeric <= 0) return 0
@@ -215,9 +217,7 @@ export class CaretMotion {
     if (this.#reducedMotion?.matches) return 0
     const viewWindow = this.#element.ownerDocument.defaultView
     if (viewWindow == null) return 0
-    const raw = viewWindow
-      .getComputedStyle(this.#element)
-      .getPropertyValue('--meowdown-caret-glide')
+    const raw = viewWindow.getComputedStyle(this.#element).transitionDuration
     return parseCssTimeMs(raw)
   }
 }

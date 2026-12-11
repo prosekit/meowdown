@@ -1,4 +1,3 @@
-import { returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 
 import { shouldSnapCaret } from '../extensions/virtual-caret.ts'
@@ -79,27 +78,27 @@ describe('caret-spring physics', () => {
 })
 
 describe('shouldSnapCaret', () => {
-  it('glides for normal horizontal steps, stale-head selectionchange, and word jumps', () => {
-    expect(shouldSnapCaret(10, 0, 24, 10, 11, true, returnFalse)).toBe(false)
-    expect(shouldSnapCaret(10, 0, 24, 10, 10, true, returnFalse)).toBe(false)
-    expect(shouldSnapCaret(70, 0, 24, 10, 17, true, returnFalse)).toBe(false)
+  it('glides for horizontal steps, word jumps, and near-vertical line moves', () => {
+    expect(shouldSnapCaret(10, 0, 24)).toBe(false)
+    expect(shouldSnapCaret(70, 0, 24)).toBe(false)
+    expect(shouldSnapCaret(8, 29, 24)).toBe(false)
+    expect(shouldSnapCaret(24, 29, 24)).toBe(false)
   })
 
-  it('snaps on soft line wraps, huge jumps, and opposite focus reveals', () => {
-    expect(shouldSnapCaret(-560, 29, 24, 50, 51, true, returnFalse)).toBe(true)
-    expect(shouldSnapCaret(500, 0, 24, 10, 80, true, returnFalse)).toBe(true)
-    // Focus mode reveal pushes caret right while logical head moved left (LTR).
-    expect(shouldSnapCaret(30, 0, 24, 20, 19, true, returnFalse)).toBe(true)
-    // Pure RTL reverses visual direction relative to logical head.
-    expect(shouldSnapCaret(-30, 0, 24, 20, 19, true, returnTrue)).toBe(true)
-    expect(shouldSnapCaret(30, 0, 24, 20, 19, true, returnTrue)).toBe(false)
+  it('snaps on narrow and wide soft line wraps and huge jumps', () => {
+    // Narrow wrap below the 350px distance cap exercises the cross-line guard directly.
+    expect(shouldSnapCaret(-80, 29, 24)).toBe(true)
+    expect(shouldSnapCaret(-560, 29, 24)).toBe(true)
+    expect(shouldSnapCaret(500, 0, 24)).toBe(true)
   })
 })
 
 describe('parseCssTimeMs', () => {
-  it('parses ms, s, zero, and empty values', () => {
+  it('parses ms, s, comma lists, zero, and empty values', () => {
     expect(parseCssTimeMs('80ms')).toBe(80)
-    expect(parseCssTimeMs('0.12s')).toBe(120)
+    expect(parseCssTimeMs('0.08s')).toBe(80)
+    expect(parseCssTimeMs('0.12s, 0.2s')).toBe(120)
+    expect(parseCssTimeMs('0s')).toBe(0)
     expect(parseCssTimeMs('0ms')).toBe(0)
     expect(parseCssTimeMs('0')).toBe(0)
     expect(parseCssTimeMs('')).toBe(80)

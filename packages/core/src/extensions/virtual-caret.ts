@@ -1,4 +1,5 @@
 import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
+import type { EditorNode } from '@prosekit/pm/model'
 import type { EditorState, PluginView } from '@prosekit/pm/state'
 import { Plugin, PluginKey } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
@@ -20,6 +21,7 @@ import {
 } from './caret-rect.ts'
 import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
+import { getRevealedPackRanges } from './mark-mode.ts'
 
 const key = new PluginKey('meowdown-virtual-caret')
 
@@ -31,7 +33,6 @@ const DATA_ATTRIBUTE = 'data-meowdown-virtual-caret'
 // line-height; stand the caret taller around its center.
 const CARET_STRETCH = 1.2
 
-const LINE_WRAP_HORIZONTAL_PX = 120
 const MAX_GLIDE_DISTANCE_PX = 350
 
 function stretchCaretRect(rect: CaretRect): CaretRect {
@@ -48,29 +49,13 @@ function measureCaretRect(
   return findAtomCaretRect(view)
 }
 
-// Snap instead of gliding on non-continuous jumps: soft line wraps, focus-mode
-// syntax reveals that push the caret opposite to logical travel, and large
-// jumps such as Cmd+Arrow. Reflows without a selection change snap in
-// `#showCaret` by comparing both `state.selection.head` and the native DOM
-// selection (`focusNode`, `focusOffset`), because `selectionchange` can fire
-// before ProseMirror updates `state.selection.head`.
-export function shouldSnapCaret(
-  deltaX: number,
-  deltaY: number,
-  caretHeight: number,
-  previousHead: number,
-  nextHead: number,
-  isFocusMode: boolean,
-  isRtl: () => boolean,
-): boolean {
+// Snap instead of gliding on non-continuous jumps: large jumps such as
+// Cmd+Arrow and cross-line horizontal swings such as soft line wraps. Reflows
+// without a selection change and syntax reveals snap in `#showCaret`.
+export function shouldSnapCaret(deltaX: number, deltaY: number, caretHeight: number): boolean {
   if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
   const sameLine = Math.abs(deltaY) <= caretHeight * 0.5
-  if (!sameLine && Math.abs(deltaX) > LINE_WRAP_HORIZONTAL_PX) return true
-  if (sameLine && isFocusMode && Math.abs(deltaX) > 1 && nextHead !== previousHead) {
-    const directionSign = isRtl() ? -1 : 1
-    if ((nextHead - previousHead) * deltaX * directionSign < 0) return true
-  }
-  return false
+  return !sameLine && Math.abs(deltaX) > caretHeight * 2
 }
 
 // The caret draws into a host-owned zero-size in-flow layer, never inside the
@@ -94,6 +79,9 @@ class VirtualCaretView implements PluginView {
         y: number
         height: number
         head: number
+        doc: EditorNode
+        revealedKey: string
+        revealedCount: number
         focusNode: Node | undefined
         focusOffset: number
       }
@@ -202,16 +190,27 @@ class VirtualCaretView implements PluginView {
       top: viewportRect.top - layerRect.top,
       height: viewportRect.height,
     }
+    const mode = getMarkMode(state)
     // In hide mode the two doc positions at a hidden run boundary render at
     // one x; the tail (typing affinity) tells them apart.
     const tail =
-      getMarkMode(state) === 'hide' && !getIsTouchInput()
-        ? getCaretTail(state, selection.head)
-        : undefined
+      mode === 'hide' && !getIsTouchInput() ? getCaretTail(state, selection.head) : undefined
+    const revealedRanges =
+      mode === 'focus' || mode === 'hide' ? getRevealedPackRanges(state, mode) : []
+    const revealedKey = revealedRanges.map((range) => range.from).join(',')
     const domSelection = this.#document.getSelection()
     const focusNode = domSelection?.focusNode ?? undefined
     const focusOffset = domSelection?.focusOffset ?? -1
-    this.#showCaret(rect, selection.head, focusNode, focusOffset, tail)
+    this.#showCaret(
+      rect,
+      state.doc,
+      selection.head,
+      revealedKey,
+      revealedRanges.length,
+      focusNode,
+      focusOffset,
+      tail,
+    )
   }
 
   #renderTail(tail?: CaretTail) {
@@ -236,7 +235,10 @@ class VirtualCaretView implements PluginView {
 
   #showCaret(
     rect: CaretRect,
+    doc: EditorNode,
     head: number,
+    revealedKey: string,
+    revealedCount: number,
     focusNode: Node | undefined,
     focusOffset: number,
     tail: CaretTail | undefined,
@@ -252,24 +254,32 @@ class VirtualCaretView implements PluginView {
       (head !== previous.head ||
         focusNode !== previous.focusNode ||
         focusOffset !== previous.focusOffset)
+    const revealedChanged =
+      previous != null &&
+      (doc === previous.doc
+        ? revealedKey !== previous.revealedKey
+        : revealedCount !== previous.revealedCount)
 
     const snap =
       previous == null ||
       !selectionMoved ||
+      revealedChanged ||
       getIsPointerSelection() ||
-      shouldSnapCaret(
-        x - previous.x,
-        y - previous.y,
-        rect.height,
-        previous.head,
-        head,
-        getMarkMode(this.#view.state) === 'focus',
-        () => viewWindow?.getComputedStyle(this.#view.dom).direction === 'rtl',
-      )
+      shouldSnapCaret(x - previous.x, y - previous.y, rect.height)
 
-    this.#lastCaret = { x, y, height: rect.height, head, focusNode, focusOffset }
+    this.#lastCaret = {
+      x,
+      y,
+      height: rect.height,
+      head,
+      doc,
+      revealedKey,
+      revealedCount,
+      focusNode,
+      focusOffset,
+    }
     // Run `motion.move` before mutating `dataset.tail` or inline height so
-    // reading `--meowdown-caret-glide` does not trigger a read-after-write recalc.
+    // reading `transitionDuration` does not trigger a read-after-write recalc.
     this.#motion.move(x, y, snap, tail == null)
     this.#renderTail(tail)
     this.#caret.style.visibility = ''

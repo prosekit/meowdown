@@ -74,10 +74,14 @@ function findRevealablePack(
  * shared boundary, so the characters an edit would touch are never hidden.
  * `#tag` carries no pack and never reveals.
  */
-function computeRevealDecorations(
+/**
+ * Returns the document ranges of the inline units whose syntax is currently
+ * revealed around the selection in `mode`.
+ */
+export function getRevealedPackRanges(
   state: EditorState,
   mode: 'focus' | 'hide',
-): DecorationSet | undefined {
+): Array<{ from: number; to: number }> {
   const { $from, $to } = state.selection
   const packBefore = findRevealablePack($from, mode, -1)
   const packAfter = findRevealablePack($to, mode, 1)
@@ -93,6 +97,14 @@ function computeRevealDecorations(
     if (ranges.some((r) => r.from === range.from && r.to === range.to)) continue
     ranges.push({ from: range.from, to: range.to })
   }
+  return ranges
+}
+
+function computeRevealDecorations(
+  state: EditorState,
+  mode: 'focus' | 'hide',
+): DecorationSet | undefined {
+  const ranges = getRevealedPackRanges(state, mode)
   if (ranges.length === 0) return
 
   const decorations = ranges.map((range) => {

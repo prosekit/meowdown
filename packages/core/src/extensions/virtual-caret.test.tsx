@@ -537,4 +537,39 @@ describe('virtual caret glide animation', () => {
       .filter((animation) => !(animation instanceof CSSAnimation))
     expect(activeGlideAnimations).toHaveLength(0)
   })
+
+  it('glides across Latin text inside an RTL focus-mode editor', async () => {
+    enableMotion()
+    using fixture = setupFixture({ extensionOptions: { markMode: 'focus' } })
+    const { n } = fixture
+    fixture.dom.dir = 'rtl'
+    fixture.set(n.doc(n.paragraph('abc<a>def')))
+    fixture.view.focus()
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('resolves calc() expressions in --meowdown-caret-glide', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', 'hello <a>world')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const caretElement = getCaretElement()
+    caretElement.style.setProperty('--meowdown-caret-glide', 'calc(0ms)')
+    const animateSpy = vi.spyOn(caretElement, 'animate')
+    const initialTransform = caretElement.style.transform
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => caretElement.style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+
+    caretElement.style.setProperty('--meowdown-caret-glide', 'calc(100ms + 60ms)')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+    const options = animateSpy.mock.calls[0]?.[1]
+    expect(typeof options === 'object' ? options.duration : undefined).toBeCloseTo(1000 / 3, 1)
+  })
 })

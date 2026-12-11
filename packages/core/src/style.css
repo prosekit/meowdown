@@ -454,8 +454,13 @@
     user-select: none;
     -webkit-user-select: none;
     /* Motion runs via Web Animations API `transform` keyframes on the compositor;
-     * height snaps so block switches stay off main-thread layout. */
+     * height snaps so block switches stay off main-thread layout. Binding
+     * `transition-duration` with `transition-property: none` lets CSS resolve
+     * `calc()` / `var()` values in `--meowdown-caret-glide` without running a
+     * CSS transition. */
     transform-origin: 0 50%;
+    transition-property: none;
+    transition-duration: var(--meowdown-caret-glide);
     will-change: transform;
   }
 
