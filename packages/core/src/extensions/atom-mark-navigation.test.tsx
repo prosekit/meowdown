@@ -1,4 +1,5 @@
 import { noop } from '@ocavue/utils'
+import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -743,5 +744,20 @@ describe('caret navigation between adjacent inline units', () => {
       see ┃[[Aaa]][[Bbb]] here
       """
     `)
+  })
+})
+
+describe('word navigation across atom units', () => {
+  async function pressWordRight(): Promise<void> {
+    await userEvent.keyboard(
+      isApple ? '{Alt>}{ArrowRight}{/Alt}' : '{Control>}{ArrowRight}{/Control}',
+    )
+  }
+
+  it.fails('focus: word-right from before a wikilink moves past it', async () => {
+    using fixture = setup('focus', ['see <a>[[Aaa]] here'])
+    await pressWordRight()
+    const unitEnd = findText(fixture.doc, '[[Aaa]]') + '[[Aaa]]'.length
+    expect(fixture.state.selection.head).toBeGreaterThanOrEqual(unitEnd)
   })
 })
