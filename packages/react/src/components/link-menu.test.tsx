@@ -48,6 +48,33 @@ describe('LinkMenu', () => {
     await expect.element(popover.getByText('Replace URL with its title?')).toBeVisible()
   })
 
+  it('clamps a long description cleanly without leaking the next line into padding', async () => {
+    const description =
+      'Sign in to the Stripe Dashboard to manage business payments and operations in your account. Manage payments and refunds, respond to disputes, and review payouts across all connected accounts.'
+    const screen = await render(
+      <MarkdownEditor
+        initialMarkdown="[Stripe](https://dashboard.stripe.com)"
+        resolveLinkPreview={() => {
+          return Promise.resolve({
+            title: 'Stripe Login | Sign in to the Stripe Dashboard',
+            description,
+          })
+        }}
+      />,
+    )
+
+    await hover(screen.getByText('Stripe'))
+    const descriptionElement = popover.getByText(description)
+    await expect.element(descriptionElement).toBeVisible()
+
+    const node = descriptionElement.element()
+    const computed = getComputedStyle(node)
+    expect(Number.parseFloat(computed.paddingBottom)).toBe(0)
+    const lineHeight = Number.parseFloat(computed.lineHeight)
+    const boxHeight = node.getBoundingClientRect().height
+    expect(boxHeight).toBeLessThanOrEqual(lineHeight * 3 + 2)
+  })
+
   it('silently falls back to the URL and actions when metadata fails', async () => {
     const screen = await render(
       <MarkdownEditor
