@@ -100,17 +100,17 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0
       '@prosekit/core':
-        specifier: ^0.13.5
-        version: 0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+        specifier: ^0.13.6
+        version: 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/extensions':
-        specifier: ^0.18.8
-        version: 0.18.8(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+        specifier: ^0.18.9
+        version: 0.18.9(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       '@prosekit/pm':
         specifier: ^0.1.21
         version: 0.1.21
       '@prosekit/web':
-        specifier: ^0.10.3
-        version: 0.10.3(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+        specifier: ^0.10.4
+        version: 0.10.4(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       hast-util-from-dom:
         specifier: ^5.0.1
         version: 5.0.1
@@ -136,11 +136,11 @@ importers:
         specifier: ^0.1.6
         version: 0.1.6
       prosemirror-flat-list:
-        specifier: ^0.7.4
-        version: 0.7.4
+        specifier: ^0.7.6
+        version: 0.7.6
       prosemirror-highlight:
-        specifier: ^0.16.0
-        version: 0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+        specifier: ^0.17.0
+        version: 0.17.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       prosemirror-safari-ime-span:
         specifier: ^1.0.4
         version: 1.0.4
@@ -299,17 +299,17 @@ importers:
         specifier: ^0.5.0
         version: 0.5.0
       '@prosekit/core':
-        specifier: ^0.13.5
-        version: 0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+        specifier: ^0.13.6
+        version: 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/pm':
         specifier: ^0.1.21
         version: 0.1.21
       '@prosekit/react':
-        specifier: ^0.9.3
-        version: 0.9.3(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(react-dom@19.3.1)(react@19.3.1)
+        specifier: ^0.9.4
+        version: 0.9.4(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(react-dom@19.3.1)(react@19.3.1)
       '@prosekit/web':
-        specifier: ^0.10.3
-        version: 0.10.3(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+        specifier: ^0.10.4
+        version: 0.10.4(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2239,11 +2239,11 @@ packages:
   '@post-embed/types@0.5.0':
     resolution: {integrity: sha512-q7SB/h99W/g7fdu0dZH1CiMARsJv7Yofy7xJ1LBFtn96UJzIgK9L+jpYbQ215yJ2O9BFSY34TpEqj9ZktGfkhw==}
 
-  '@prosekit/core@0.13.5':
-    resolution: {integrity: sha512-zHPIHz/FIlwclkFeRbLzLQSdwwxH/NCMN1xA1cTJg7cFFmdAaIUZr06G4+8lys2kcpyznnt0jMsJVYDevsJvfA==}
+  '@prosekit/core@0.13.6':
+    resolution: {integrity: sha512-8WT/e1GUFWfNnPmPLvX5EBWyKxS1qJH1SWUUU4//fVScBbq5wDDGYj7+flL7sKMi2cz8z9SYYZx9qcLYSUtiTQ==}
 
-  '@prosekit/extensions@0.18.8':
-    resolution: {integrity: sha512-W991RNpp3UYlZbvqLoXeBCRJx7qxf2dToZ+ZSOfdasZRgjFIL2KzUPAJASvm18CNK3jtcYuGBfs05l45sAK98w==}
+  '@prosekit/extensions@0.18.9':
+    resolution: {integrity: sha512-V/1GSwReECW+EnzqK7J4zSbD1EspjVPCXGmNX5RWgkzCawQRrsNnrq1/i/cdWuHl+2dOK1EXU5g3yVMc57Wg+g==}
     peerDependencies:
       loro-crdt: '>= 1.10.0'
       loro-prosemirror: '>= 0.4.1'
@@ -2262,8 +2262,8 @@ packages:
   '@prosekit/pm@0.1.21':
     resolution: {integrity: sha512-Cjqp0W5q+SR47R832zX0GI+/JkX2IJ7omgqJ2L1+P3qbWIXuL5UlTzyPVy62CiptiSurKUWhuzd4Q6u1I40ghw==}
 
-  '@prosekit/react@0.9.3':
-    resolution: {integrity: sha512-kh6/5aI0C97rJmu7P8ZL2mWQqhIZjTeWTasRGkvHvl5HDqgj+q0yEqE7OmJa8ZVCNNgrvxIiQj1iep40/veRuw==}
+  '@prosekit/react@0.9.4':
+    resolution: {integrity: sha512-Ed0GRNkSlDGiaFxdCZt4N0EGDwbfjZmpfwnk6qXEbm/NV9qumgG3ezr0UR6KrcbU+TpUoTtdEgg5NTsyGRR12A==}
     peerDependencies:
       react: '>= 18.2.0'
       react-dom: '>= 18.2.0'
@@ -2273,8 +2273,8 @@ packages:
       react-dom:
         optional: true
 
-  '@prosekit/web@0.10.3':
-    resolution: {integrity: sha512-KyJ3dfNlff/8N5ulf/k+HYB724/Zd/I6M5k21uABcK2yj/OoTctkXYby0JwhDcBf6llW7Z8M11kIDctY/IF/Dw==}
+  '@prosekit/web@0.10.4':
+    resolution: {integrity: sha512-yWZFqxmx53iCIIm8JXwWEzFNkpfQT/nnvos9kHOIv7tTYSJ6jj5Iz/vt9dxOcq7nrTmBIYLwEsJ9NEzWr+ulwg==}
 
   '@prosemirror-adapter/core@0.5.5':
     resolution: {integrity: sha512-R1BV/up0qApb0mtZt81I4TCBmalclqb43ecCQXiVHD5LpoarYHMMBzEoZFanSFg+8YxB1CmvbJwN+DLqbXJwsg==}
@@ -4425,8 +4425,8 @@ packages:
   prosemirror-enter-rules@0.1.6:
     resolution: {integrity: sha512-l/mddqScZT0FICDNu6Kijs6zpAPRnMZG4pZAlCHIl7uVg26kLSK+NM3JuKkFKBN1Zs2l1Qi/SYc2Z6dmA4elPQ==}
 
-  prosemirror-flat-list@0.7.4:
-    resolution: {integrity: sha512-UYHPRohCUe1OGQzqRzQcGOY7hH/no9B9hTbvSbDyuu8mujKWCEXR9k2l0QywuuHFlQ20PM37WG6/2pLRTM48xA==}
+  prosemirror-flat-list@0.7.6:
+    resolution: {integrity: sha512-oHdp/i/L4Z5/aAykd6WfpzrWVIpVgoflr+gLtevDYDX4m+9XBtaSIJh2aksiWynUBAcUCdPL1U60J26/C20umg==}
 
   prosemirror-gapcursor@1.4.1:
     resolution: {integrity: sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==}
@@ -4472,11 +4472,55 @@ packages:
       sugar-high:
         optional: true
 
+  prosemirror-highlight@0.17.0:
+    resolution: {integrity: sha512-wAurmE/QB3xUMZuJA/OcI70wB1bCWrijOHDhQnxCHF+41VZwt1sM0z/lbIKGLBMecYBmh+b/WSTulEXI47sYHQ==}
+    peerDependencies:
+      '@lezer/common': ^1.0.0
+      '@lezer/highlight': ^1.0.0
+      '@shikijs/types': ^1.29.2 || ^2.0.0 || ^3.0.0 || ^4.0.0
+      '@types/hast': ^3.0.0
+      highlight.js: ^11.9.0
+      lowlight: ^3.1.0
+      prosemirror-model: ^1.19.3
+      prosemirror-state: ^1.4.3
+      prosemirror-transform: ^1.8.0
+      prosemirror-view: ^1.32.4
+      refractor: ^5.0.0
+      sugar-high: ^2.0.0
+    peerDependenciesMeta:
+      '@lezer/common':
+        optional: true
+      '@lezer/highlight':
+        optional: true
+      '@shikijs/types':
+        optional: true
+      '@types/hast':
+        optional: true
+      highlight.js:
+        optional: true
+      lowlight:
+        optional: true
+      prosemirror-model:
+        optional: true
+      prosemirror-state:
+        optional: true
+      prosemirror-transform:
+        optional: true
+      prosemirror-view:
+        optional: true
+      refractor:
+        optional: true
+      sugar-high:
+        optional: true
+
   prosemirror-history@1.5.1:
     resolution: {integrity: sha512-onlwnqKvgtFg6srZOmDOAhlAy1FIHQpOExORybX0S+DvJepE5tPALrB9iGet/2sqqqrelSnB10OoiOJqAvu2DA==}
 
   prosemirror-inputrules@1.5.1:
     resolution: {integrity: sha512-7wj4uMjKaXWAQ1CDgxNzNtR9AlsuwzHfdFH1ygEHA2KHF2DOEaXl1CJfNPAKCg9qNEh4rum975QLaCiQPyY6Fw==}
+
+  prosemirror-inputrules@1.7.0:
+    resolution: {integrity: sha512-8osbijqTD9BtFWbtWbrJ47zvwwiC4/+Y993VzCKRYjPw3jK+CixvRlFu7UgT6mExqPnu12WOh+IF9l6921vqhA==}
 
   prosemirror-keymap@1.2.3:
     resolution: {integrity: sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==}
@@ -4516,8 +4560,14 @@ packages:
   prosemirror-transform@1.12.5:
     resolution: {integrity: sha512-3EBXZBM4h3MKuWvs9sQ7IA0/v6jCqCZ4wC08PIvzY1VSQWDL90KEyfg5C0Ex52UJesf/QVogxvuBsZdKmLc3NQ==}
 
+  prosemirror-transform@1.12.8:
+    resolution: {integrity: sha512-OmqKxAqqZzJlkTqxV3VSd/6puAHDEpM3brVPGWDj5O4Ji+VTA+zFIN93nVfyzCY9aRppUj/ZI74pZqzSHa2XEg==}
+
   prosemirror-view@1.42.9:
     resolution: {integrity: sha512-bKbfzeKZOu2H2JQU2TaJmYu6EBcor3VnGIR4jR31cbEt1ztUnfUB6bKGV1+fJzOJdrVWR+tRU0208zM3oQx4wA==}
+
+  prosemirror-view@1.44.3:
+    resolution: {integrity: sha512-LwbCCaUUVoIPMIcux3uan/52h4OK02wRzFBEBw4odpgcMgKDfnF/UZKdx56FztMCEfiN+gzLTYvYoacCutQrhw==}
 
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
@@ -7096,30 +7146,30 @@ snapshots:
 
   '@post-embed/types@0.5.0': {}
 
-  '@prosekit/core@0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)':
+  '@prosekit/core@0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)':
     dependencies:
       '@ocavue/utils': 1.12.0
       '@prosekit/pm': 0.1.21
       orderedmap: 2.1.1
-      prosemirror-splittable: 1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+      prosemirror-splittable: 1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       type-fest: 5.10.0
     transitivePeerDependencies:
       - prosemirror-model
       - prosemirror-state
       - prosemirror-transform
 
-  '@prosekit/extensions@0.18.8(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)':
+  '@prosekit/extensions@0.18.9(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)':
     dependencies:
       '@ocavue/utils': 1.12.0
-      '@prosekit/core': 0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+      '@prosekit/core': 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/pm': 0.1.21
       prosemirror-changeset: 2.4.6
       prosemirror-drop-indicator: 0.1.4
       prosemirror-dropcursor: 1.8.4
       prosemirror-enter-rules: 0.1.6
-      prosemirror-flat-list: 0.7.4
+      prosemirror-flat-list: 0.7.6
       prosemirror-gapcursor: 1.4.1
-      prosemirror-highlight: 0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+      prosemirror-highlight: 0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       prosemirror-math: 0.2.2
       prosemirror-search: 1.1.1
       prosemirror-tables: 1.8.5
@@ -7150,11 +7200,11 @@ snapshots:
       prosemirror-transform: 1.12.5
       prosemirror-view: 1.42.9
 
-  '@prosekit/react@0.9.3(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(react-dom@19.3.1)(react@19.3.1)':
+  '@prosekit/react@0.9.4(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(react-dom@19.3.1)(react@19.3.1)':
     dependencies:
-      '@prosekit/core': 0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+      '@prosekit/core': 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/pm': 0.1.21
-      '@prosekit/web': 0.10.3(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+      '@prosekit/web': 0.10.4(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       '@prosemirror-adapter/core': 0.5.5
       '@prosemirror-adapter/react': 0.5.5(react-dom@19.3.1)(react@19.3.1)
     optionalDependencies:
@@ -7178,15 +7228,15 @@ snapshots:
       - y-prosemirror
       - yjs
 
-  '@prosekit/web@0.10.3(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)':
+  '@prosekit/web@0.10.4(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)':
     dependencies:
       '@aria-ui/core': 0.2.1
       '@aria-ui/elements': 0.2.0
       '@aria-ui/utils': 0.1.8
       '@floating-ui/dom': 1.8.0
       '@ocavue/utils': 1.12.0
-      '@prosekit/core': 0.13.5(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
-      '@prosekit/extensions': 0.18.8(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+      '@prosekit/core': 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
+      '@prosekit/extensions': 0.18.9(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9)
       '@prosekit/pm': 0.1.21
       prosemirror-tables: 1.8.5
     transitivePeerDependencies:
@@ -9642,16 +9692,16 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9
 
-  prosemirror-flat-list@0.7.4:
+  prosemirror-flat-list@0.7.6:
     dependencies:
       prosemirror-commands: 1.7.2
-      prosemirror-inputrules: 1.5.1
+      prosemirror-inputrules: 1.7.0
       prosemirror-model: 1.25.13
       prosemirror-safari-ime-span: 1.0.4
-      prosemirror-splittable: 1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
+      prosemirror-splittable: 1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.5
-      prosemirror-view: 1.42.9
+      prosemirror-transform: 1.12.8
+      prosemirror-view: 1.44.3
 
   prosemirror-gapcursor@1.4.1:
     dependencies:
@@ -9660,7 +9710,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9
 
-  prosemirror-highlight@0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9):
+  prosemirror-highlight@0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9):
     optionalDependencies:
       '@lezer/common': 1.5.5
       '@lezer/highlight': 1.2.5
@@ -9668,7 +9718,18 @@ snapshots:
       '@types/hast': 3.0.5
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.5
+      prosemirror-transform: 1.12.8
+      prosemirror-view: 1.42.9
+
+  prosemirror-highlight@0.17.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.42.9):
+    optionalDependencies:
+      '@lezer/common': 1.5.5
+      '@lezer/highlight': 1.2.5
+      '@shikijs/types': 4.6.0
+      '@types/hast': 3.0.5
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.8
       prosemirror-view: 1.42.9
 
   prosemirror-history@1.5.1:
@@ -9682,6 +9743,11 @@ snapshots:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.5
+
+  prosemirror-inputrules@1.7.0:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.8
 
   prosemirror-keymap@1.2.3:
     dependencies:
@@ -9712,11 +9778,11 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9
 
-  prosemirror-splittable@1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5):
+  prosemirror-splittable@1.1.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8):
     optionalDependencies:
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
-      prosemirror-transform: 1.12.5
+      prosemirror-transform: 1.12.8
 
   prosemirror-state@1.4.4:
     dependencies:
@@ -9736,11 +9802,21 @@ snapshots:
     dependencies:
       prosemirror-model: 1.25.13
 
+  prosemirror-transform@1.12.8:
+    dependencies:
+      prosemirror-model: 1.25.13
+
   prosemirror-view@1.42.9:
     dependencies:
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.5
+
+  prosemirror-view@1.44.3:
+    dependencies:
+      prosemirror-model: 1.25.13
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.12.8
 
   punycode@2.3.1: {}
 
