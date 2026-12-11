@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { shouldSnapCaret } from '../extensions/virtual-caret.ts'
-
-import { evaluateSpring, retargetSpring, sampleSpringKeyframes } from './caret-spring.ts'
+import {
+  evaluateSpring,
+  retargetSpring,
+  sampleSpringKeyframes,
+  shouldSnapCaret,
+} from './caret-spring.ts'
 
 describe('caret-spring physics', () => {
   it('moves monotonically from rest to target without overshoot', () => {

@@ -1,10 +1,9 @@
 /**
  * Critically damped spring motion for the virtual caret over Web Animations API.
  *
- * CSS transitions reset velocity on every target change, so holding an arrow
- * key (~30ms repeat) stutters and reversing direction snaps abruptly. A
- * critically damped spring keeps position and velocity continuous across
- * retargets and settles without overshoot from rest:
+ * A critically damped spring keeps position and velocity continuous across
+ * mid-flight retargets (~30ms key repeat and reversals) and settles without
+ * overshoot from rest:
  *
  *   p(t) = target + (coeffA + coeffB * t) * e^(-omega * t)
  *   v(t) = (coeffB - omega * (coeffA + coeffB * t)) * e^(-omega * t)
@@ -27,10 +26,8 @@
  * Trailing-edge `scaleX` widens the bar with `|vx|` to bridge inter-frame gaps
  * on fast repeat, then returns to `1` at rest. With `transform-origin: 0 50%`,
  * leftward travel pins the left edge and rightward travel shifts `translateX`
- * left by `width * (scaleX - 1)` to pin the right edge. Stretch disables when
- * `data-tail` is visible. Keep `.md-virtual-caret` `width` (`2px`) and
- * `transform-origin` (`0 50%`) in `packages/core/src/style.css` in sync with
- * the constants below.
+ * left by `width * (scaleX - 1)` to pin the right edge. When `vx` crosses zero
+ * mid-flight, the exact turnaround sample keeps `scaleX` at `1` at the apex.
  */
 
 interface SpringCurve {
@@ -56,6 +53,22 @@ const KEYFRAME_INTERVALS = 16
 const CARET_WIDTH_PX = 2
 const STRETCH_VELOCITY_FACTOR = 0.002
 const MAX_STRETCH_SCALE = 2.25
+const MAX_GLIDE_DISTANCE_PX = 350
+
+// Snap on non-continuous geometry jumps: large moves (Cmd+Arrow), cross-line
+// horizontal swings (soft line wraps), and >2x height jumps (tall image atoms).
+export function shouldSnapCaret(
+  deltaX: number,
+  deltaY: number,
+  caretHeight: number,
+  previousHeight = caretHeight,
+): boolean {
+  if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
+  const referenceHeight = Math.min(caretHeight, previousHeight)
+  if (Math.abs(caretHeight - previousHeight) > referenceHeight) return true
+  const sameLine = Math.abs(deltaY) <= referenceHeight * 0.5
+  return !sameLine && Math.abs(deltaX) > referenceHeight * 2
+}
 
 export function evaluateSpring(curve: SpringCurve, elapsedSeconds: number) {
   const elapsed = Math.max(0, elapsedSeconds)

@@ -6,6 +6,7 @@ import { Decoration, DecorationSet } from '@prosekit/pm/view'
 
 import { SHOW_CLASS } from '../class-names.ts'
 import { guardDecorations } from '../utils/guard-plugin.ts'
+import type { PositionRange } from '../utils/range.ts'
 
 import type { MdPackAttrs } from './inline-marks.ts'
 import { isMarkOfType, type MarkName } from './mark-names.ts'
@@ -67,15 +68,12 @@ function findRevealablePack(
  * ranges so the unit containing the caret reveals once and both units meeting
  * at a shared boundary reveal together.
  */
-export function getRevealedPackRanges(
-  state: EditorState,
-  mode: 'focus' | 'hide',
-): Array<{ from: number; to: number }> {
+export function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
   const { $from, $to } = state.selection
   const packBefore = findRevealablePack($from, mode, -1)
   const packAfter = findRevealablePack($to, mode, 1)
 
-  const ranges: Array<{ from: number; to: number }> = []
+  const ranges: PositionRange[] = []
   for (const [$pos, pack] of [
     [$from, packBefore],
     [$to, packAfter],
@@ -83,12 +81,16 @@ export function getRevealedPackRanges(
     if (!pack) continue
     const range = getMarkRange($pos, 'mdPack' satisfies MarkName, pack.attrs)
     if (!range) continue
-    if (ranges.some((r) => r.from === range.from && r.to === range.to)) continue
+    if (ranges.some((existing) => existing.from === range.from && existing.to === range.to)) {
+      continue
+    }
     ranges.push({ from: range.from, to: range.to })
   }
   return ranges
 }
 
+// Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
+// carries no pack and never reveals.
 function computeRevealDecorations(
   state: EditorState,
   mode: 'focus' | 'hide',

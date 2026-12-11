@@ -616,4 +616,19 @@ describe('virtual caret glide animation', () => {
     await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
     expect(animateSpy).not.toHaveBeenCalled()
   })
+
+  it('keeps gliding when typing inside a revealed link URL', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', '[docs](https://example<a>.com)')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('a')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    animateSpy.mockClear()
+    await userEvent.keyboard('b')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
 })

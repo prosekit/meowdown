@@ -21,6 +21,9 @@ export interface EditorConfig
   bulletAfterHeading?: boolean | undefined
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
   substitution?: boolean | undefined
+  /**
+   * Glides the virtual caret between positions. Defaults to `true`.
+   */
   caretGlide?: boolean | undefined
   /**
    * Keep the document to one paragraph of inline Markdown: typed block
