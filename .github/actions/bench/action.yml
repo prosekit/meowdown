@@ -22,6 +22,9 @@ runs:
         SALT: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.os }}-${{ inputs.pnpm }}-${{ inputs.method }}-${{ inputs.cache }}
         PNPM_VERSION: ${{ inputs.pnpm }}
       run: |
+        if [[ "${PNPM_VERSION}" == 12.* ]]; then
+          cat .github/actions/bench/pnpm12-lock-header.yaml pnpm-lock.yaml > pnpm-lock.tmp && mv pnpm-lock.tmp pnpm-lock.yaml
+        fi
         printf '# bench-salt: %s\n' "${SALT}" >> pnpm-lock.yaml
         perl -pi -e 's/"packageManager": "pnpm\@[^"]*"/"packageManager": "pnpm\@$ENV{PNPM_VERSION}"/' package.json
         grep packageManager package.json
