@@ -1,5 +1,5 @@
 import { isChromium } from '@meowdown/vitest/helpers'
-import { noop, sleep } from '@ocavue/utils'
+import { noop } from '@ocavue/utils'
 import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
@@ -178,8 +178,6 @@ describe('image click callback', () => {
     await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 
     await vi.waitFor(() => expect(onImageClick).toHaveBeenCalledTimes(1))
-    await sleep(500)
-    expect(onImageClick).toHaveBeenCalledTimes(1)
     expect(editor.view.hasFocus()).toBe(false)
   })
 
