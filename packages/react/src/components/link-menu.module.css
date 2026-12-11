@@ -143,15 +143,25 @@
   color: var(--meowdown-muted);
 }
 
+.DescriptionWrap {
+  padding: 0 0.75rem 0.75rem;
+}
+
 .Description {
   display: -webkit-box;
   margin: 0;
-  padding: 0 0.75rem 0.75rem 3rem;
+  padding: 0;
   overflow: hidden;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.45;
   color: var(--meowdown-muted);
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
+
+  @supports (line-clamp: 3) {
+    display: block;
+    line-clamp: 3;
+  }
 }
 
 .ReplaceRow {

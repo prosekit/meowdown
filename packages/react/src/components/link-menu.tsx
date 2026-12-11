@@ -271,7 +271,13 @@ function LinkInfoContent({
           </div>
           <LinkActions href={href} onLinkCopy={onLinkCopy} onEdit={onEdit} onRemove={onRemove} />
         </div>
-        {preview.description && <p className={styles.Description}>{preview.description}</p>}
+        {preview.description && (
+          <div className={styles.DescriptionWrap}>
+            <p className={styles.Description} data-testid="link-popover-description">
+              {preview.description}
+            </p>
+          </div>
+        )}
         {onUseTitle && (
           <div className={styles.ReplaceRow}>
             <Icon name="sparkles" />
