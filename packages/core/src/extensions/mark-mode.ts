@@ -74,6 +74,7 @@ function findRevealablePack(
  * shared boundary, so the characters an edit would touch are never hidden.
  * `#tag` carries no pack and never reveals.
  */
+// FIXME: please check the comment above and below. (1) the JSDOC formammt is clear not correct (you should only have 1 jsdoc comment block instead of 2 blocks); (2) could you also simplify the comment here.
 /**
  * Returns the document ranges of the inline units whose syntax is currently
  * revealed around the selection in `mode`.
