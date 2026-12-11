@@ -20,13 +20,9 @@ import { getIsComposing } from '../utils/composition.ts'
 import { guardAppendTransaction, guardDecorations } from '../utils/guard-plugin.ts'
 import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
 
+import { hasSyntaxMark } from './inline-runs.ts'
 import { getMarkMode } from './mark-mode-config.ts'
-import {
-  ATOM_SOURCE_MARK_NAMES,
-  isMarkOfTypes,
-  SYNTAX_MARK_NAMES,
-  type MarkName,
-} from './mark-names.ts'
+import { ATOM_SOURCE_MARK_NAMES, isMarkOfTypes, type MarkName } from './mark-names.ts'
 import {
   getMarkRangeAfter,
   getMarkRangeAt,
@@ -46,6 +42,9 @@ const OBJECT = '\u{FFFC}'
 const graphemeSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, {
   granularity: 'grapheme',
 })
+// The word segmenter reports an emoji as not word-like.
+const EMOJI_PATTERN = /\p{Extended_Pictographic}/u
+
 const wordSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, { granularity: 'word' })
 
 function hasAtomMark(node: ProseMirrorNode): boolean {
@@ -89,10 +88,7 @@ function projectTextblock(
       positions.push(pos)
       return
     }
-    text +=
-      hidesSyntax && node.marks.some((mark) => isMarkOfTypes(mark, SYNTAX_MARK_NAMES))
-        ? ' '.repeat(node.nodeSize)
-        : node.textContent
+    text += hidesSyntax && hasSyntaxMark(node.marks) ? ' '.repeat(node.nodeSize) : node.textContent
     for (let i = 0; i < node.nodeSize; i++) {
       positions.push(pos + i)
     }
@@ -111,27 +107,21 @@ function findBoundary(
   granularity: Granularity,
 ): number {
   const segmenter = granularity === 'word' ? wordSegmenter : graphemeSegmenter
-  if (direction === 1) {
-    const object = text.indexOf(OBJECT, index)
-    const end = object < 0 ? text.length : object
-    for (const segment of segmenter.segment(text.slice(index, end))) {
-      if (granularity === 'grapheme' || segment.isWordLike) {
-        return index + segment.index + segment.segment.length
-      }
+  const object = text.indexOf(OBJECT, index)
+  const start = direction === 1 ? index : text.lastIndexOf(OBJECT, index - 1) + 1
+  const end = direction === -1 ? index : object < 0 ? text.length : object
+  let boundary = direction === 1 ? Math.min(end + 1, text.length) : Math.max(start - 1, 0)
+  for (const segment of segmenter.segment(text.slice(start, end))) {
+    if (granularity === 'word' && !segment.isWordLike && !EMOJI_PATTERN.test(segment.segment)) {
+      continue
     }
-    return object < 0 ? end : object + 1
-  }
-  const start = text.lastIndexOf(OBJECT, index - 1) + 1
-  let boundary = Math.max(start - 1, 0)
-  for (const segment of segmenter.segment(text.slice(start, index))) {
-    if (granularity === 'grapheme' || segment.isWordLike) {
-      boundary = start + segment.index
-    }
+    if (direction === 1) return start + segment.index + segment.segment.length
+    boundary = start + segment.index
   }
   return boundary
 }
 
-// The blockwise step out of `pos`'s textblock in `direction`, or undefined when
+// The blockwise step out of `$pos`'s textblock in `direction`, or undefined when
 // the step is not this keymap's to take. Chromium and WebKit cannot move the
 // native caret across the contenteditable=false preview at a textblock edge,
 // and prosemirror-view's own blockwise handling only covers vertical arrows.
@@ -178,22 +168,26 @@ function findMotionTarget(
   $pos: ResolvedPos,
   direction: Direction,
   granularity: Granularity,
-  crossedBoundary: boolean,
 ): Selection | undefined {
   const { text, positions } = projectTextblock(state, $pos)
   const index = positions.indexOf($pos.pos)
   if (index < 0) return
   if (index === (direction === 1 ? text.length : 0)) {
-    if (crossedBoundary) return
     const target = findSelectionAcrossBlockBoundary(state, $pos, direction)
     if (granularity === 'grapheme' || !target || !isTextSelection(target)) return target
-    return findMotionTarget(state, target.$head, direction, granularity, true) ?? target
+    const next = projectTextblock(state, target.$head)
+    if (!next.text) return target
+    const edge = direction === 1 ? 0 : next.text.length
+    return TextSelection.create(
+      state.doc,
+      next.positions[findBoundary(next.text, edge, direction, granularity)],
+    )
   }
   const touchesUnit =
     granularity === 'word'
       ? text.includes(OBJECT)
       : text[index] === OBJECT || text[index - 1] === OBJECT
-  if (!touchesUnit && !crossedBoundary) return
+  if (!touchesUnit) return
   const boundary = findBoundary(text, index, direction, granularity)
   return TextSelection.create(state.doc, positions[boundary])
 }
@@ -214,14 +208,10 @@ function createMove(direction: Direction, granularity: Granularity): Command {
         const unit = getUnit(state, selection.head, ATOM_SOURCE_MARK_NAMES)
         target =
           unit &&
-          TextSelection.create(
-            state.doc,
-            direction === 1 ? unit.from : unit.to,
-            direction === 1 ? unit.to : unit.from,
-          )
+          TextSelection.create(state.doc, selection.head, direction === 1 ? unit.to : unit.from)
       }
     }
-    target ??= findMotionTarget(state, selection.$head, direction, granularity, false)
+    target ??= findMotionTarget(state, selection.$head, direction, granularity)
     if (!target) return false
     dispatch?.(state.tr.setSelection(target).scrollIntoView())
     return true
@@ -233,7 +223,7 @@ function createExtend(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
     if (!isTextSelection(selection)) return false
-    const target = findMotionTarget(state, selection.$head, direction, granularity, false)
+    const target = findMotionTarget(state, selection.$head, direction, granularity)
     if (!target || !isTextSelection(target)) return false
     dispatch?.(
       state.tr
@@ -250,7 +240,7 @@ function createDelete(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
     if (!isTextSelection(selection) || !selection.empty) return false
-    const target = findMotionTarget(state, selection.$head, direction, granularity, false)
+    const target = findMotionTarget(state, selection.$head, direction, granularity)
     if (!target?.$head.sameParent(selection.$head)) return false
     dispatch?.(
       state.tr.delete(Math.min(selection.head, target.head), Math.max(selection.head, target.head)),

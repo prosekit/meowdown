@@ -731,6 +731,12 @@ describe('word motion across atom units', () => {
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
   })
 
+  it('focus: word-Backspace after an emoji keeps the unit before it', async () => {
+    using fixture = setup('focus', ['[[Aaa]] 👍<a>'])
+    await pressWordKey('Backspace')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
+  })
+
   it('focus: word-Delete deletes the unit whole', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]] here'])
     await pressWordKey('Delete')
