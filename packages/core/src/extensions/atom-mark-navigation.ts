@@ -34,7 +34,7 @@ type Direction = -1 | 1
 
 type Granularity = 'grapheme' | 'word'
 
-// Stands for one whole atom unit, and for any inline leaf, in projected text.
+// Stands for one whole atom unit in projected text.
 const OBJECT = '\u{FFFC}'
 
 const graphemeSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, {
@@ -59,15 +59,12 @@ export function getSelectedAtomRange(state: EditorState): MarkRange | undefined 
   return
 }
 
-interface Projection {
-  // The textblock's text, with every atom unit collapsed to one OBJECT.
-  text: string
-  // positions[i] is the document position before text[i]; the last entry is
-  // the textblock end.
-  positions: number[]
-}
-
-function projectTextblock(state: EditorState, $pos: ResolvedPos): Projection {
+// The textblock's text with every atom unit collapsed to one OBJECT, and the
+// document position before each of its code units, then the textblock end.
+function projectTextblock(
+  state: EditorState,
+  $pos: ResolvedPos,
+): { text: string; positions: number[] } {
   const start = $pos.start()
   const positions: number[] = []
   let text = ''
@@ -84,9 +81,8 @@ function projectTextblock(state: EditorState, $pos: ResolvedPos): Projection {
       positions.push(pos)
       return
     }
-    const chunk = node.text ?? OBJECT
-    text += chunk
-    for (let i = 0; i < chunk.length; i++) {
+    text += node.textContent
+    for (let i = 0; i < node.nodeSize; i++) {
       positions.push(pos + i)
     }
   })
@@ -139,7 +135,6 @@ function findSelectionAcrossBlockBoundary(
   $pos: ResolvedPos,
   direction: Direction,
 ): Selection | undefined {
-  if ($pos.depth === 0) return
   const pos = $pos.pos
   // The unit being left behind: one starting (going left) or ending (going
   // right) exactly at the caret. Chromium/WebKit cannot walk out past an
@@ -168,69 +163,68 @@ function findSelectionAcrossBlockBoundary(
   return target
 }
 
-// Where one step from `pos` lands, or undefined when the step is the
+// Where one step from `$pos` lands, or undefined when the step is the
 // browser's to take: a grapheme step that touches no atom unit, a word step in
-// a textblock without one, or a step from inside a unit's source.
+// a textblock without one, or a step from inside a unit's source. A word step
+// that crossed a block boundary to get here is taken either way.
 function findMotionTarget(
   state: EditorState,
-  pos: number,
+  $pos: ResolvedPos,
   direction: Direction,
   granularity: Granularity,
+  crossedBoundary: boolean,
 ): Selection | undefined {
-  const $pos = state.doc.resolve(pos)
-  if (!$pos.parent.isTextblock) return
   const { text, positions } = projectTextblock(state, $pos)
-  const index = positions.indexOf(pos)
+  const index = positions.indexOf($pos.pos)
   if (index < 0) return
   if (index === (direction === 1 ? text.length : 0)) {
     const target = findSelectionAcrossBlockBoundary(state, $pos, direction)
     if (granularity === 'grapheme' || !target || !isTextSelection(target)) return target
-    return findMotionTarget(state, target.head, direction, granularity) ?? target
+    return findMotionTarget(state, target.$head, direction, granularity, true) ?? target
   }
   const touchesUnit =
     granularity === 'word'
       ? text.includes(OBJECT)
       : text[index] === OBJECT || text[index - 1] === OBJECT
-  if (!touchesUnit) return
+  if (!touchesUnit && !crossedBoundary) return
   const boundary = findBoundary(text, index, direction, granularity)
   return TextSelection.create(state.doc, positions[boundary])
 }
 
-// Move the caret one step. A grapheme step onto an atom unit selects the unit
-// whole, and the next step collapses it to its far edge.
+// A grapheme step onto an atom unit selects the unit whole, and the next step
+// collapses it to its far edge.
 function createMove(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
     if (!isTextSelection(selection)) return false
     let target: Selection | undefined
     if (granularity === 'grapheme') {
-      const range = selection.empty
-        ? direction === 1
-          ? getMarkRangeAfter(state, selection.head, ATOM_SOURCE_MARK_NAMES)
-          : getMarkRangeBefore(state, selection.head, ATOM_SOURCE_MARK_NAMES)
-        : getSelectedAtomRange(state)
-      if (range) {
-        target = selection.empty
-          ? TextSelection.create(state.doc, range.from, range.to)
-          : TextSelection.create(state.doc, direction === 1 ? range.to : range.from)
+      const selected = getSelectedAtomRange(state)
+      if (selected) {
+        target = TextSelection.create(state.doc, direction === 1 ? selected.to : selected.from)
       } else if (!selection.empty) {
         return false
+      } else if (direction === 1) {
+        const unit = getMarkRangeAfter(state, selection.head, ATOM_SOURCE_MARK_NAMES)
+        target = unit && TextSelection.create(state.doc, unit.from, unit.to)
+      } else {
+        const unit = getMarkRangeBefore(state, selection.head, ATOM_SOURCE_MARK_NAMES)
+        target = unit && TextSelection.create(state.doc, unit.to, unit.from)
       }
     }
-    target ??= findMotionTarget(state, selection.head, direction, granularity)
+    target ??= findMotionTarget(state, selection.$head, direction, granularity, false)
     if (!target) return false
     dispatch?.(state.tr.setSelection(target).scrollIntoView())
     return true
   }
 }
 
-// Move the selection head one step, over an atom unit whole. Only a textblock
-// landing can extend a text selection.
+// Only a textblock landing can extend a text selection.
 function createExtend(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
     if (!isTextSelection(selection)) return false
-    const target = findMotionTarget(state, selection.head, direction, granularity)
+    const target = findMotionTarget(state, selection.$head, direction, granularity, false)
     if (!target || !isTextSelection(target)) return false
     dispatch?.(
       state.tr
@@ -241,17 +235,14 @@ function createExtend(direction: Direction, granularity: Granularity): Command {
   }
 }
 
-// Delete one step from the caret, an atom unit whole. A selection falls
-// through to the base `deleteSelection`, and a step out of the textblock to
-// the base block joins.
+// A selection falls through to the base `deleteSelection`, and a step out of
+// the textblock to the base block joins.
 function createDelete(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
     if (!isTextSelection(selection) || !selection.empty) return false
-    const target = findMotionTarget(state, selection.head, direction, granularity)
-    if (!target || !isTextSelection(target) || !target.$head.sameParent(selection.$head)) {
-      return false
-    }
+    const target = findMotionTarget(state, selection.$head, direction, granularity, false)
+    if (!target?.$head.sameParent(selection.$head)) return false
     dispatch?.(
       state.tr.delete(Math.min(selection.head, target.head), Math.max(selection.head, target.head)),
     )

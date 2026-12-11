@@ -349,6 +349,13 @@ describe('shift selection across atom-only paragraphs', () => {
       """
     `)
   })
+
+  it('focus: Shift-ArrowLeft after ArrowLeft selected a unit extends past it', async () => {
+    using fixture = setup('focus', ['see [[Aaa]]<a> here'])
+    await userEvent.keyboard('{ArrowLeft}')
+    await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see❰ [[Aaa]]❱ here"`)
+  })
 })
 
 // Editing beside a unit is the editor's own transaction, never the browser's
@@ -439,6 +446,12 @@ describe('editing next to an atom unit', () => {
     using fixture = setup('focus', ['see [[Aaa]]<a>'])
     await userEvent.keyboard('{ArrowRight}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃"`)
+  })
+
+  it('focus: Backspace next to a unit deletes a whole emoji', async () => {
+    using fixture = setup('focus', ['👍🏽<a>[[Aaa]]'])
+    await userEvent.keyboard('{Backspace}')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃[[Aaa]]"`)
   })
 })
 
@@ -642,6 +655,28 @@ describe('word motion across atom units', () => {
     `)
   })
 
+  it("focus: word-right from a trailing unit stops after the next paragraph's first word", async () => {
+    using fixture = setup('focus', ['aa [[Bb]]<a>', 'cc dd'])
+    await pressWordKey('ArrowRight')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
+      "
+      aa [[Bb]]
+      cc┃ dd
+      "
+    `)
+  })
+
+  it("focus: word-left from a leading unit stops before the previous paragraph's last word", async () => {
+    using fixture = setup('focus', ['aa bb', '<a>[[Cc]] dd'])
+    await pressWordKey('ArrowLeft')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
+      "
+      aa ┃bb
+      [[Cc]] dd
+      "
+    `)
+  })
+
   it('focus: Shift-word-right extends over the unit whole', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]] here'])
     await pressShiftWordKey('ArrowRight')
@@ -682,12 +717,6 @@ describe('word motion across atom units', () => {
     using fixture = setup('focus', ['<a>see [[Aaa]]'])
     await pressWordKey('Delete')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃ [[Aaa]]"`)
-  })
-
-  it('focus: Backspace next to a unit deletes a whole emoji', async () => {
-    using fixture = setup('focus', ['👍🏽<a>[[Aaa]]'])
-    await userEvent.keyboard('{Backspace}')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃[[Aaa]]"`)
   })
 
   it.runIf(isApple)('focus: Control-F selects the unit and Control-H deletes it', async () => {
