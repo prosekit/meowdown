@@ -185,6 +185,15 @@ export function defineImageClickHandler(
   return definePlugin(
     new Plugin({
       key: imageClickKey,
+      view: (view) => {
+        const controller = new AbortController()
+        // The view listens to `touchend` passively, so a `handleDOMEvents`
+        // handler cannot cancel it.
+        view.dom.addEventListener('touchend', (event) => handleTouchEnd(view, event), {
+          signal: controller.signal,
+        })
+        return { destroy: () => controller.abort() }
+      },
       props: {
         handleDOMEvents: {
           pointerdown: (view, event) => {
@@ -230,7 +239,6 @@ export function defineImageClickHandler(
             pendingTaps.delete(view)
             return false
           },
-          touchend: handleTouchEnd,
         },
         handleClick: (view, _pos, event) => {
           const handler = getOnClick?.(view.state)
