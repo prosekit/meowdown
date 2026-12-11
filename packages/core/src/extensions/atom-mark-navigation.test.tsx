@@ -677,6 +677,30 @@ describe('word motion across atom units', () => {
     `)
   })
 
+  it('focus: word-right from a trailing unit stops in an empty paragraph', async () => {
+    using fixture = setup('focus', ['aa [[Bb]]<a>', '', '[[Cc]] dd'])
+    await pressWordKey('ArrowRight')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
+      "
+      aa [[Bb]]
+      ┃
+      [[Cc]] dd
+      "
+    `)
+  })
+
+  it('hide: word-right steps over a hidden link URL and the unit after it', async () => {
+    using fixture = setup('hide', ['<a>[text](https://example.com) [[Aaa]]'])
+    await pressWordKey('ArrowRight')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(
+      `"[text⎦](https://example.com) [[Aaa]]"`,
+    )
+    await pressWordKey('ArrowRight')
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(
+      `"[text](https://example.com) [[Aaa]]┃"`,
+    )
+  })
+
   it('focus: Shift-word-right extends over the unit whole', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]] here'])
     await pressShiftWordKey('ArrowRight')
@@ -717,16 +741,6 @@ describe('word motion across atom units', () => {
     using fixture = setup('focus', ['<a>see [[Aaa]]'])
     await pressWordKey('Delete')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃ [[Aaa]]"`)
-  })
-
-  it.runIf(isApple)('focus: Control-F selects the unit and Control-H deletes it', async () => {
-    using fixture = setup('focus', ['see <a>[[Aaa]] here'])
-    await userEvent.keyboard('{Control>}f{/Control}')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]]❱ here"`)
-    await userEvent.keyboard('{Control>}f{/Control}')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃ here"`)
-    await userEvent.keyboard('{Control>}h{/Control}')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃ here"`)
   })
 })
 

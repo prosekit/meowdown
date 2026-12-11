@@ -20,7 +20,13 @@ import { getIsComposing } from '../utils/composition.ts'
 import { guardAppendTransaction, guardDecorations } from '../utils/guard-plugin.ts'
 import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
 
-import { ATOM_SOURCE_MARK_NAMES, type MarkName } from './mark-names.ts'
+import { getMarkMode } from './mark-mode-config.ts'
+import {
+  ATOM_SOURCE_MARK_NAMES,
+  isMarkOfTypes,
+  SYNTAX_MARK_NAMES,
+  type MarkName,
+} from './mark-names.ts'
 import {
   getMarkRangeAfter,
   getMarkRangeAt,
@@ -43,7 +49,7 @@ const graphemeSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, {
 const wordSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, { granularity: 'word' })
 
 function hasAtomMark(node: ProseMirrorNode): boolean {
-  return node.marks.some((mark) => ATOM_SOURCE_MARK_NAMES.includes(mark.type.name as MarkName))
+  return node.marks.some((mark) => isMarkOfTypes(mark, ATOM_SOURCE_MARK_NAMES))
 }
 
 /**
@@ -59,13 +65,15 @@ export function getSelectedAtomRange(state: EditorState): MarkRange | undefined 
   return
 }
 
-// The textblock's text with every atom unit collapsed to one OBJECT, and the
-// document position before each of its code units, then the textblock end.
+// The textblock's text with every atom unit collapsed to one OBJECT and, in
+// hide mode, hidden syntax blanked so it holds no word. `positions` has the
+// document position before each code unit, then the textblock end.
 function projectTextblock(
   state: EditorState,
   $pos: ResolvedPos,
 ): { text: string; positions: number[] } {
   const start = $pos.start()
+  const hidesSyntax = getMarkMode(state) === 'hide'
   const positions: number[] = []
   let text = ''
   let unitEnd = start
@@ -81,7 +89,10 @@ function projectTextblock(
       positions.push(pos)
       return
     }
-    text += node.textContent
+    text +=
+      hidesSyntax && node.marks.some((mark) => isMarkOfTypes(mark, SYNTAX_MARK_NAMES))
+        ? ' '.repeat(node.nodeSize)
+        : node.textContent
     for (let i = 0; i < node.nodeSize; i++) {
       positions.push(pos + i)
     }
@@ -92,7 +103,7 @@ function projectTextblock(
 
 // The index in projected `text` one step from `index`, which is not at the
 // edge of `text` in `direction`. A word step ends at the far side of the next
-// word, and an atom unit is a word of its own.
+// word.
 function findBoundary(
   text: string,
   index: number,
@@ -101,7 +112,6 @@ function findBoundary(
 ): number {
   const segmenter = granularity === 'word' ? wordSegmenter : graphemeSegmenter
   if (direction === 1) {
-    if (text[index] === OBJECT) return index + 1
     const object = text.indexOf(OBJECT, index)
     const end = object < 0 ? text.length : object
     for (const segment of segmenter.segment(text.slice(index, end))) {
@@ -111,7 +121,6 @@ function findBoundary(
     }
     return object < 0 ? end : object + 1
   }
-  if (text[index - 1] === OBJECT) return index - 1
   const start = text.lastIndexOf(OBJECT, index - 1) + 1
   let boundary = Math.max(start - 1, 0)
   for (const segment of segmenter.segment(text.slice(start, index))) {
@@ -135,15 +144,14 @@ function findSelectionAcrossBlockBoundary(
   $pos: ResolvedPos,
   direction: Direction,
 ): Selection | undefined {
-  const pos = $pos.pos
   // The unit being left behind: one starting (going left) or ending (going
   // right) exactly at the caret. Chromium/WebKit cannot walk out past an
   // atom's preview; a plain unit exits natively, but owning its step too
   // keeps the walk deterministic.
   const nearUnit =
     direction === -1
-      ? getMarkRangeAfter(state, pos, UNIT_MARK_NAMES)
-      : getMarkRangeBefore(state, pos, UNIT_MARK_NAMES)
+      ? getMarkRangeAfter(state, $pos.pos, UNIT_MARK_NAMES)
+      : getMarkRangeBefore(state, $pos.pos, UNIT_MARK_NAMES)
   // The nearest selection past the boundary: the adjacent textblock's near
   // edge, or a NodeSelection for a selectable block such as a horizontal rule
   // (the same landing prosemirror-view's moveSelectionBlock would pick).
@@ -164,9 +172,7 @@ function findSelectionAcrossBlockBoundary(
 }
 
 // Where one step from `$pos` lands, or undefined when the step is the
-// browser's to take: a grapheme step that touches no atom unit, a word step in
-// a textblock without one, or a step from inside a unit's source. A word step
-// that crossed a block boundary to get here is taken either way.
+// browser's to take.
 function findMotionTarget(
   state: EditorState,
   $pos: ResolvedPos,
@@ -178,6 +184,7 @@ function findMotionTarget(
   const index = positions.indexOf($pos.pos)
   if (index < 0) return
   if (index === (direction === 1 ? text.length : 0)) {
+    if (crossedBoundary) return
     const target = findSelectionAcrossBlockBoundary(state, $pos, direction)
     if (granularity === 'grapheme' || !target || !isTextSelection(target)) return target
     return findMotionTarget(state, target.$head, direction, granularity, true) ?? target
@@ -191,8 +198,6 @@ function findMotionTarget(
   return TextSelection.create(state.doc, positions[boundary])
 }
 
-// A grapheme step onto an atom unit selects the unit whole, and the next step
-// collapses it to its far edge.
 function createMove(direction: Direction, granularity: Granularity): Command {
   return (state, dispatch) => {
     const selection = state.selection
@@ -204,12 +209,16 @@ function createMove(direction: Direction, granularity: Granularity): Command {
         target = TextSelection.create(state.doc, direction === 1 ? selected.to : selected.from)
       } else if (!selection.empty) {
         return false
-      } else if (direction === 1) {
-        const unit = getMarkRangeAfter(state, selection.head, ATOM_SOURCE_MARK_NAMES)
-        target = unit && TextSelection.create(state.doc, unit.from, unit.to)
       } else {
-        const unit = getMarkRangeBefore(state, selection.head, ATOM_SOURCE_MARK_NAMES)
-        target = unit && TextSelection.create(state.doc, unit.to, unit.from)
+        const getUnit = direction === 1 ? getMarkRangeAfter : getMarkRangeBefore
+        const unit = getUnit(state, selection.head, ATOM_SOURCE_MARK_NAMES)
+        target =
+          unit &&
+          TextSelection.create(
+            state.doc,
+            direction === 1 ? unit.from : unit.to,
+            direction === 1 ? unit.to : unit.from,
+          )
       }
     }
     target ??= findMotionTarget(state, selection.$head, direction, granularity, false)
