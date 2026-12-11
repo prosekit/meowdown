@@ -48,9 +48,12 @@ function measureCaretRect(
   return findAtomCaretRect(view)
 }
 
-// Snap instead of gliding on non-continuous jumps: layout reflows without a
-// selection change, soft line wraps, focus-mode syntax reveals that push the
-// caret opposite to logical travel, and large jumps such as Cmd+Arrow.
+// Snap instead of gliding on non-continuous jumps: soft line wraps, focus-mode
+// syntax reveals that push the caret opposite to logical travel, and large
+// jumps such as Cmd+Arrow. Reflows without a selection change snap in
+// `#showCaret` by comparing both `state.selection.head` and the native DOM
+// selection (`focusNode`, `focusOffset`), because `selectionchange` can fire
+// before ProseMirror updates `state.selection.head`.
 export function shouldSnapCaret(
   deltaX: number,
   deltaY: number,
@@ -60,11 +63,10 @@ export function shouldSnapCaret(
   isFocusMode: boolean,
   isRtl: () => boolean,
 ): boolean {
-  if (nextHead === previousHead) return true
   if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
   const sameLine = Math.abs(deltaY) <= caretHeight * 0.5
   if (!sameLine && Math.abs(deltaX) > LINE_WRAP_HORIZONTAL_PX) return true
-  if (sameLine && isFocusMode && Math.abs(deltaX) > 1) {
+  if (sameLine && isFocusMode && Math.abs(deltaX) > 1 && nextHead !== previousHead) {
     const directionSign = isRtl() ? -1 : 1
     if ((nextHead - previousHead) * deltaX * directionSign < 0) return true
   }
@@ -86,7 +88,16 @@ class VirtualCaretView implements PluginView {
   readonly #document: Document
   readonly #resizeObserver: ResizeObserver | undefined
   readonly #unsubscribeModality: () => void
-  #lastCaret: { x: number; y: number; height: number; head: number } | undefined
+  #lastCaret:
+    | {
+        x: number
+        y: number
+        height: number
+        head: number
+        focusNode: Node | undefined
+        focusOffset: number
+      }
+    | undefined
   #lastTail: CaretTail | undefined
   #blinkIndex = 0
   #repositionRequested = false
@@ -123,6 +134,7 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
     this.#resizeObserver?.disconnect()
+    this.#lastCaret = undefined
     this.#motion.reset()
     this.#caret.remove()
     this.#layer.classList.remove(VIRTUAL_CARET_LAYER_CLASS)
@@ -196,7 +208,10 @@ class VirtualCaretView implements PluginView {
       getMarkMode(state) === 'hide' && !getIsTouchInput()
         ? getCaretTail(state, selection.head)
         : undefined
-    this.#showCaret(rect, selection.head, tail)
+    const domSelection = this.#document.getSelection()
+    const focusNode = domSelection?.focusNode ?? undefined
+    const focusOffset = domSelection?.focusOffset ?? -1
+    this.#showCaret(rect, selection.head, focusNode, focusOffset, tail)
   }
 
   #renderTail(tail?: CaretTail) {
@@ -219,16 +234,28 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
-  #showCaret(rect: CaretRect, head: number, tail: CaretTail | undefined) {
+  #showCaret(
+    rect: CaretRect,
+    head: number,
+    focusNode: Node | undefined,
+    focusOffset: number,
+    tail: CaretTail | undefined,
+  ) {
     const viewWindow = this.#document.defaultView
     // A transform at a fractional device pixel draws a blurred bar.
     const pixelRatio = viewWindow?.devicePixelRatio ?? 1
     const x = Math.round(rect.left * pixelRatio) / pixelRatio
     const y = Math.round(rect.top * pixelRatio) / pixelRatio
     const previous = this.#lastCaret
+    const selectionMoved =
+      previous != null &&
+      (head !== previous.head ||
+        focusNode !== previous.focusNode ||
+        focusOffset !== previous.focusOffset)
 
     const snap =
       previous == null ||
+      !selectionMoved ||
       getIsPointerSelection() ||
       shouldSnapCaret(
         x - previous.x,
@@ -240,7 +267,7 @@ class VirtualCaretView implements PluginView {
         () => viewWindow?.getComputedStyle(this.#view.dom).direction === 'rtl',
       )
 
-    this.#lastCaret = { x, y, height: rect.height, head }
+    this.#lastCaret = { x, y, height: rect.height, head, focusNode, focusOffset }
     // Run `motion.move` before mutating `dataset.tail` or inline height so
     // reading `--meowdown-caret-glide` does not trigger a read-after-write recalc.
     this.#motion.move(x, y, snap, tail == null)

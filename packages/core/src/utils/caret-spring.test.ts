@@ -79,13 +79,13 @@ describe('caret-spring physics', () => {
 })
 
 describe('shouldSnapCaret', () => {
-  it('glides for normal horizontal steps and word jumps', () => {
+  it('glides for normal horizontal steps, stale-head selectionchange, and word jumps', () => {
     expect(shouldSnapCaret(10, 0, 24, 10, 11, true, returnFalse)).toBe(false)
+    expect(shouldSnapCaret(10, 0, 24, 10, 10, true, returnFalse)).toBe(false)
     expect(shouldSnapCaret(70, 0, 24, 10, 17, true, returnFalse)).toBe(false)
   })
 
-  it('snaps on reflows, soft line wraps, huge jumps, and opposite focus reveals', () => {
-    expect(shouldSnapCaret(10, 0, 24, 10, 10, true, returnFalse)).toBe(true)
+  it('snaps on soft line wraps, huge jumps, and opposite focus reveals', () => {
     expect(shouldSnapCaret(-560, 29, 24, 50, 51, true, returnFalse)).toBe(true)
     expect(shouldSnapCaret(500, 0, 24, 10, 80, true, returnFalse)).toBe(true)
     // Focus mode reveal pushes caret right while logical head moved left (LTR).

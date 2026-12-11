@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
@@ -462,5 +462,79 @@ describe('virtual caret under touch input', () => {
     touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+  })
+})
+
+describe('virtual caret glide animation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function enableMotion(): void {
+    const originalMatchMedia = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
+    })
+  }
+
+  it('animates on Left and Right arrow keys', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', 'hello <a>world')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    animateSpy.mockClear()
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('snaps without animating when the editor reflows', async () => {
+    enableMotion()
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.dom.style.width = '380px'
+    fixture.set(n.doc(n.paragraph('wrap and wrap '.repeat(12).trim()), n.paragraph('target<a>')))
+    fixture.view.focus()
+    await expect.element(caret).toBeVisible()
+    const initialTransform = getCaretElement().style.transform
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    fixture.dom.style.width = '220px'
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('snaps without animating on pointer clicks', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', '<a>hello world')
+    await expect.element(caret).toBeVisible()
+    const initialTransform = getCaretElement().style.transform
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    const rect = fixture.dom.getBoundingClientRect()
+    await userEvent.click(pmRoot, { position: { x: rect.width - 4, y: rect.height / 2 } })
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('snaps when focus mode syntax reveal pushes the caret opposite to travel', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', 'foo **bold** <a>bar')
+    void fixture
+    await expect.element(caret).toBeVisible()
+    const beforeX = new DOMMatrixReadOnly(getCaretElement().style.transform).e
+
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect
+      .poll(() => new DOMMatrixReadOnly(getCaretElement().style.transform).e)
+      .toBeGreaterThan(beforeX)
+    const activeGlideAnimations = getCaretElement()
+      .getAnimations()
+      .filter((animation) => !(animation instanceof CSSAnimation))
+    expect(activeGlideAnimations).toHaveLength(0)
   })
 })
