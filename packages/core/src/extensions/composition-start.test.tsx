@@ -1,3 +1,4 @@
+import { noop } from '@ocavue/utils'
 import { definePlugin } from '@prosekit/core'
 import type { EditorNode } from '@prosekit/pm/model'
 import { Plugin } from '@prosekit/pm/state'
@@ -274,6 +275,18 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
       你┃$x^2$
       """
     `)
+  })
+
+  it('recovers selection when another input listener runs first', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('<a>[[Daily journal]]')))
+    const controller = new AbortController()
+    window.addEventListener('input', noop, { capture: true, signal: controller.signal })
+
+    await compose('n')
+    await compose('ni')
+    controller.abort()
+    await expect.element(wikilink).toBeVisible()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"ni┃[[Daily journal]]"`)
   })
 
   it('recovers selection when stored marks are already set', async () => {

@@ -57,16 +57,9 @@ export function defineCompositionStart(): PlainExtension {
 
             // Chrome can drop the DOM selection or place it inside uneditable
             // content after the first composition input. The view finds the
-            // composition text through that selection.
+            // composition text through the DOM selection it wrote last.
             const selection = view.dom.ownerDocument.getSelection()
-            if (selection && isSelectionLostOrUneditable(selection)) {
-              const node = view.dom.querySelector(
-                'img.ProseMirror-separator[mark-placeholder]',
-              )?.nextSibling
-              if (node?.nodeType === 3) {
-                selection.collapse(node, node.nodeValue?.length)
-              }
-            }
+            if (selection && isSelectionLostOrUneditable(selection)) view.focus()
             return false
           },
         },

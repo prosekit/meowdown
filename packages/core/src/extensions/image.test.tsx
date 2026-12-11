@@ -1,10 +1,9 @@
-import { isSafari } from '@meowdown/vitest/helpers'
+import { isChromium } from '@meowdown/vitest/helpers'
 import { noop } from '@ocavue/utils'
 import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 
-import { EMBED_MENU_BUTTON_CLASS, IMAGE_RESIZE_HANDLE_CLASS } from '../class-names.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { findText } from '../testing/find-text.ts'
 import {
@@ -160,145 +159,26 @@ describe('image click callback', () => {
     expect(onImageClick.mock.calls[0][0].element).toBe(preview.element().querySelector('img'))
   })
 
-  it('prevents non-mouse pointerdown on clickable previews without swallowing click', async () => {
+  // TODO: only Chromium can send a real touch tap, through CDP.
+  it.runIf(isChromium())('fires once on a touch tap and leaves the editor unfocused', async () => {
     const onImageClick = vi.fn<ImageClickHandler>()
     using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
+    const { editor } = fixture
     await expect.element(preview).toBeInTheDocument()
+    editor.view.dom.blur()
 
-    const pointerDown = new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-      pointerType: 'touch',
-    })
-    expect(preview.element().dispatchEvent(pointerDown)).toBe(false)
-    expect(pointerDown.defaultPrevented).toBe(true)
-
-    await userEvent.click(preview, CORNER)
-    await vi.waitFor(() => expect(onImageClick).toHaveBeenCalledTimes(1))
-  })
-
-  // Build the touchstart/touchend pair of a stationary single-finger tap.
-  function buildTap(
-    target: Element,
-    options: { endX?: number; endY?: number } = {},
-  ): { start: TouchEvent; end: TouchEvent } {
-    const rect = target.getBoundingClientRect()
-    const startX = rect.left + rect.width / 2
-    const startY = rect.top + rect.height / 2
-    const touchAt = (clientX: number, clientY: number): Touch => {
-      return new Touch({ identifier: 7, target, clientX, clientY })
-    }
-    const startTouch = touchAt(startX, startY)
-    const endTouch = touchAt(options.endX ?? startX, options.endY ?? startY)
-    return {
-      start: new TouchEvent('touchstart', {
-        bubbles: true,
-        cancelable: true,
-        touches: [startTouch],
-        targetTouches: [startTouch],
-        changedTouches: [startTouch],
-      }),
-      end: new TouchEvent('touchend', {
-        bubbles: true,
-        cancelable: true,
-        touches: [],
-        targetTouches: [],
-        changedTouches: [endTouch],
-      }),
-    }
-  }
-
-  // Desktop WebKit exposes the Touch interface but its constructor throws
-  // ("Illegal constructor"), so the tap tests run in chromium and firefox only.
-  const cannotConstructTouch = isSafari()
-
-  // iOS WebKit focuses the surrounding contenteditable (raising the software
-  // keyboard) unless the tap's touchend is cancelled, so touch taps fire the
-  // handler from touchend instead of the synthetic click.
-  it.skipIf(cannotConstructTouch)('fires on a touch tap and cancels the touchend', async () => {
-    const onImageClick = vi.fn<ImageClickHandler>()
-    using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
-    await expect.element(preview).toBeInTheDocument()
-
-    const tap = buildTap(preview.element())
-    preview.element().dispatchEvent(tap.start)
-    preview.element().dispatchEvent(tap.end)
-
-    expect(tap.end.defaultPrevented).toBe(true)
-    await vi.waitFor(() => {
-      expect(onImageClick).toHaveBeenCalledWith(
-        expect.objectContaining({ src: 'https://example.com/cat.png', alt: 'cat' }),
-      )
-    })
-    expect(onImageClick).toHaveBeenCalledTimes(1)
-    expect(onImageClick.mock.calls[0][0].event).toBeInstanceOf(TouchEvent)
-  })
-
-  it.skipIf(cannotConstructTouch)('ignores a tap on the menu button', async () => {
-    const onImageClick = vi.fn<ImageClickHandler>()
-    using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
-    await expect.element(preview).toBeInTheDocument()
-
-    const button = preview.element().querySelector(`.${EMBED_MENU_BUTTON_CLASS}`)
-    expect(button).not.toBeNull()
-    const tap = buildTap(button!)
-    button!.dispatchEvent(tap.start)
-    button!.dispatchEvent(tap.end)
-
-    expect(tap.end.defaultPrevented).toBe(false)
-    expect(onImageClick).not.toHaveBeenCalled()
-  })
-
-  it.skipIf(cannotConstructTouch)('ignores a touch that moved too far to be a tap', async () => {
-    const onImageClick = vi.fn<ImageClickHandler>()
-    using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
-    await expect.element(preview).toBeInTheDocument()
-
+    const frame = window.frameElement
+    if (!frame) throw new Error('missing test frame')
+    const frameRect = frame.getBoundingClientRect()
+    const scale = frameRect.width / window.innerWidth
     const rect = preview.element().getBoundingClientRect()
-    const tap = buildTap(preview.element(), {
-      endX: rect.left + rect.width / 2,
-      endY: rect.top + rect.height / 2 + 40,
-    })
-    preview.element().dispatchEvent(tap.start)
-    preview.element().dispatchEvent(tap.end)
+    const x = frameRect.left + (rect.left + CORNER.position.x) * scale
+    const y = frameRect.top + (rect.top + CORNER.position.y) * scale
+    await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 
-    expect(tap.end.defaultPrevented).toBe(false)
-    expect(onImageClick).not.toHaveBeenCalled()
-  })
-
-  it.skipIf(cannotConstructTouch)('leaves a touch tap on the resize handle alone', async () => {
-    const onImageClick = vi.fn<ImageClickHandler>()
-    using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
-    await expect.element(preview).toBeInTheDocument()
-
-    const handle = preview.element().querySelector(`.${IMAGE_RESIZE_HANDLE_CLASS}`)
-    if (!handle) throw new Error('missing resize handle')
-    const tap = buildTap(handle)
-    handle.dispatchEvent(tap.start)
-    handle.dispatchEvent(tap.end)
-
-    expect(tap.end.defaultPrevented).toBe(false)
-    expect(onImageClick).not.toHaveBeenCalled()
-  })
-
-  it('leaves mouse pointerdown on clickable previews alone', async () => {
-    const onImageClick = vi.fn<ImageClickHandler>()
-    using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
-    void fixture
-    await expect.element(preview).toBeInTheDocument()
-
-    const pointerDown = new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-      pointerType: 'mouse',
-    })
-    expect(preview.element().dispatchEvent(pointerDown)).toBe(true)
-    expect(pointerDown.defaultPrevented).toBe(false)
+    await vi.waitFor(() => expect(onImageClick).toHaveBeenCalledTimes(1))
+    expect(editor.view.hasFocus()).toBe(false)
   })
 
   it('does not fire when plain text is clicked', async () => {

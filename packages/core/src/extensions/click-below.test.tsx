@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { setupFixture } from '../testing/index.ts'
+import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
 
 const pmRoot = page.locate('.ProseMirror')
 
@@ -103,28 +103,58 @@ describe('a click below an empty bottom line', () => {
     expect(fixture.doc.eq(expected)).toBe(true)
   })
 
-  it('keeps the caret visible when the empty line is folded away', async () => {
+  it('puts the caret on the shown line when the empty line is folded away', async () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(
       n.doc(
         n.list(
           { kind: 'bullet', collapsed: true },
-          n.paragraph('a'),
+          n.paragraph('abc'),
           n.list({ kind: 'bullet' }, n.paragraph()),
         ),
       ),
     )
     await clickBelowLastBlock()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`
+      """
+      abc┃
+
+      """
+    `)
     await userEvent.keyboard('X')
-    const expected = n.doc(
-      n.list(
-        { kind: 'bullet', collapsed: true },
-        n.paragraph('aX'),
-        n.list({ kind: 'bullet' }, n.paragraph()),
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`
+      """
+      abcX┃
+
+      """
+    `)
+  })
+
+  it('extends the selection to the shown line on a shift click', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list(
+          { kind: 'bullet', collapsed: true },
+          n.paragraph('<a>abc'),
+          n.list({ kind: 'bullet' }, n.paragraph()),
+        ),
       ),
     )
-    expect(fixture.doc.eq(expected)).toBe(true)
+    fixture.view.focus()
+    const rect = pmRoot.element().getBoundingClientRect()
+    await userEvent.click(pmRoot, {
+      position: { x: rect.width / 2, y: rect.height - 4 },
+      modifiers: ['Shift'],
+    })
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`
+      """
+      ❰abc❱
+
+      """
+    `)
   })
 
   it('adds a paragraph below a table with an empty last cell', async () => {
