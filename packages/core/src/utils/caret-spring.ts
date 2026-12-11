@@ -223,7 +223,7 @@ export class CaretMotion {
      *
      * let's remove --meowdown-caret-glide
      *
-     * Also notice that I've changed your changeset to a simpler version.
+     * Also notice that I've changed your changeset to a simpler version. Maybe you need to change the "patch" to "minor" because removing --meowdown-caret-glide is a breaking change.
      *
      * reasons:
      *
