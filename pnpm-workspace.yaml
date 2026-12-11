@@ -26,6 +26,7 @@ minimumReleaseAgeExclude:
   - prosemirror-flat-list
   - prosemirror-safari-ime-span
   - prosemirror-highlights
+  - prosemirror-highlight@0.17.0
 
 allowBuilds:
   esbuild: false
