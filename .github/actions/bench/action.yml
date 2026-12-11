@@ -1,0 +1,89 @@
+name: Bench
+description: Time one install scenario
+
+inputs:
+  phase:
+    required: true
+  os:
+    required: true
+  pnpm:
+    required: true
+  method:
+    required: true
+  cache:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare
+      shell: bash
+      env:
+        SALT: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.os }}-${{ inputs.pnpm }}-${{ inputs.method }}-${{ inputs.cache }}
+        PNPM_VERSION: ${{ inputs.pnpm }}
+      run: |
+        printf '# bench-salt: %s\n' "${SALT}" >> pnpm-lock.yaml
+        perl -pi -e 's/"packageManager": "pnpm\@[^"]*"/"packageManager": "pnpm\@$ENV{PNPM_VERSION}"/' package.json
+        grep packageManager package.json
+        echo "T0=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')" >> "${GITHUB_ENV}"
+
+    - name: Install pnpm (old)
+      if: ${{ inputs.method == 'old' }}
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Mark pnpm (old)
+      if: ${{ inputs.method == 'old' }}
+      shell: bash
+      run: echo "T1=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')" >> "${GITHUB_ENV}"
+
+    - name: Setup node (old)
+      id: setup-node
+      if: ${{ inputs.method == 'old' }}
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '26'
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
+
+    - name: Setup pnpm and node (new)
+      id: pnpm-setup
+      if: ${{ inputs.method == 'new' }}
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      with:
+        runtime: node@26
+        cache: ${{ inputs.cache }}
+        install: false
+
+    - name: Mark toolchain
+      shell: bash
+      run: echo "T2=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')" >> "${GITHUB_ENV}"
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Record
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+        BENCH_OS: ${{ inputs.os }}
+        PNPM_VERSION: ${{ inputs.pnpm }}
+        METHOD: ${{ inputs.method }}
+        CACHE: ${{ inputs.cache }}
+        CACHE_HIT: ${{ steps.setup-node.outputs.cache-hit || steps.pnpm-setup.outputs.cache-hit }}
+      run: |
+        T3=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')
+        T1=${T1:-${T2}}
+        NODE_VERSION=$(node --version)
+        PNPM_ACTUAL=$(pnpm --version)
+        NAME="${PHASE}-${BENCH_OS}-pnpm${PNPM_VERSION}-${METHOD}-cache${CACHE}"
+        mkdir -p bench-out
+        printf '{"run_id":"%s","attempt":"%s","phase":"%s","os":"%s","pnpm":"%s","method":"%s","cache":"%s","cache_hit":"%s","node":"%s","pnpm_actual":"%s","pnpm_ms":%d,"node_ms":%d,"toolchain_ms":%d,"install_ms":%d,"total_ms":%d}\n' \
+          "${GITHUB_RUN_ID}" "${GITHUB_RUN_ATTEMPT}" "${PHASE}" "${BENCH_OS}" "${PNPM_VERSION}" "${METHOD}" "${CACHE}" "${CACHE_HIT}" "${NODE_VERSION}" "${PNPM_ACTUAL}" \
+          $((T1 - T0)) $((T2 - T1)) $((T2 - T0)) $((T3 - T2)) $((T3 - T0)) > "bench-out/${NAME}.json"
+        cat "bench-out/${NAME}.json"
+        echo "BENCH_NAME=${NAME}" >> "${GITHUB_ENV}"
+
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ env.BENCH_NAME }}-${{ github.run_attempt }}
+        path: bench-out/*.json

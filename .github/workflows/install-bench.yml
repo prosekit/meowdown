@@ -1,0 +1,75 @@
+name: Install Bench
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  first:
+    name: first-${{ matrix.os }}-pnpm${{ matrix.pnpm }}-${{ matrix.method }}-cache${{ matrix.cache }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, mac, windows]
+        pnpm: ['11.29.0', '12.29.0']
+        method: [old, new]
+        cache: [false, true]
+        include:
+          - os: linux
+            runner: ubuntu-26.04
+          - os: mac
+            runner: macos-26
+          - os: windows
+            runner: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bench
+        with:
+          phase: first
+          os: ${{ matrix.os }}
+          pnpm: ${{ matrix.pnpm }}
+          method: ${{ matrix.method }}
+          cache: ${{ matrix.cache }}
+
+  second:
+    name: second-${{ matrix.os }}-pnpm${{ matrix.pnpm }}-${{ matrix.method }}-cache${{ matrix.cache }}
+    needs: first
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, mac, windows]
+        pnpm: ['11.29.0', '12.29.0']
+        method: [old, new]
+        cache: [false, true]
+        include:
+          - os: linux
+            runner: ubuntu-26.04
+          - os: mac
+            runner: macos-26
+          - os: windows
+            runner: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bench
+        with:
+          phase: second
+          os: ${{ matrix.os }}
+          pnpm: ${{ matrix.pnpm }}
+          method: ${{ matrix.method }}
+          cache: ${{ matrix.cache }}
