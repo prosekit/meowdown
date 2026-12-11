@@ -50,7 +50,7 @@
     "@ocavue/tsconfig": "^0.7.1",
     "@ocavue/utils": "^1.13.0",
     "@vitest/browser-playwright": "^5.1.2",
-    "tsdown": "^0.23.7",
+    "tsdown": "^0.23.10",
     "vitest": "^5.1.2"
   },
   "publishConfig": {
