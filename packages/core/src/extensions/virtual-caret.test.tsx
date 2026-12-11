@@ -1,3 +1,4 @@
+import { TextSelection } from '@prosekit/pm/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -557,17 +558,18 @@ describe('virtual caret glide animation', () => {
   it('snaps when undo swaps the revealed pack in focus mode', async () => {
     enableMotion()
     using fixture = setupMode('focus', '**fo<a>o** **bar**')
-    const { editor } = fixture
+    const { editor, view } = fixture
     await expect.element(caret).toBeVisible()
 
     await userEvent.keyboard('x')
     await expect.poll(() => fixture.selectionSnapshot).toBe('**fox┃o** **bar**')
+    const afterTypeTransform = getCaretElement().style.transform
 
     // Move inside the second pack so it becomes the sole revealed pack.
-    await userEvent.keyboard(
-      '{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}',
-    )
+    const posInBar = view.state.doc.textContent.indexOf('bar') + 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posInBar)))
     await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(afterTypeTransform)
 
     const beforeTransform = getCaretElement().style.transform
     const animateSpy = vi.spyOn(getCaretElement(), 'animate')
@@ -578,9 +580,8 @@ describe('virtual caret glide animation', () => {
 
   it('glides across Latin text inside an RTL focus-mode editor', async () => {
     enableMotion()
-    using fixture = setupFixture({ extensionOptions: { markMode: 'focus' } })
+    using fixture = setupFixture({ extensionOptions: { markMode: 'focus', dir: 'rtl' } })
     const { n } = fixture
-    fixture.dom.dir = 'rtl'
     fixture.set(n.doc(n.paragraph('abc<a>def')))
     fixture.view.focus()
     await expect.element(caret).toBeVisible()

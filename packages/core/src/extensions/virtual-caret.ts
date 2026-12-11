@@ -129,6 +129,13 @@ class VirtualCaretView implements PluginView {
   #blinkIndex = 0
   #repositionRequested = false
   #selectionFrame: number | undefined
+  #selectionFrameTarget:
+    | {
+        readonly focusNode: Node | undefined
+        readonly focusOffset: number
+        readonly isCollapsed: boolean
+      }
+    | undefined
 
   constructor(view: EditorView, layer: HTMLElement) {
     this.#view = view
@@ -158,6 +165,7 @@ class VirtualCaretView implements PluginView {
 
   destroy() {
     this.#document.removeEventListener('selectionchange', this.#handleSelectionChange)
+    this.#repositionRequested = false
     this.#cancelSelectionFrame()
     this.#unsubscribeModality()
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
@@ -187,6 +195,7 @@ class VirtualCaretView implements PluginView {
   }
 
   #cancelSelectionFrame() {
+    this.#selectionFrameTarget = undefined
     if (this.#selectionFrame == null) return
     this.#document.defaultView?.cancelAnimationFrame(this.#selectionFrame)
     this.#selectionFrame = undefined
@@ -195,17 +204,35 @@ class VirtualCaretView implements PluginView {
   // `prosemirror-view` re-appends its `selectionchange` listener after ours, so
   // a microtask scheduled here would run with a stale `view.state`. Defer to
   // the next frame so ProseMirror's synchronous `update()` wins and cancels
-  // this frame; pure-DOM selection changes (IME, soft-wrap affinity) still
-  // reposition before paint.
+  // this frame; snapshot the observed DOM selection so a dangling frame from an
+  // earlier echo `selectionchange` bails out if a newer native move is in flight.
   readonly #handleSelectionChange = (): void => {
-    if (this.#repositionRequested || this.#selectionFrame != null) return
+    if (this.#repositionRequested || !this.#view.hasFocus()) return
+    const domSelection = this.#document.getSelection()
+    this.#selectionFrameTarget = {
+      focusNode: domSelection?.focusNode ?? undefined,
+      focusOffset: domSelection?.focusOffset ?? -1,
+      isCollapsed: domSelection?.isCollapsed ?? true,
+    }
+    if (this.#selectionFrame != null) return
     const viewWindow = this.#document.defaultView
     if (viewWindow == null) return
     this.#selectionFrame = viewWindow.requestAnimationFrame(this.#flushSelectionFrame)
   }
 
   readonly #flushSelectionFrame = (): void => {
+    const expected = this.#selectionFrameTarget
     this.#selectionFrame = undefined
+    this.#selectionFrameTarget = undefined
+    if (expected == null) return
+    const domSelection = this.#document.getSelection()
+    if (
+      (domSelection?.focusNode ?? undefined) !== expected.focusNode ||
+      (domSelection?.focusOffset ?? -1) !== expected.focusOffset ||
+      (domSelection?.isCollapsed ?? true) !== expected.isCollapsed
+    ) {
+      return
+    }
     this.#reposition(true)
   }
 

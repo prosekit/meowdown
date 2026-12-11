@@ -1,7 +1,8 @@
 import '../testing/index.ts'
 
+import { getEditorConfig } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
-import { noop, sleep } from '@ocavue/utils'
+import { noop } from '@ocavue/utils'
 import { pasteText } from '@prosekit/core/test'
 import { TextSelection } from '@prosekit/pm/state'
 import { useEditor } from '@prosekit/react'
@@ -467,8 +468,11 @@ describe('MarkdownEditor', () => {
       return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
     })
     try {
-      const screen = await render(<MarkdownEditor initialMarkdown="Hello world" />)
-      await pmRoot.click()
+      const ref = createRef<EditorHandle>()
+      const screen = await render(
+        <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
+      )
+      ref.current?.focus()
       const caret = page.getByTestId('virtual-caret')
       await expect.element(caret).toBeVisible()
       const caretElement = caret.element() as HTMLElement
@@ -477,9 +481,20 @@ describe('MarkdownEditor', () => {
       await userEvent.keyboard('{ArrowLeft}')
       await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
 
-      await screen.rerender(<MarkdownEditor initialMarkdown="Hello world" caretGlide={false} />)
-      // Let `EditorExtensions`'s `setTimeout(..., 0)` flush `updateEditorConfig`.
-      await sleep(0)
+      await screen.rerender(
+        <MarkdownEditor
+          handleRef={ref}
+          initialMarkdown="Hello world"
+          initialSelection="end"
+          caretGlide={false}
+        />,
+      )
+      await expect
+        .poll(() => {
+          const state = ref.current?.getEditor()?.state
+          return state == null ? undefined : getEditorConfig(state).caretGlide
+        })
+        .toBe(false)
       animateSpy.mockClear()
       const beforeDisabled = caretElement.style.transform
       await userEvent.keyboard('{ArrowLeft}')
