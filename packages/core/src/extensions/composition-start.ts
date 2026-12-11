@@ -1,7 +1,6 @@
 import { defineDOMEventHandler, definePlugin, union, type PlainExtension } from '@prosekit/core'
 import type { ResolvedPos } from '@prosekit/pm/model'
 import { Plugin } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
 
 import { isAfterLineBreak } from '../utils/line-break.ts'
 
@@ -15,16 +14,6 @@ function isSelectionLostOrUneditable(selection: Selection): boolean {
   if (focusNode == null) return true
   const element = focusNode instanceof HTMLElement ? focusNode : focusNode.parentElement
   return !element?.isContentEditable
-}
-
-function recoverCompositionSelection(view: EditorView): void {
-  const selection = view.dom.ownerDocument.getSelection()
-  if (selection && isSelectionLostOrUneditable(selection)) {
-    const node = view.dom.querySelector('img.ProseMirror-separator[mark-placeholder]')?.nextSibling
-    if (node?.nodeType === 3) {
-      selection.collapse(node, node.nodeValue?.length)
-    }
-  }
 }
 
 /**
@@ -55,21 +44,6 @@ export function defineCompositionStart(): PlainExtension {
     }),
     definePlugin(
       new Plugin({
-        view: (view) => {
-          const controller = new AbortController()
-          // Chrome can drop the DOM selection or place it inside uneditable
-          // content after the first composition input. The view finds the
-          // composition text through that selection, and reads it before
-          // any input handler on the editor runs.
-          view.dom.ownerDocument.addEventListener(
-            'input',
-            () => {
-              if (active) recoverCompositionSelection(view)
-            },
-            { capture: true, signal: controller.signal },
-          )
-          return { destroy: () => controller.abort() }
-        },
         props: {
           handleTextInput: (view, from, to, text) => {
             if (!active) return false
@@ -81,6 +55,11 @@ export function defineCompositionStart(): PlainExtension {
               return true
             }
 
+            // Chrome can drop the DOM selection or place it inside uneditable
+            // content after the first composition input. The view finds the
+            // composition text through the DOM selection it wrote last.
+            const selection = view.dom.ownerDocument.getSelection()
+            if (selection && isSelectionLostOrUneditable(selection)) view.focus()
             return false
           },
         },
