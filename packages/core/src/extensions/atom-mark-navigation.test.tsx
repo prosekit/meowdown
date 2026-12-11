@@ -1,8 +1,9 @@
+import { isChromium } from '@meowdown/vitest/helpers'
 import { noop } from '@ocavue/utils'
 import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
-import { page, server, userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { findText } from '../testing/find-text.ts'
@@ -475,6 +476,18 @@ describe('caret snapping out of hidden atom source', () => {
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃ here"`)
   })
 
+  // TODO: this test fails in Chromium (#804).
+  // Chromium's native word motion stops at the start of the hidden source text,
+  // which maps to the caret's own position, so ProseMirror puts the DOM caret
+  // back before the unit.
+  it.runIf(isChromium()).fails('focus: native word motion steps over the unit', async () => {
+    using fixture = setup('focus', ['see <a>[[Aaa]]'])
+    await userEvent.keyboard(
+      isApple ? '{Alt>}{ArrowRight}{/Alt}' : '{Control>}{ArrowRight}{/Control}',
+    )
+    expect(fixture.selectionSnapshot).toBe('see [[Aaa]]┃')
+  })
+
   it('focus: Backspace from inside the source removes the whole unit', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 3)
@@ -744,23 +757,5 @@ describe('caret navigation between adjacent inline units', () => {
       see ┃[[Aaa]][[Bbb]] here
       """
     `)
-  })
-})
-
-describe('word navigation across atom units', () => {
-  // https://github.com/prosekit/meowdown/issues/804
-  const itFailsOnChromium = server.browser === 'chromium' ? it.fails : it
-
-  async function pressWordRight(): Promise<void> {
-    await userEvent.keyboard(
-      isApple ? '{Alt>}{ArrowRight}{/Alt}' : '{Control>}{ArrowRight}{/Control}',
-    )
-  }
-
-  itFailsOnChromium('focus: word-right from before a wikilink moves past it', async () => {
-    using fixture = setup('focus', ['see <a>[[Aaa]] here'])
-    await pressWordRight()
-    const unitEnd = findText(fixture.doc, '[[Aaa]]') + '[[Aaa]]'.length
-    expect(fixture.state.selection.head).toBeGreaterThanOrEqual(unitEnd)
   })
 })

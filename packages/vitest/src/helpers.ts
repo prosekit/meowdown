@@ -21,6 +21,10 @@ export function isFirefox() {
   return getBrowserName() === 'firefox'
 }
 
+export function isChromium() {
+  return getBrowserName() === 'chromium'
+}
+
 export function waitForAnimationFrame(): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>()
   requestAnimationFrame(() => resolve())
