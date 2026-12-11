@@ -1,3 +1,4 @@
+import { isApple } from '@prosekit/core'
 import { userEvent } from 'vitest/browser'
 
 import { getSelectionSnapshot } from './selection-snapshot.ts'
@@ -42,6 +43,33 @@ export async function traceShiftKeySelection(
   times: number,
 ): Promise<string[]> {
   return await traceSelection(fixture, () => userEvent.keyboard(`{Shift>}{${key}}{/Shift}`), times)
+}
+
+const WORD_MODIFIER = isApple ? 'Alt' : 'Control'
+
+/**
+ * Like {@link traceKeySelection}, but holds the platform's word modifier
+ * through each press.
+ */
+export async function traceWordKeySelection(
+  fixture: Fixture,
+  key: string,
+  times: number,
+): Promise<string[]> {
+  const keys = `{${WORD_MODIFIER}>}{${key}}{/${WORD_MODIFIER}}`
+  return await traceSelection(fixture, () => userEvent.keyboard(keys), times)
+}
+
+/**
+ * Like {@link traceWordKeySelection}, but also holds Shift through each press.
+ */
+export async function traceShiftWordKeySelection(
+  fixture: Fixture,
+  key: string,
+  times: number,
+): Promise<string[]> {
+  const keys = `{Shift>}{${WORD_MODIFIER}>}{${key}}{/${WORD_MODIFIER}}{/Shift}`
+  return await traceSelection(fixture, () => userEvent.keyboard(keys), times)
 }
 
 /**

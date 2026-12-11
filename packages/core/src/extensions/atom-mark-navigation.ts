@@ -36,8 +36,9 @@ type Direction = -1 | 1
 
 type Granularity = 'grapheme' | 'word'
 
-// Stands for one whole atom unit in projected text.
-const OBJECT = '\u{FFFC}'
+// Stands for one whole atom unit in projected text. A line separator is a
+// segment of its own for both segmenters.
+const OBJECT = '\u{2028}'
 
 const graphemeSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, {
   granularity: 'grapheme',
@@ -97,9 +98,8 @@ function projectTextblock(
   return { text, positions }
 }
 
-// The index in projected `text` one step from `index`, which is not at the
-// edge of `text` in `direction`. A word step ends at the far side of the next
-// word.
+// The index in projected `text` one step from `index`. A word step ends at
+// the far side of the next word, and an atom unit is a word.
 function findBoundary(
   text: string,
   index: number,
@@ -107,16 +107,20 @@ function findBoundary(
   granularity: Granularity,
 ): number {
   const segmenter = granularity === 'word' ? wordSegmenter : graphemeSegmenter
-  const object = text.indexOf(OBJECT, index)
-  const start = direction === 1 ? index : text.lastIndexOf(OBJECT, index - 1) + 1
-  const end = direction === -1 ? index : object < 0 ? text.length : object
-  let boundary = direction === 1 ? Math.min(end + 1, text.length) : Math.max(start - 1, 0)
-  for (const segment of segmenter.segment(text.slice(start, end))) {
-    if (granularity === 'word' && !segment.isWordLike && !EMOJI_PATTERN.test(segment.segment)) {
+  let boundary = direction === 1 ? text.length : 0
+  for (const { segment, index: start, isWordLike } of segmenter.segment(text)) {
+    if (
+      granularity === 'word' &&
+      !isWordLike &&
+      segment !== OBJECT &&
+      !EMOJI_PATTERN.test(segment)
+    ) {
       continue
     }
-    if (direction === 1) return start + segment.index + segment.segment.length
-    boundary = start + segment.index
+    const end = start + segment.length
+    if (direction === 1 && end > index) return end
+    if (direction === -1 && start >= index) break
+    boundary = start
   }
   return boundary
 }

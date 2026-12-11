@@ -11,6 +11,8 @@ import {
   setupFixture,
   traceKeySelection,
   traceShiftKeySelection,
+  traceShiftWordKeySelection,
+  traceWordKeySelection,
   type Fixture,
 } from '../testing/index.ts'
 
@@ -18,6 +20,8 @@ import type { ImageOptions } from './image.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
+
+const WORD_MODIFIER = isApple ? 'Alt' : 'Control'
 
 const YOUTUBE = '![](https://www.youtube.com/watch?v=aqz-KE-bpKQ)'
 const TWEET = '![](https://twitter.com/jack/status/20)'
@@ -72,6 +76,14 @@ async function walkKey(fixture: Fixture, key: string, times: number): Promise<st
 
 async function walkShiftKey(fixture: Fixture, key: string, times: number): Promise<string> {
   return formatSelectionSteps(await traceShiftKeySelection(fixture, key, times))
+}
+
+async function walkWordKey(fixture: Fixture, key: string, times: number): Promise<string> {
+  return formatSelectionSteps(await traceWordKeySelection(fixture, key, times))
+}
+
+async function walkShiftWordKey(fixture: Fixture, key: string, times: number): Promise<string> {
+  return formatSelectionSteps(await traceShiftWordKeySelection(fixture, key, times))
 }
 
 describe('caret navigation across atom-only paragraphs', () => {
@@ -453,6 +465,36 @@ describe('editing next to an atom unit', () => {
     await userEvent.keyboard('{Backspace}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃[[Aaa]]"`)
   })
+
+  it('focus: word-Backspace deletes a unit whole', async () => {
+    using fixture = setup('focus', ['see [[Aaa]]<a> here'])
+    await userEvent.keyboard(`{${WORD_MODIFIER}>}{Backspace}{/${WORD_MODIFIER}}`)
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃ here"`)
+  })
+
+  it('focus: word-Backspace after a word keeps the unit before it', async () => {
+    using fixture = setup('focus', ['[[Aaa]] here<a>'])
+    await userEvent.keyboard(`{${WORD_MODIFIER}>}{Backspace}{/${WORD_MODIFIER}}`)
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
+  })
+
+  it('focus: word-Backspace after an emoji keeps the unit before it', async () => {
+    using fixture = setup('focus', ['[[Aaa]] 👍<a>'])
+    await userEvent.keyboard(`{${WORD_MODIFIER}>}{Backspace}{/${WORD_MODIFIER}}`)
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
+  })
+
+  it('focus: word-Delete deletes a unit whole', async () => {
+    using fixture = setup('focus', ['see <a>[[Aaa]] here'])
+    await userEvent.keyboard(`{${WORD_MODIFIER}>}{Delete}{/${WORD_MODIFIER}}`)
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃ here"`)
+  })
+
+  it('focus: word-Delete before a word keeps the unit after it', async () => {
+    using fixture = setup('focus', ['<a>see [[Aaa]]'])
+    await userEvent.keyboard(`{${WORD_MODIFIER}>}{Delete}{/${WORD_MODIFIER}}`)
+    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃ [[Aaa]]"`)
+  })
 })
 
 describe('caret snapping out of hidden atom source', () => {
@@ -573,180 +615,207 @@ describe('caret snapping out of hidden atom source', () => {
 })
 
 describe('word motion across atom units', () => {
-  const word = isApple ? 'Alt' : 'Control'
-
-  async function pressWordKey(key: string): Promise<void> {
-    await userEvent.keyboard(`{${word}>}{${key}}{/${word}}`)
-  }
-
-  async function pressShiftWordKey(key: string): Promise<void> {
-    await userEvent.keyboard(`{Shift>}{${word}>}{${key}}{/${word}}{/Shift}`)
-  }
-
-  it('focus: word-right steps over a unit the caret touches', async () => {
+  it('focus: word-ArrowRight steps over a unit the caret touches', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]]'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃"`)
+    expect(await walkWordKey(fixture, 'ArrowRight', 1)).toMatchInlineSnapshot(`
+      """
+      see ┃[[Aaa]]
+      ----------
+      see [[Aaa]]┃
+      """
+    `)
   })
 
-  it('focus: word-right stops after each word and after the unit', async () => {
+  it('focus: word-ArrowRight stops after each word and after the unit', async () => {
     using fixture = setup('focus', ['<a>aa bb [[Cc dd]] ee'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa┃ bb [[Cc dd]] ee"`)
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa bb┃ [[Cc dd]] ee"`)
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa bb [[Cc dd]]┃ ee"`)
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa bb [[Cc dd]] ee┃"`)
+    expect(await walkWordKey(fixture, 'ArrowRight', 4)).toMatchInlineSnapshot(`
+      """
+      ┃aa bb [[Cc dd]] ee
+      ----------
+      aa┃ bb [[Cc dd]] ee
+      ----------
+      aa bb┃ [[Cc dd]] ee
+      ----------
+      aa bb [[Cc dd]]┃ ee
+      ----------
+      aa bb [[Cc dd]] ee┃
+      """
+    `)
   })
 
-  it('focus: word-left stops before the unit and before each word', async () => {
+  it('focus: word-ArrowLeft stops before the unit and before each word', async () => {
     using fixture = setup('focus', ['aa bb [[Cc dd]] ee<a>'])
-    await pressWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa bb [[Cc dd]] ┃ee"`)
-    await pressWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa bb ┃[[Cc dd]] ee"`)
-    await pressWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa ┃bb [[Cc dd]] ee"`)
+    expect(await walkWordKey(fixture, 'ArrowLeft', 4)).toMatchInlineSnapshot(`
+      """
+      aa bb [[Cc dd]] ee┃
+      ----------
+      aa bb [[Cc dd]] ┃ee
+      ----------
+      aa bb ┃[[Cc dd]] ee
+      ----------
+      aa ┃bb [[Cc dd]] ee
+      ----------
+      ┃aa bb [[Cc dd]] ee
+      """
+    `)
   })
 
-  it('focus: word-right steps over an image and stops after the next word', async () => {
+  it('focus: word-ArrowRight steps over an image and stops after the next word', async () => {
     using fixture = setup('focus', ['aa<a> ![](x.png) bb cc'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa ![](x.png)┃ bb cc"`)
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"aa ![](x.png) bb┃ cc"`)
+    expect(await walkWordKey(fixture, 'ArrowRight', 2)).toMatchInlineSnapshot(`
+      """
+      aa┃ ![](x.png) bb cc
+      ----------
+      aa ![](x.png)┃ bb cc
+      ----------
+      aa ![](x.png) bb┃ cc
+      """
+    `)
   })
 
-  it('focus: word-right steps over each of two adjacent units', async () => {
+  it('focus: word-ArrowRight steps over each of two adjacent units', async () => {
     using fixture = setup('focus', ['<a>[[Aa]][[Bb]]'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aa]]┃[[Bb]]"`)
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aa]][[Bb]]┃"`)
+    expect(await walkWordKey(fixture, 'ArrowRight', 2)).toMatchInlineSnapshot(`
+      """
+      ┃[[Aa]][[Bb]]
+      ----------
+      [[Aa]]┃[[Bb]]
+      ----------
+      [[Aa]][[Bb]]┃
+      """
+    `)
   })
 
-  it('focus: word-right steps over a unit between CJK text', async () => {
+  it('focus: word-ArrowRight steps over a unit between CJK text', async () => {
     using fixture = setup('focus', ['中文<a>[[笔记]]文字'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"中文[[笔记]]┃文字"`)
+    expect(await walkWordKey(fixture, 'ArrowRight', 1)).toMatchInlineSnapshot(`
+      """
+      中文┃[[笔记]]文字
+      ----------
+      中文[[笔记]]┃文字
+      """
+    `)
   })
 
-  it('focus: word-right enters the next paragraph over its leading unit', async () => {
+  it('focus: word-ArrowRight stops at an emoji before a unit', async () => {
+    using fixture = setup('focus', ['aa<a> 👍 [[Bb]]'])
+    expect(await walkWordKey(fixture, 'ArrowRight', 2)).toMatchInlineSnapshot(`
+      """
+      aa┃ 👍 [[Bb]]
+      ----------
+      aa 👍┃ [[Bb]]
+      ----------
+      aa 👍 [[Bb]]┃
+      """
+    `)
+  })
+
+  it('focus: word-ArrowRight enters the next paragraph over its leading unit', async () => {
     using fixture = setup('focus', ['aa<a>', '[[Bb]] cc'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+    expect(await walkWordKey(fixture, 'ArrowRight', 1)).toMatchInlineSnapshot(`
+      """
+      aa┃
+      [[Bb]] cc
+      ----------
       aa
       [[Bb]]┃ cc
-      "
+      """
     `)
   })
 
-  it('focus: word-left enters the previous paragraph over its trailing unit', async () => {
+  it('focus: word-ArrowLeft enters the previous paragraph over its trailing unit', async () => {
     using fixture = setup('focus', ['aa [[Bb]]', '<a>cc'])
-    await pressWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+    expect(await walkWordKey(fixture, 'ArrowLeft', 1)).toMatchInlineSnapshot(`
+      """
+      aa [[Bb]]
+      ┃cc
+      ----------
       aa ┃[[Bb]]
       cc
-      "
+      """
     `)
   })
 
-  it("focus: word-right from a trailing unit stops after the next paragraph's first word", async () => {
+  it('focus: word-ArrowRight from a trailing unit stops after the next word', async () => {
     using fixture = setup('focus', ['aa [[Bb]]<a>', 'cc dd'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+    expect(await walkWordKey(fixture, 'ArrowRight', 1)).toMatchInlineSnapshot(`
+      """
+      aa [[Bb]]┃
+      cc dd
+      ----------
       aa [[Bb]]
       cc┃ dd
-      "
+      """
     `)
   })
 
-  it("focus: word-left from a leading unit stops before the previous paragraph's last word", async () => {
+  it('focus: word-ArrowLeft from a leading unit stops before the previous word', async () => {
     using fixture = setup('focus', ['aa bb', '<a>[[Cc]] dd'])
-    await pressWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+    expect(await walkWordKey(fixture, 'ArrowLeft', 1)).toMatchInlineSnapshot(`
+      """
+      aa bb
+      ┃[[Cc]] dd
+      ----------
       aa ┃bb
       [[Cc]] dd
-      "
+      """
     `)
   })
 
-  it('focus: word-right from a trailing unit stops in an empty paragraph', async () => {
+  it('focus: word-ArrowRight from a trailing unit stops in an empty paragraph', async () => {
     using fixture = setup('focus', ['aa [[Bb]]<a>', '', '[[Cc]] dd'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+    expect(await walkWordKey(fixture, 'ArrowRight', 1)).toMatchInlineSnapshot(`
+      """
+      aa [[Bb]]┃
+
+      [[Cc]] dd
+      ----------
       aa [[Bb]]
       ┃
       [[Cc]] dd
-      "
+      """
     `)
   })
 
-  it('hide: word-right steps over a hidden link URL and the unit after it', async () => {
+  it('hide: word-ArrowRight steps over a hidden link URL and the unit after it', async () => {
     using fixture = setup('hide', ['<a>[text](https://example.com) [[Aaa]]'])
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(
-      `"[text⎦](https://example.com) [[Aaa]]"`,
-    )
-    await pressWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(
-      `"[text](https://example.com) [[Aaa]]┃"`,
-    )
+    expect(await walkWordKey(fixture, 'ArrowRight', 2)).toMatchInlineSnapshot(`
+      """
+      ⎦[text](https://example.com) [[Aaa]]
+      ----------
+      [text⎦](https://example.com) [[Aaa]]
+      ----------
+      [text](https://example.com) [[Aaa]]┃
+      """
+    `)
   })
 
-  it('focus: Shift-word-right extends over the unit whole', async () => {
+  it('focus: Shift-word-ArrowRight extends over the unit whole', async () => {
     using fixture = setup('focus', ['see <a>[[Aaa]] here'])
-    await pressShiftWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]]❱ here"`)
-    await pressShiftWordKey('ArrowRight')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]] here❱"`)
+    expect(await walkShiftWordKey(fixture, 'ArrowRight', 2)).toMatchInlineSnapshot(`
+      """
+      see ┃[[Aaa]] here
+      ----------
+      see ❰[[Aaa]]❱ here
+      ----------
+      see ❰[[Aaa]] here❱
+      """
+    `)
   })
 
-  it('focus: Shift-word-left extends over the unit whole', async () => {
+  it('focus: Shift-word-ArrowLeft extends over the unit whole', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here<a>'])
-    await pressShiftWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]] ❰here❱"`)
-    await pressShiftWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]] here❱"`)
-    await pressShiftWordKey('ArrowLeft')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"❰see [[Aaa]] here❱"`)
-  })
-
-  it('focus: word-Backspace deletes the unit whole', async () => {
-    using fixture = setup('focus', ['see [[Aaa]]<a> here'])
-    await pressWordKey('Backspace')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃ here"`)
-  })
-
-  it('focus: word-Backspace after a word keeps the unit before it', async () => {
-    using fixture = setup('focus', ['[[Aaa]] here<a>'])
-    await pressWordKey('Backspace')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
-  })
-
-  it('focus: word-Backspace after an emoji keeps the unit before it', async () => {
-    using fixture = setup('focus', ['[[Aaa]] 👍<a>'])
-    await pressWordKey('Backspace')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"[[Aaa]] ┃"`)
-  })
-
-  it('focus: word-Delete deletes the unit whole', async () => {
-    using fixture = setup('focus', ['see <a>[[Aaa]] here'])
-    await pressWordKey('Delete')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃ here"`)
-  })
-
-  it('focus: word-Delete before a word keeps the unit after it', async () => {
-    using fixture = setup('focus', ['<a>see [[Aaa]]'])
-    await pressWordKey('Delete')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"┃ [[Aaa]]"`)
+    expect(await walkShiftWordKey(fixture, 'ArrowLeft', 3)).toMatchInlineSnapshot(`
+      """
+      see [[Aaa]] here┃
+      ----------
+      see [[Aaa]] ❰here❱
+      ----------
+      see ❰[[Aaa]] here❱
+      ----------
+      ❰see [[Aaa]] here❱
+      """
+    `)
   })
 })
 
