@@ -38,10 +38,10 @@ function handlePointerDown(event: PointerEvent): void {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
+  lastIsPointerSelection = false
   if (getIsComposing() || event.isComposing) {
     return
   }
-  lastIsPointerSelection = false
   if (KEYBOARD_MODALITY_KEYS.has(event.key) || event.metaKey || event.ctrlKey) {
     setIsTouchInput(false)
   }

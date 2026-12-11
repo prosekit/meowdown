@@ -1,7 +1,8 @@
+import { noop } from '@ocavue/utils'
 import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
 import type { EditorState, PluginView } from '@prosekit/pm/state'
 import { Plugin, PluginKey } from '@prosekit/pm/state'
+import type { Mapping } from '@prosekit/pm/transform'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
@@ -23,7 +24,7 @@ import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { getRevealedPackRanges } from './mark-mode.ts'
 
-const key = new PluginKey('meowdown-virtual-caret')
+const key = new PluginKey<Mapping | undefined>('meowdown-virtual-caret')
 
 const BLINK_ANIMATIONS = ['md-virtual-caret-blink', 'md-virtual-caret-blink2'] as const
 
@@ -49,11 +50,41 @@ function measureCaretRect(
   return findAtomCaretRect(view)
 }
 
+function getActiveRevealedRanges(state: EditorState): readonly { from: number; to: number }[] {
+  const mode = getMarkMode(state)
+  return mode === 'focus' || mode === 'hide' ? getRevealedPackRanges(state, mode) : []
+}
+
+function didRevealedRangesChange(
+  oldState: EditorState,
+  newState: EditorState,
+  mapping: Mapping | undefined,
+): boolean {
+  if (getMarkMode(oldState) !== getMarkMode(newState)) return true
+  if (oldState.doc === newState.doc && oldState.selection.eq(newState.selection)) return false
+  const oldRanges = getActiveRevealedRanges(oldState)
+  const newRanges = getActiveRevealedRanges(newState)
+  if (oldRanges.length !== newRanges.length) return true
+  for (let i = 0; i < oldRanges.length; i++) {
+    const mappedFrom = mapping ? mapping.map(oldRanges[i].from, 1) : oldRanges[i].from
+    const mappedTo = mapping ? mapping.map(oldRanges[i].to, -1) : oldRanges[i].to
+    if (mappedFrom !== newRanges[i].from || mappedTo !== newRanges[i].to) return true
+  }
+  return false
+}
+
 // Snap instead of gliding on non-continuous jumps: large jumps such as
-// Cmd+Arrow and cross-line horizontal swings such as soft line wraps. Reflows
+// Cmd+Arrow, cross-line horizontal swings such as soft line wraps, and
+// abrupt height jumps such as moving onto a tall inline image atom. Reflows
 // without a selection change and syntax reveals snap in `#showCaret`.
-export function shouldSnapCaret(deltaX: number, deltaY: number, caretHeight: number): boolean {
+export function shouldSnapCaret(
+  deltaX: number,
+  deltaY: number,
+  caretHeight: number,
+  previousHeight = caretHeight,
+): boolean {
   if (Math.hypot(deltaX, deltaY) > MAX_GLIDE_DISTANCE_PX) return true
+  if (Math.abs(caretHeight - previousHeight) > Math.min(caretHeight, previousHeight)) return true
   const sameLine = Math.abs(deltaY) <= caretHeight * 0.5
   return !sameLine && Math.abs(deltaX) > caretHeight * 2
 }
@@ -65,6 +96,16 @@ export function shouldSnapCaret(deltaX: number, deltaY: number, caretHeight: num
 // layer must live outside `view.dom` and scroll together with the content;
 // the caret's coordinates are re-derived from the layer's own measured rect,
 // so its exact placement is free and no positioned ancestor is required.
+interface CaretSnapshot {
+  readonly x: number
+  readonly y: number
+  readonly height: number
+  readonly head: number
+  readonly revealVersion: number
+  readonly focusNode: Node | undefined
+  readonly focusOffset: number
+}
+
 class VirtualCaretView implements PluginView {
   readonly #view: EditorView
   readonly #layer: HTMLElement
@@ -73,22 +114,13 @@ class VirtualCaretView implements PluginView {
   readonly #document: Document
   readonly #resizeObserver: ResizeObserver | undefined
   readonly #unsubscribeModality: () => void
-  #lastCaret:
-    | {
-        x: number
-        y: number
-        height: number
-        head: number
-        doc: EditorNode
-        revealedKey: string
-        revealedCount: number
-        focusNode: Node | undefined
-        focusOffset: number
-      }
-    | undefined
+  #lastCaret: CaretSnapshot | undefined
   #lastTail: CaretTail | undefined
   #blinkIndex = 0
+  #revealVersion = 0
   #repositionRequested = false
+  #selectionFrame: number | undefined
+  #fromSelectionFrame = false
 
   constructor(view: EditorView, layer: HTMLElement) {
     this.#view = view
@@ -99,7 +131,7 @@ class VirtualCaretView implements PluginView {
     this.#caret.className = VIRTUAL_CARET_CLASS
     this.#caret.dataset.testid = 'virtual-caret'
     this.#motion = new CaretMotion(this.#caret)
-    this.#document.addEventListener('selectionchange', this.#requestReposition)
+    this.#document.addEventListener('selectionchange', this.#handleSelectionChange)
     this.#unsubscribeModality = onIsTouchInputChange(this.#requestReposition)
     view.dom.addEventListener('focus', this.#handleFocus)
     view.dom.addEventListener('blur', this.#handleBlur)
@@ -113,11 +145,15 @@ class VirtualCaretView implements PluginView {
 
   update(view: EditorView, prevState: EditorState) {
     if (!view.state.selection.eq(prevState.selection)) this.#restartBlink()
+    if (didRevealedRangesChange(prevState, view.state, key.getState(view.state))) {
+      this.#revealVersion++
+    }
     this.#requestReposition()
   }
 
   destroy() {
-    this.#document.removeEventListener('selectionchange', this.#requestReposition)
+    this.#document.removeEventListener('selectionchange', this.#handleSelectionChange)
+    this.#cancelSelectionFrame()
     this.#unsubscribeModality()
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
@@ -145,7 +181,33 @@ class VirtualCaretView implements PluginView {
     this.#caret.style.animationName = BLINK_ANIMATIONS[this.#blinkIndex]
   }
 
+  #cancelSelectionFrame() {
+    if (this.#selectionFrame == null) return
+    this.#document.defaultView?.cancelAnimationFrame(this.#selectionFrame)
+    this.#selectionFrame = undefined
+  }
+
+  // `prosemirror-view` re-appends its `selectionchange` listener after ours, so
+  // a microtask scheduled here would run with a stale `view.state`. Defer to
+  // the next frame so ProseMirror's synchronous `update()` wins and cancels
+  // this frame; pure-DOM selection changes (IME, soft-wrap affinity) still
+  // reposition before paint.
+  readonly #handleSelectionChange = (): void => {
+    if (this.#selectionFrame != null) return
+    const viewWindow = this.#document.defaultView
+    if (viewWindow == null) return
+    this.#selectionFrame = viewWindow.requestAnimationFrame(this.#flushSelectionFrame)
+  }
+
+  readonly #flushSelectionFrame = (): void => {
+    this.#selectionFrame = undefined
+    this.#fromSelectionFrame = true
+    this.#repositionRequested = true
+    this.#reposition()
+  }
+
   readonly #requestReposition = (): void => {
+    this.#cancelSelectionFrame()
     if (this.#repositionRequested === true) return
     this.#repositionRequested = true
 
@@ -155,9 +217,16 @@ class VirtualCaretView implements PluginView {
   readonly #reposition = () => {
     if (this.#repositionRequested === false) return
     this.#repositionRequested = false
+    const fromSelectionFrame = this.#fromSelectionFrame
+    this.#fromSelectionFrame = false
 
     const view = this.#view
-    if (view.isDestroyed || !view.hasFocus()) return
+    if (view.isDestroyed) return
+    if (!view.hasFocus()) {
+      delete this.#layer.dataset.focused
+      this.#hideCaret()
+      return
+    }
 
     const state = view.state
     const selection = state.selection
@@ -190,23 +259,21 @@ class VirtualCaretView implements PluginView {
       top: viewportRect.top - layerRect.top,
       height: viewportRect.height,
     }
-    const mode = getMarkMode(state)
     // In hide mode the two doc positions at a hidden run boundary render at
     // one x; the tail (typing affinity) tells them apart.
     const tail =
-      mode === 'hide' && !getIsTouchInput() ? getCaretTail(state, selection.head) : undefined
-    const revealedRanges =
-      mode === 'focus' || mode === 'hide' ? getRevealedPackRanges(state, mode) : []
-    const revealedKey = revealedRanges.map((range) => range.from).join(',')
+      getMarkMode(state) === 'hide' && !getIsTouchInput()
+        ? getCaretTail(state, selection.head)
+        : undefined
+    const revealVersion = this.#revealVersion
     const domSelection = this.#document.getSelection()
     const focusNode = domSelection?.focusNode ?? undefined
     const focusOffset = domSelection?.focusOffset ?? -1
     this.#showCaret(
       rect,
-      state.doc,
       selection.head,
-      revealedKey,
-      revealedRanges.length,
+      revealVersion,
+      fromSelectionFrame,
       focusNode,
       focusOffset,
       tail,
@@ -233,12 +300,26 @@ class VirtualCaretView implements PluginView {
     this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
+  #shouldSnap(
+    previous: CaretSnapshot | undefined,
+    next: CaretSnapshot,
+    fromSelectionFrame: boolean,
+  ): boolean {
+    if (previous == null) return true
+    if (next.revealVersion !== previous.revealVersion || getIsPointerSelection()) return true
+    if (next.x === previous.x && next.y === previous.y) return false
+    const domSelectionMoved =
+      (fromSelectionFrame || this.#view.composing) &&
+      (next.focusNode !== previous.focusNode || next.focusOffset !== previous.focusOffset)
+    if (next.head === previous.head && !domSelectionMoved) return true
+    return shouldSnapCaret(next.x - previous.x, next.y - previous.y, next.height, previous.height)
+  }
+
   #showCaret(
     rect: CaretRect,
-    doc: EditorNode,
     head: number,
-    revealedKey: string,
-    revealedCount: number,
+    revealVersion: number,
+    fromSelectionFrame: boolean,
     focusNode: Node | undefined,
     focusOffset: number,
     tail: CaretTail | undefined,
@@ -246,45 +327,26 @@ class VirtualCaretView implements PluginView {
     const viewWindow = this.#document.defaultView
     // A transform at a fractional device pixel draws a blurred bar.
     const pixelRatio = viewWindow?.devicePixelRatio ?? 1
-    const x = Math.round(rect.left * pixelRatio) / pixelRatio
-    const y = Math.round(rect.top * pixelRatio) / pixelRatio
-    const previous = this.#lastCaret
-    const selectionMoved =
-      previous != null &&
-      (head !== previous.head ||
-        focusNode !== previous.focusNode ||
-        focusOffset !== previous.focusOffset)
-    const revealedChanged =
-      previous != null &&
-      (doc === previous.doc
-        ? revealedKey !== previous.revealedKey
-        : revealedCount !== previous.revealedCount)
-
-    const snap =
-      previous == null ||
-      !selectionMoved ||
-      revealedChanged ||
-      getIsPointerSelection() ||
-      shouldSnapCaret(x - previous.x, y - previous.y, rect.height)
-
-    this.#lastCaret = {
-      x,
-      y,
+    const next: CaretSnapshot = {
+      x: Math.round(rect.left * pixelRatio) / pixelRatio,
+      y: Math.round(rect.top * pixelRatio) / pixelRatio,
       height: rect.height,
       head,
-      doc,
-      revealedKey,
-      revealedCount,
+      revealVersion,
       focusNode,
       focusOffset,
     }
+    const previous = this.#lastCaret
+    const snap = this.#shouldSnap(previous, next, fromSelectionFrame)
+
+    this.#lastCaret = next
     // Run `motion.move` before mutating `dataset.tail` or inline height so
     // reading `transitionDuration` does not trigger a read-after-write recalc.
-    this.#motion.move(x, y, snap, tail == null)
+    this.#motion.move(next.x, next.y, snap, tail == null)
     this.#renderTail(tail)
     this.#caret.style.visibility = ''
-    if (previous == null || previous.height !== rect.height) {
-      this.#caret.style.height = `${rect.height}px`
+    if (previous == null || previous.height !== next.height) {
+      this.#caret.style.height = `${next.height}px`
     }
     if (previous == null) {
       this.#view.dom.setAttribute(DATA_ATTRIBUTE, '')
@@ -310,8 +372,12 @@ class VirtualCaretView implements PluginView {
  */
 export function defineVirtualCaret(layer: HTMLElement): PlainExtension {
   return definePlugin(
-    new Plugin({
+    new Plugin<Mapping | undefined>({
       key,
+      state: {
+        init: noop,
+        apply: (tr) => (tr.docChanged ? tr.mapping : undefined),
+      },
       view: (view) => new VirtualCaretView(view, layer),
     }),
   )

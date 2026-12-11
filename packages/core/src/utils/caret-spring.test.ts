@@ -94,10 +94,11 @@ describe('shouldSnapCaret', () => {
 })
 
 describe('parseCssTimeMs', () => {
-  it('parses ms, s, comma lists, zero, and empty values', () => {
+  it('parses ms, s, scientific notation, comma lists, zero, and empty values', () => {
     expect(parseCssTimeMs('80ms')).toBe(80)
     expect(parseCssTimeMs('0.08s')).toBe(80)
     expect(parseCssTimeMs('0.12s, 0.2s')).toBe(120)
+    expect(parseCssTimeMs('1e-5s')).toBeCloseTo(0.01, 6)
     expect(parseCssTimeMs('0s')).toBe(0)
     expect(parseCssTimeMs('0ms')).toBe(0)
     expect(parseCssTimeMs('0')).toBe(0)

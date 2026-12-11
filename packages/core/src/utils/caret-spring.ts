@@ -58,7 +58,7 @@ const CARET_WIDTH_PX = 2
 const STRETCH_VELOCITY_FACTOR = 0.0025
 const MAX_STRETCH_SCALE = 2.25
 
-const CSS_TIME_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(ms|s)?$/i
+const CSS_TIME_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(ms|s)?$/i
 
 export function evaluateSpring(curve: SpringCurve, elapsedSeconds: number) {
   const elapsed = Math.max(0, elapsedSeconds)
@@ -126,8 +126,9 @@ export function parseCssTimeMs(rawValue: string): number {
   const match = CSS_TIME_PATTERN.exec(firstValue)
   if (match == null) return DEFAULT_GLIDE_MS
   const numeric = Number.parseFloat(match[1])
-  if (!Number.isFinite(numeric) || numeric <= 0) return 0
-  return match[2]?.toLowerCase() === 's' ? numeric * 1000 : numeric
+  const milliseconds = match[2]?.toLowerCase() === 's' ? numeric * 1000 : numeric
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return 0
+  return milliseconds
 }
 
 export class CaretMotion {
@@ -156,7 +157,7 @@ export class CaretMotion {
   move(x: number, y: number, snap: boolean, stretch: boolean): void {
     const previous = this.#target
     if (previous != null && x === previous.x && y === previous.y) {
-      if (this.#animation?.playState === 'running' && this.#stretched && !stretch) {
+      if (this.#animation?.playState === 'running' && (snap || (this.#stretched && !stretch))) {
         this.#snap(x, y)
       }
       return

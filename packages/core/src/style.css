@@ -460,7 +460,7 @@
      * CSS transition. */
     transform-origin: 0 50%;
     transition-property: none;
-    transition-duration: var(--meowdown-caret-glide);
+    transition-duration: var(--meowdown-caret-glide, 80ms);
     will-change: transform;
   }
 

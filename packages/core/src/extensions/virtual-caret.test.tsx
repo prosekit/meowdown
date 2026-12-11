@@ -528,14 +528,51 @@ describe('virtual caret glide animation', () => {
     await expect.element(caret).toBeVisible()
     const beforeX = new DOMMatrixReadOnly(getCaretElement().style.transform).e
 
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
     await userEvent.keyboard('{ArrowLeft}')
     await expect
       .poll(() => new DOMMatrixReadOnly(getCaretElement().style.transform).e)
       .toBeGreaterThan(beforeX)
-    const activeGlideAnimations = getCaretElement()
-      .getAnimations()
-      .filter((animation) => !(animation instanceof CSSAnimation))
-    expect(activeGlideAnimations).toHaveLength(0)
+    expect(animateSpy).not.toHaveBeenCalled()
+  })
+
+  it('glides without stretch when entering a hide-mode formatted boundary', async () => {
+    enableMotion()
+    using fixture = setupMode('hide', 'foo<a> **bold** bar')
+    void fixture
+    await expect.element(caret).toBeVisible()
+
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.element(caret).toHaveAttribute('data-tail', 'left')
+    expect(animateSpy).toHaveBeenCalledTimes(1)
+    const keyframes = animateSpy.mock.calls[0]?.[0]
+    expect(Array.isArray(keyframes)).toBe(true)
+    if (Array.isArray(keyframes)) {
+      expect(String(keyframes[4]?.transform)).not.toContain('scaleX')
+    }
+  })
+
+  it('snaps when undo swaps the revealed pack in focus mode', async () => {
+    enableMotion()
+    using fixture = setupMode('focus', '**fo<a>o** **bar**')
+    const { editor } = fixture
+    await expect.element(caret).toBeVisible()
+
+    await userEvent.keyboard('x')
+    await expect.poll(() => fixture.selectionSnapshot).toBe('**fox┃o** **bar**')
+
+    // Move inside the second pack so it becomes the sole revealed pack.
+    await userEvent.keyboard(
+      '{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}',
+    )
+    await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
+
+    const beforeTransform = getCaretElement().style.transform
+    const animateSpy = vi.spyOn(getCaretElement(), 'animate')
+    editor.commands.undo()
+    await expect.poll(() => getCaretElement().style.transform).not.toBe(beforeTransform)
+    expect(animateSpy).not.toHaveBeenCalled()
   })
 
   it('glides across Latin text inside an RTL focus-mode editor', async () => {
