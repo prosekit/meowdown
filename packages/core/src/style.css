@@ -46,9 +46,6 @@
     /* the self-drawn caret */
     --meowdown-caret: var(--meowdown-accent);
 
-    /* how long the caret glides when it moves (0 disables the animation) */
-    --meowdown-caret-glide: 80ms;
-
     /* Markdown syntax characters */
     --meowdown-mark: var(--meowdown-muted);
 
@@ -454,13 +451,8 @@
     user-select: none;
     -webkit-user-select: none;
     /* Motion runs via Web Animations API `transform` keyframes on the compositor;
-     * height snaps so block switches stay off main-thread layout. Binding
-     * `transition-duration` with `transition-property: none` lets CSS resolve
-     * `calc()` / `var()` values in `--meowdown-caret-glide` without running a
-     * CSS transition. */
+     * height snaps so block switches stay off main-thread layout. */
     transform-origin: 0 50%;
-    transition-property: none;
-    transition-duration: var(--meowdown-caret-glide, 80ms);
     will-change: transform;
   }
 

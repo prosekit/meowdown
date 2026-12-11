@@ -333,6 +333,11 @@ export interface ProseKitEditorProps {
   blockHandle?: boolean
 
   /**
+   * Glides the caret between positions. See `EditorProps.caretGlide`.
+   */
+  caretGlide?: boolean
+
+  /**
    * Placeholder text for empty blocks. See `EditorProps.placeholder`.
    */
   placeholder?: PlaceholderOptions['placeholder']
@@ -457,6 +462,7 @@ export function ProseKitEditor({
   substitution = true,
   frontmatter = false,
   blockHandle = true,
+  caretGlide = true,
   placeholder,
   readOnly,
   spellCheck,
@@ -517,6 +523,7 @@ export function ProseKitEditor({
       bulletAfterHeading,
       backspaceDeletesEmptyFirstBlock,
       substitution,
+      caretGlide,
       singleParagraph,
       placeholder,
       readOnly,
@@ -557,6 +564,7 @@ export function ProseKitEditor({
       bulletAfterHeading,
       backspaceDeletesEmptyFirstBlock,
       substitution,
+      caretGlide,
       singleParagraph,
       placeholder,
       readOnly,

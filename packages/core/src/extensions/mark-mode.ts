@@ -62,22 +62,10 @@ function findRevealablePack(
 }
 
 /**
- * Reveal the markdown syntax of the inline units the selection touches: the
- * unit before its start and the unit after its end, which for a caret are
- * the two units meeting at it.
- *
- * Every unit carries one `mdPack` mark spanning it, so one `getMarkRange`
- * per probed pack expands it to its whole unit, and one decoration over
- * each range flips the hidden punctuation/url/source visible via the `.show`
- * CSS rule. The two probes land on the same unit when the selection sits
- * inside one (equal ranges dedupe to one decoration), and on two units at a
- * shared boundary, so the characters an edit would touch are never hidden.
- * `#tag` carries no pack and never reveals.
- */
-// FIXME: please check the comment above and below. (1) the JSDOC formammt is clear not correct (you should only have 1 jsdoc comment block instead of 2 blocks); (2) could you also simplify the comment here.
-/**
- * Returns the document ranges of the inline units whose syntax is currently
- * revealed around the selection in `mode`.
+ * Document ranges of the `mdPack` units whose syntax reveals around the
+ * selection in `mode`. Probes both sides of the selection and dedupes equal
+ * ranges so the unit containing the caret reveals once and both units meeting
+ * at a shared boundary reveal together.
  */
 export function getRevealedPackRanges(
   state: EditorState,

@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { updateEditorConfig } from './editor-config.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const caret = page.getByTestId('virtual-caret')
@@ -589,24 +590,30 @@ describe('virtual caret glide animation', () => {
     await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('resolves calc() expressions in --meowdown-caret-glide', async () => {
+  it('snaps when caretGlide is disabled in editor config', async () => {
     enableMotion()
-    using fixture = setupMode('hide', 'hello <a>world')
-    void fixture
+    using fixture = setupFixture({ extensionOptions: { markMode: 'hide', caretGlide: false } })
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('hello <a>world')))
+    fixture.view.focus()
     await expect.element(caret).toBeVisible()
 
     const caretElement = getCaretElement()
-    caretElement.style.setProperty('--meowdown-caret-glide', 'calc(0ms)')
     const animateSpy = vi.spyOn(caretElement, 'animate')
     const initialTransform = caretElement.style.transform
     await userEvent.keyboard('{ArrowRight}')
     await expect.poll(() => caretElement.style.transform).not.toBe(initialTransform)
     expect(animateSpy).not.toHaveBeenCalled()
 
-    caretElement.style.setProperty('--meowdown-caret-glide', 'calc(100ms + 60ms)')
+    updateEditorConfig(editor, { caretGlide: true })
     await userEvent.keyboard('{ArrowRight}')
     await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
-    const options = animateSpy.mock.calls[0]?.[1]
-    expect(typeof options === 'object' ? options.duration : undefined).toBeCloseTo(1000 / 3, 1)
+
+    animateSpy.mockClear()
+    updateEditorConfig(editor, { caretGlide: false })
+    const beforeDisabled = caretElement.style.transform
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
+    expect(animateSpy).not.toHaveBeenCalled()
   })
 })

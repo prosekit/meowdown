@@ -20,6 +20,7 @@ import {
   findNativeCaretRect,
   type CaretRect,
 } from './caret-rect.ts'
+import { getEditorConfig } from './editor-config-getter.ts'
 import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { getRevealedPackRanges } from './mark-mode.ts'
@@ -306,6 +307,7 @@ class VirtualCaretView implements PluginView {
     fromSelectionFrame: boolean,
   ): boolean {
     if (previous == null) return true
+    if (getEditorConfig(this.#view.state).caretGlide === false) return true
     if (next.revealVersion !== previous.revealVersion || getIsPointerSelection()) return true
     if (next.x === previous.x && next.y === previous.y) return false
     const domSelectionMoved =
@@ -340,8 +342,6 @@ class VirtualCaretView implements PluginView {
     const snap = this.#shouldSnap(previous, next, fromSelectionFrame)
 
     this.#lastCaret = next
-    // Run `motion.move` before mutating `dataset.tail` or inline height so
-    // reading `transitionDuration` does not trigger a read-after-write recalc.
     this.#motion.move(next.x, next.y, snap, tail == null)
     this.#renderTail(tail)
     this.#caret.style.visibility = ''

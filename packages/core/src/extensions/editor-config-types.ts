@@ -21,6 +21,7 @@ export interface EditorConfig
   bulletAfterHeading?: boolean | undefined
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
   substitution?: boolean | undefined
+  caretGlide?: boolean | undefined
   /**
    * Keep the document to one paragraph of inline Markdown: typed block
    * prefixes (`# `, `> `, `- `, ```` ``` ````) stay literal and pasted blocks
