@@ -58,7 +58,7 @@
     "micromark-util-decode-string": "^2.0.1",
     "micromark-util-normalize-identifier": "^2.0.1",
     "prosemirror-enter-rules": "^0.1.6",
-    "prosemirror-flat-list": "^0.7.6",
+    "prosemirror-flat-list": "^0.7.7",
     "prosemirror-highlight": "^0.17.0",
     "prosemirror-safari-ime-span": "^1.0.4",
     "rehype-remark": "^10.0.1",
