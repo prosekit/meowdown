@@ -217,6 +217,61 @@ export class CaretMotion {
     if (this.#reducedMotion?.matches) return 0
     const viewWindow = this.#element.ownerDocument.defaultView
     if (viewWindow == null) return 0
+
+    /**
+     * FIXME:
+     *
+     * let's remove --meowdown-caret-glide
+     *
+     * reasons:
+     *
+
+     # Virtual Caret Glide: Switch from CSS Variable to `EditorConfig` Boolean
+
+     ## Background
+
+     In `prosekit/meowdown#802`, the virtual caret moved from a CSS `transition` to a critically damped spring driven by Web Animations (`element.animate`). Right now, `CaretMotion` reads `--meowdown-caret-glide` via `getComputedStyle` and `parseCssTimeMs` on every move to scale spring stiffness (`omega = 60 * (80 / glideMs)`).
+
+     ## Why Remove `--meowdown-caret-glide`
+
+     - **Only used as a boolean toggle**: Across both `meowdown` and `reflect-open`, the variable is only ever `80ms` (enabled) or `0ms` (disabled). Neither repo configures custom durations.
+     - **Misleading time semantics**: With a spring, `80ms` does not equal the animation duration (sampled duration is `10 / omega`, ~167 ms at `omega = 60`).
+     - **Unnecessary runtime cost and edge cases**: Reading `getComputedStyle` on every caret move adds overhead, and `parseCssTimeMs` cannot resolve CSS expressions like `calc(0ms)`.
+
+     ## Chosen API Design: `EditorConfig.caretGlide`
+
+     1. **`@meowdown/core`**
+        - Add `caretGlide?: boolean` (default `true`) to `EditorConfig`, matching existing behavior toggles (`embedPaste`, `linkPaste`, `bulletAfterHeading`, `substitution`).
+        - Do not add `caretGlide` to `refreshKeys`; changes take effect on the next caret move without dispatching a refresh transaction or remounting `VirtualCaretView`.
+        - In `VirtualCaretView.#showCaret`, read `getEditorConfig(this.#view.state).caretGlide ?? true` and pass snap state directly to `CaretMotion.move`.
+        - Remove `--meowdown-caret-glide` from `packages/core/src/style.css`.
+        - Remove `parseCssTimeMs` and `getComputedStyle` from `packages/core/src/utils/caret-spring.ts`, and use a fixed `omega` constant.
+     2. **`@meowdown/react`**
+        - Stop setting inline `{ '--meowdown-caret-glide': '0ms' }` on the wrapper `<div>` in `MarkdownEditor`.
+        - Pass `caretGlide` through the editor `config` object (`EditorExtensions` -> `updateEditorConfig`).
+     3. **Tests & Downstream**
+        - Update assertions that currently inspect `--meowdown-caret-glide`:
+          - `meowdown`: `packages/react/src/components/editor.test.tsx`
+          - `reflect-open`: `apps/web/src/editor/note-editor.test.tsx` (`NoteEditor` already passes `caretGlide={smoothCaretAnimation}`, so app code needs no change).
+        - Future extensibility: `caretGlide?: boolean` can later widen to `boolean | 'snappy' | 'smooth'` without breaking existing callers.
+
+     ## Fixed Spring Speed Candidates (`omega`)
+
+     Increasing `omega` speeds up single-step settlement and reduces steady-state key-repeat lag (`2 / omega`), while slightly increasing velocity ripple during 30 ms key repeat (still $C^1$ continuous).
+
+     | `omega` (s⁻¹) | Single-step $T_{50}$ | Single-step $T_{90}$ | 9.5 px settle (< 0.5 px) | Steady-state lag (`2 / omega`) | Sampled duration (`10 / omega`) | Feel |
+     | --- | --- | --- | --- | --- | --- | --- |
+     | `60` (current) | 28.0 ms | 64.8 ms | 78.1 ms | 33.3 ms (~1.1 chars) | 167 ms | Soft, slight trailing feel |
+     | **`75` (recommended balanced)** | **22.4 ms** | **51.9 ms** | **62.5 ms** | **26.7 ms (< 1 char)** | **133 ms** | **Crisper, smooth glide, sub-character lag** |
+     | **`85` (recommended snappy)** | **19.7 ms** | **45.8 ms** | **55.1 ms** | **23.5 ms (~0.75 chars)** | **118 ms** | **Near 20 ms direct-manipulation feel** |
+     | `100` (fast) | 16.8 ms | 38.9 ms | 46.9 ms | 20.0 ms (~0.63 chars) | 100 ms | Very fast, less smoothing on 30 ms repeat |
+
+     Note: Single-step peak velocity scales linearly with `omega` ($v_{\max} = \frac{\omega}{e}\Delta x$). If using `85` or `100`, consider tuning `STRETCH_VELOCITY_FACTOR` from `0.0025` down to `~0.002` if single-step stretch looks too pronounced.
+
+     *
+     *
+     */
+
     const raw = viewWindow.getComputedStyle(this.#element).transitionDuration
     return parseCssTimeMs(raw)
   }
