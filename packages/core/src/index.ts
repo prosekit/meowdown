@@ -178,6 +178,7 @@ export {
   type TagClickPayload,
 } from './extensions/tag-click.ts'
 export { defineViewAttributes } from './extensions/view-attributes.ts'
+export { defineSelectionAffordance } from './extensions/selection-affordance.ts'
 export { defineVirtualCaret } from './extensions/virtual-caret.ts'
 export {
   formatSizedWikiEmbed,

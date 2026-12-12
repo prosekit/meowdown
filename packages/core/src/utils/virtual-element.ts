@@ -23,6 +23,29 @@ function tryHiddenRunCoords(view: EditorView, pos: number, side: -1 | 1): CaretC
 }
 
 /**
+ * Measures the line box at one edge of a range. `side` points into the range,
+ * like `coordsAtPos`.
+ *
+ * Measured outward, an edge that sits against hidden markdown syntax at a
+ * block boundary has no visible neighbor and yields a bogus zero rect. An edge
+ * touching an atom unit (image, wikilink, file) has no measurable glyph on
+ * either side; its preview element is the visible geometry. An edge against
+ * plain hidden syntax anchors on the visible glyph past the run.
+ */
+export function measureRangeEdge(
+  view: EditorView,
+  pos: number,
+  side: -1 | 1,
+): CaretCoords | undefined {
+  return (
+    tryCoordsAtPos(view, pos, side) ??
+    findAtomEdgeRect(view, pos, side) ??
+    tryHiddenRunCoords(view, pos, side) ??
+    tryCoordsAtPos(view, pos, side === 1 ? -1 : 1)
+  )
+}
+
+/**
  * Returns a Floating-UI virtual element tracking a document range.
  *
  * Positioning libraries re-measure asynchronously (resize observers, animation
@@ -33,25 +56,11 @@ export function getVirtualElementFromRange(view: EditorView, range: PositionRang
   let lastRect = new DOMRect(0, 0, 0, 0)
   const getBoundingClientRect = (): DOMRect => {
     if (view.isDestroyed) return lastRect
-    // Bias both measurements into the range's own content. Measured outward
-    // (the default `side`), an edge that sits against hidden markdown syntax
-    // at a block boundary has no visible neighbor and yields a bogus
-    // zero rect, anchoring the popover at the viewport corner. An edge
-    // touching an atom unit (image, wikilink, file) has no measurable glyph on
-    // either side; its preview element is the visible geometry. An edge
-    // against plain hidden syntax anchors on the visible glyph past the run.
-    const start =
-      tryCoordsAtPos(view, range.from, 1) ??
-      findAtomEdgeRect(view, range.from, 1) ??
-      tryHiddenRunCoords(view, range.from, 1) ??
-      tryCoordsAtPos(view, range.from, -1)
-    if (start == null) return lastRect
-    const end =
-      tryCoordsAtPos(view, range.to, -1) ??
-      findAtomEdgeRect(view, range.to, -1) ??
-      tryHiddenRunCoords(view, range.to, -1) ??
-      tryCoordsAtPos(view, range.to, 1)
-    if (end == null) return lastRect
+    const end = measureRangeEdge(view, range.to, -1)
+    // A collapsed range is one point. Measured from both sides at a soft wrap,
+    // it would span the end of one line and the start of the next.
+    const start = range.from === range.to ? end : measureRangeEdge(view, range.from, 1)
+    if (start == null || end == null) return lastRect
     const left = Math.min(start.left, end.left)
     const right = Math.max(start.right, end.right)
     const top = Math.min(start.top, end.top)

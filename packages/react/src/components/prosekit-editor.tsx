@@ -776,8 +776,17 @@ export function ProseKitEditor({
     <CollisionBoundaryContext value={collisionBoundary}>
       <ProseKit editor={editor}>
         {/* Before the editor element, so a document height change below the
-          caret cannot move the layer. */}
+          caret or the selection cannot move their layers. */}
         <VirtualCaret />
+        {onSelectionMenuSearch && !readOnly && (
+          <SelectionMenu
+            onSelectionMenuSearch={onSelectionMenuSearch}
+            context={selectionMenuContext}
+            onOpen={openSelectionMenu}
+            onClose={closeSelectionMenu}
+            affordance={selectionMenuAffordance}
+          />
+        )}
         <div ref={mount}></div>
         <EditorExtensions
           config={config}
@@ -804,15 +813,6 @@ export function ProseKitEditor({
         <EmbedMenu readOnly={readOnly} />
         {onTagSearch && <TagMenu onTagSearch={onTagSearch} />}
         {onWikilinkSearch && <WikilinkMenu onWikilinkSearch={onWikilinkSearch} />}
-        {onSelectionMenuSearch && !readOnly && (
-          <SelectionMenu
-            onSelectionMenuSearch={onSelectionMenuSearch}
-            context={selectionMenuContext}
-            onOpen={openSelectionMenu}
-            onClose={closeSelectionMenu}
-            affordance={selectionMenuAffordance}
-          />
-        )}
         {!readOnly && (
           <PendingReplacementPreview
             actions={pendingReplacementActions}
