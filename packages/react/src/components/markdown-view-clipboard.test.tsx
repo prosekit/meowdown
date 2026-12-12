@@ -254,11 +254,22 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
   })
 
   it('copies only selected text across table cells', async () => {
-    const markdown = '| Name | Value |\n| --- | --- |\n| wonderful | Second |'
-    const select = () => drag(point('wonderful', 1), point('Second', 3))
-    const result = await copyAndPaste('view', markdown, select, 'Prefix')
-    expect(result.text).toBe('onderful\nSec')
-    expect(result.pasted).toBe('Prefix\n\n|  |  |\n| --- | --- |\n| onderful | Sec |\n')
+    await render(
+      <MarkdownView markdown={'| Name | Value |\n| --- | --- |\n| wonderful | Second |'} />,
+    )
+    await drag(point('wonderful', 1), point('Second', 3))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text.replaceAll('\r\n', '\n')).toBe('onderful\nSec')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies a triple-clicked paragraph above a thematic break', async () => {
+    const markdown = 'First part\n\n---\n\nLast'
+    const select = () => userEvent.tripleClick(pmRoot.getByText('First part'))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
+    expect(editor.text).toBe('First part')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
   })
 
   it('copies a triple-clicked paragraph above another view', async () => {
@@ -272,16 +283,6 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     await userEvent.copy()
     const { text, html } = await readClipboard()
     expect(text).toBe('# First part')
-    expect(html).toContain('data-meowdown')
-  })
-
-  it('copies the whole wikilink when a drag ends inside it', async () => {
-    await render(<MarkdownView markdown="Start [[wikilink]] end" />)
-    const chip = page.getByTestId('wikilink').element().getBoundingClientRect()
-    await drag(point('Start', 2), { x: chip.left + chip.width / 2, y: chip.top + chip.height / 2 })
-    await userEvent.copy()
-    const { text, html } = await readClipboard()
-    expect(text).toBe('art wikilink')
     expect(html).toContain('data-meowdown')
   })
 

@@ -43,7 +43,7 @@ export function serializeClipboardSelection(
   const wrap = document.createElement('div')
   wrap.append(serializer.serializeFragment(content))
 
-  // The schema's only elements that need a parent to survive `innerHTML`.
+  // The schema's only elements that need a parent to survive HTML parsing.
   const tagName = wrap.firstElementChild?.tagName
   const wrappers =
     tagName === 'TR'

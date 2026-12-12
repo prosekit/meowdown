@@ -7,40 +7,26 @@ import {
 import { Fragment, type ProseMirrorNode } from '@prosekit/pm/model'
 import { AllSelection, Selection, TextSelection } from '@prosekit/pm/state'
 
-import {
-  ATOM_VIEW_CLASS,
-  ATOM_VIEW_PREVIEW_CLASS,
-  MATH_VIEW_CLASS,
-  MATH_VIEW_PREVIEW_CLASS,
-} from '../class-names.ts'
+import { ATOM_VIEW_PREVIEW_CLASS, MATH_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 
 import styles from './code-block-view.module.css'
 
-const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}`
 const PREVIEW_SELECTOR = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
-const EDITING_HOST_SELECTOR = '[contenteditable]:not([contenteditable=false])'
-const EDITABLE_SELECTOR = `.ProseMirror, ${EDITING_HOST_SELECTOR}`
+const EDITABLE_SELECTOR = '.ProseMirror, [contenteditable]:not([contenteditable=false])'
 /**
  * The elements `MarkdownView` renders for a textblock or a leaf block, in
  * document order.
  */
 const BLOCK_SELECTOR = `p, h1, h2, h3, h4, h5, h6, pre[data-code-block], hr, .${styles.Preview}`
-/**
- * Content the view never serializes: nested editors, and the children a
- * collapsed list hides.
- */
-const FOREIGN_SELECTOR = `${EDITABLE_SELECTOR}, [data-list-collapsed] > .list-content > :nth-child(n+2)`
 const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
 
-export type ParseInline = (text: string) => ProseMirrorNode[]
+type ParseInline = (text: string) => ProseMirrorNode[]
 
-function hasCopyableContent(range: Range): boolean {
-  const ancestor = range.commonAncestorContainer
-  const walker = ancestor.ownerDocument?.createTreeWalker(
-    ancestor,
+function hasCopyableContent(range: Range, ownerDocument: Document): boolean {
+  const walker = ownerDocument.createTreeWalker(
+    range.commonAncestorContainer,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
   )
-  if (walker == null) return true
   while (walker.nextNode()) {
     const node = walker.currentNode
     if (!range.intersectsNode(node)) continue
@@ -51,6 +37,24 @@ function hasCopyableContent(range: Range): boolean {
     }
   }
   return false
+}
+
+/**
+ * Whether `range` selects content of `root` and nothing else.
+ */
+function isOwnRange(root: HTMLElement, range: Range): boolean {
+  if (!range.intersectsNode(root) || root.parentElement?.closest(EDITABLE_SELECTOR)) return false
+  if (!root.contains(range.startContainer)) {
+    const before = range.cloneRange()
+    before.setEndBefore(root)
+    if (hasCopyableContent(before, root.ownerDocument)) return false
+  }
+  if (!root.contains(range.endContainer)) {
+    const after = range.cloneRange()
+    after.setStartAfter(root)
+    if (hasCopyableContent(after, root.ownerDocument)) return false
+  }
+  return true
 }
 
 /**
@@ -76,58 +80,6 @@ function getTextOffsets(
     text += value
   }
   return { text, start, end }
-}
-
-function isInsideAtom(atom: Element, container: Node, offset: number): boolean {
-  const element = container instanceof Element ? container : container.parentElement
-  if (element?.closest(PREVIEW_SELECTOR)) return true
-  const head = atom.ownerDocument.createRange()
-  head.selectNodeContents(atom)
-  head.setEnd(container, offset)
-  const { text, end } = getTextOffsets(atom, head)
-  return end !== 0 && end !== text.length
-}
-
-function findAtom(container: Node): Element | undefined {
-  const element = container instanceof Element ? container : container.parentElement
-  return element?.closest(ATOM_SELECTOR) ?? undefined
-}
-
-/**
- * Grow `range` so that it holds every atom it starts or ends inside.
- */
-function expandToAtoms(range: Range): Range {
-  range = range.cloneRange()
-  const startAtom = findAtom(range.startContainer)
-  if (startAtom && isInsideAtom(startAtom, range.startContainer, range.startOffset)) {
-    range.setStartBefore(startAtom)
-  }
-  const endAtom = findAtom(range.endContainer)
-  if (endAtom && isInsideAtom(endAtom, range.endContainer, range.endOffset)) {
-    range.setEndAfter(endAtom)
-  }
-  return range
-}
-
-/**
- * Whether `range` selects content of `root` and nothing else.
- */
-function isOwnRange(root: HTMLElement, range: Range): boolean {
-  if (!range.intersectsNode(root) || root.parentElement?.closest(EDITABLE_SELECTOR)) return false
-  if (!root.contains(range.startContainer)) {
-    const before = range.cloneRange()
-    before.setEndBefore(root)
-    if (hasCopyableContent(before)) return false
-  }
-  if (!root.contains(range.endContainer)) {
-    const after = range.cloneRange()
-    after.setStartAfter(root)
-    if (hasCopyableContent(after)) return false
-  }
-  for (const element of root.querySelectorAll(FOREIGN_SELECTOR)) {
-    if (range.intersectsNode(element)) return false
-  }
-  return true
 }
 
 function isOutsidePreview(element: Element): boolean {
@@ -173,6 +125,8 @@ function mapRangeToSelection(
       return node
     }
     if (!range.intersectsNode(element)) return node
+    // A collapsed list hides the blocks after its first child.
+    if (element.getClientRects().length === 0) isMapped = false
     if (!node.isTextblock || element.matches(`.${styles.Preview}`)) {
       from ??= pos
       to = pos + node.nodeSize
@@ -180,7 +134,7 @@ function mapRangeToSelection(
     }
 
     const { text, start, end } = getTextOffsets(element, range)
-    if (text !== node.textContent || element.getClientRects().length === 0) isMapped = false
+    if (text !== node.textContent) isMapped = false
     // A range that ends at the start of a block selects nothing in it.
     if (from != null && end === 0) return node
     from ??= pos + 1 + start
@@ -198,8 +152,8 @@ function mapRangeToSelection(
   if (!isInline && from === Selection.atStart(doc).from && to === Selection.atEnd(doc).to) {
     return new AllSelection(doc)
   }
-  if (!doc.resolve(from).parent.inlineContent || !doc.resolve(to).parent.inlineContent) return
-  return TextSelection.create(doc, from, to)
+  const selection = TextSelection.between(doc.resolve(from), doc.resolve(to))
+  return selection.empty ? undefined : selection
 }
 
 /**
@@ -215,15 +169,10 @@ export function handleViewCopy(
   parseInline: ParseInline,
 ): void {
   if (!event.clipboardData || event.defaultPrevented) return
-  if (
-    event.target instanceof Element &&
-    event.target.closest(`input, textarea, ${EDITING_HOST_SELECTOR}`)
-  ) {
-    return
-  }
+  if (event.target instanceof Element && event.target.closest('input, textarea')) return
   const domSelection = root.ownerDocument.getSelection()
   if (domSelection == null || domSelection.isCollapsed || domSelection.rangeCount !== 1) return
-  const range = expandToAtoms(domSelection.getRangeAt(0))
+  const range = domSelection.getRangeAt(0)
   if (!isOwnRange(root, range)) return
   const selection = mapRangeToSelection(root, range, doc, singleParagraph, parseInline)
   if (selection == null) return
