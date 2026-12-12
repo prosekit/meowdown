@@ -133,7 +133,8 @@ class VirtualCaretView implements PluginView {
   readonly #caret: HTMLElement
   readonly #motion: CaretMotion
   readonly #document: Document
-  readonly #resizeObserver: ResizeObserver | undefined
+  readonly #contentResizeObserver: ResizeObserver | undefined
+  readonly #borderResizeObserver: ResizeObserver | undefined
   readonly #unsubscribeModality: () => void
   #lastCaret: CaretSnapshot | undefined
   #lastTail: CaretTail | undefined
@@ -155,12 +156,22 @@ class VirtualCaretView implements PluginView {
     this.#motion = new CaretMotion(this.#caret)
     this.#settledFocus = getDOMSelectionFocus(this.#document)
     this.#document.addEventListener('selectionchange', this.#handleSelectionChange)
+    this.#document.defaultView?.addEventListener('resize', this.#requestReposition)
     this.#unsubscribeModality = onIsTouchInputChange(this.#requestReposition)
     view.dom.addEventListener('focus', this.#handleFocus)
     view.dom.addEventListener('blur', this.#handleBlur)
     if (typeof ResizeObserver !== 'undefined') {
-      this.#resizeObserver = new ResizeObserver(this.#requestReposition)
-      this.#resizeObserver.observe(view.dom)
+      this.#contentResizeObserver = new ResizeObserver(this.#requestReposition)
+      this.#contentResizeObserver.observe(view.dom)
+      if (view.dom.parentElement != null) {
+        this.#contentResizeObserver.observe(view.dom.parentElement)
+      }
+      if (layer.parentElement != null && layer.parentElement !== view.dom.parentElement) {
+        this.#contentResizeObserver.observe(layer.parentElement)
+      }
+      // `ResizeObserver.observe()` replaces any prior `box` option on the same target.
+      this.#borderResizeObserver = new ResizeObserver(this.#requestReposition)
+      this.#borderResizeObserver.observe(view.dom, { box: 'border-box' })
     }
     if (view.hasFocus()) this.#handleFocus()
     this.#requestReposition()
@@ -173,12 +184,14 @@ class VirtualCaretView implements PluginView {
 
   destroy() {
     this.#document.removeEventListener('selectionchange', this.#handleSelectionChange)
+    this.#document.defaultView?.removeEventListener('resize', this.#requestReposition)
     this.#repositionRequested = false
     this.#cancelFrame()
     this.#unsubscribeModality()
     this.#view.dom.removeEventListener('focus', this.#handleFocus)
     this.#view.dom.removeEventListener('blur', this.#handleBlur)
-    this.#resizeObserver?.disconnect()
+    this.#contentResizeObserver?.disconnect()
+    this.#borderResizeObserver?.disconnect()
     this.#lastCaret = undefined
     this.#motion.reset()
     this.#caret.remove()
