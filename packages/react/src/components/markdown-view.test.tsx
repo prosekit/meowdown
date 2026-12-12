@@ -748,7 +748,6 @@ function canonicalize(root: Element): string {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
     if (node.nodeType !== Node.ELEMENT_NODE) return ''
     const el = node as Element
-    if (el.tagName === 'BR' && el.classList.contains('ProseMirror-trailingBreak')) return ''
     const attrs = Array.from(el.attributes)
       .filter((attr) => !SKIP.has(attr.name) && !(attr.name === 'class' && attr.value === ''))
       // A style attribute set from an HTML string keeps its original spacing,
@@ -833,6 +832,9 @@ describe('MarkdownView parity with the editor', () => {
 
   it.each([
     '**bold** text',
+    '**First**\n\n\nLast',
+    '**First**\n\n#\n\n###',
+    '- **First**\n-\n- Last',
     '*italic* and `code` and ~~strike~~',
     'a #tag here',
     'link [text](https://example.com) end',

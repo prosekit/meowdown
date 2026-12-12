@@ -12,6 +12,7 @@ import type { MeowdownHeadingAttrs } from '../heading.ts'
 import type { MdWikilinkAttrs } from '../inline-marks.ts'
 import { groupInlineRuns, hasSyntaxMark } from '../inline-runs.ts'
 import { getMarkMode } from '../mark-mode-config.ts'
+import type { MarkMode } from '../mark-mode.ts'
 import { isMarkOfType } from '../mark-names.ts'
 import { isNodeOfType, type NodeName } from '../node-names.ts'
 
@@ -105,13 +106,16 @@ export function definePlainTextSerializer(): PlainExtension {
       key: new PluginKey('meowdown-plain-text-copy'),
       props: {
         clipboardTextSerializer: (slice, view) => {
-          const hide = getMarkMode(view.state) === 'hide'
-          const cleaned = hide ? stripHiddenInline(slice) : slice
-          return sliceToMarkdown(view.state.schema, cleaned, view.state.selection)
+          return serializePlainText(slice, view.state.selection, getMarkMode(view.state))
         },
       },
     }),
   )
+}
+
+export function serializePlainText(slice: Slice, selection: Selection, mode: MarkMode): string {
+  const cleaned = mode === 'hide' ? stripHiddenInline(slice) : slice
+  return sliceToMarkdown(selection.$from.doc.type.schema, cleaned, selection)
 }
 
 /**

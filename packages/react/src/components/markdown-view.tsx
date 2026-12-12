@@ -93,6 +93,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
+import { handleViewCopy } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -813,9 +814,10 @@ function renderRuns(
   return out
 }
 
-function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
-  const text = node.textContent
-  if (!text) return <span style={{ display: 'inline-block' }} />
+function parseInlineRuns(
+  text: string,
+  context: BlockContext & { referenceDefinitions: ReferenceDefinitions },
+): InlineRun[] {
   const chunks: readonly MarkChunk[] = inlineTextToMarkChunksWithContext(
     getMarkBuilders(),
     text,
@@ -828,11 +830,15 @@ function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode 
   )
   // Sort each chunk's marks into ProseMirror's canonical order so the grouping
   // and nesting match the editor.
-  const runs = chunks.map(([from, to, marks]): InlineRun => ({
+  return chunks.map(([from, to, marks]): InlineRun => ({
     text: text.slice(from, to),
     marks: Mark.setFrom(marks),
   }))
-  return renderRuns(runs, 0, context)
+}
+
+function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
+  if (!node.textContent) return <br className="ProseMirror-trailingBreak" />
+  return renderRuns(parseInlineRuns(node.textContent, context), 0, context)
 }
 
 /**
@@ -1094,7 +1100,7 @@ export function MarkdownView({
     ],
   )
 
-  const { blocks, referenceDefinitions, definitionsKey } = useMemo(() => {
+  const { doc, blocks, referenceDefinitions, definitionsKey } = useMemo(() => {
     const doc = singleParagraph
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter })
@@ -1105,6 +1111,7 @@ export function MarkdownView({
       ? new Map([...suppliedDefinitions, ...localDefinitions])
       : localDefinitions
     return {
+      doc,
       blocks: splitBlocks(doc),
       referenceDefinitions,
       definitionsKey: definitionsSignature(referenceDefinitions),
@@ -1116,6 +1123,17 @@ export function MarkdownView({
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
+      const controller = new AbortController()
+      const parseInline = (text: string): ProseMirrorNode[] => {
+        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
+          return doc.type.schema.text(run.text, run.marks)
+        })
+      }
+      root.ownerDocument.addEventListener(
+        'copy',
+        (event) => handleViewCopy(event, root, doc, markMode, singleParagraph, parseInline),
+        { signal: controller.signal },
+      )
       if (handleXPostMediaClick) {
         root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
       }
@@ -1123,6 +1141,7 @@ export function MarkdownView({
         root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
       }
       return () => {
+        controller.abort()
         if (handleXPostMediaClick) {
           root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
         }
@@ -1131,7 +1150,15 @@ export function MarkdownView({
         }
       }
     },
-    [handleXPostMediaClick, handleYouTubeVideoClick],
+    [
+      handleXPostMediaClick,
+      handleYouTubeVideoClick,
+      doc,
+      markMode,
+      singleParagraph,
+      context,
+      referenceDefinitions,
+    ],
   )
 
   return (
