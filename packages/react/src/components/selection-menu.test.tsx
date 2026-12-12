@@ -154,24 +154,6 @@ describe('SelectionMenu', () => {
     await expect.element(affordance).not.toBeVisible()
   })
 
-  it('puts the affordance above the head of a backward selection', async () => {
-    const ref = createRef<EditorHandle>()
-    await render(
-      <div style={{ paddingTop: 100 }}>
-        <ProseKitEditor
-          ref={ref}
-          initialMarkdown="say hello end"
-          onSelectionMenuSearch={searchItems}
-        />
-      </div>,
-    )
-    await pmRoot.click()
-    ref.current?.setSelection({ type: 'text', anchor: 10, head: 5 })
-    await expect.element(affordance).toBeVisible()
-    const line = pmRoot.element().children[0].getBoundingClientRect()
-    expect(affordance.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(line.top + 8)
-  })
-
   it('keeps the affordance up through a transaction that keeps the selection', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(

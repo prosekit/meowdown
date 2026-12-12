@@ -4,7 +4,6 @@ import { getSearchStatus } from '@prosekit/extensions/search'
 import { Plugin, type EditorState, type PluginView } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
-import { getIsTouchInput } from '../utils/input-modality.ts'
 import { measureRangeEdge } from '../utils/virtual-element.ts'
 
 import { getPendingReplacement } from './pending-replacement.ts'
@@ -38,12 +37,8 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   let isPointerDown = false
 
   const place = (): void => {
-    const { selection } = view.state
-    // Under touch input the system draws a selection handle at each end and
-    // its edit menu above the selection, so the button stays below the end.
-    const isBelow = getIsTouchInput() || selection.head >= selection.anchor
-    const pos = isBelow ? selection.to : selection.from
-    const edge = measureRangeEdge(view, pos, isBelow ? -1 : 1)
+    const pos = view.state.selection.to
+    const edge = measureRangeEdge(view, pos, -1)
     if (!edge) return
     const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
 
@@ -57,7 +52,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const above = edge.top - halfLeading - GAP_PX - height
     const fitsBelow = below + height <= Math.min(clip.bottom, viewportHeight)
     const fitsAbove = above >= Math.max(clip.top, 0)
-    const y = (isBelow && fitsBelow) || !fitsAbove ? below : above
+    const y = fitsBelow || !fitsAbove ? below : above
     const x = Math.max(editor.left, Math.min(edge.left - width / 2, editor.right - width))
     element.style.transform = `translate(${Math.round(x - origin.left)}px, ${Math.round(y - origin.top)}px)`
   }
