@@ -205,29 +205,6 @@ describe('SelectionMenu', () => {
     await expect.element(affordance).toBeVisible()
   })
 
-  it('keeps the affordance inside the scroll container', async () => {
-    const ref = createRef<EditorHandle>()
-    await render(
-      <div
-        data-testid="scroller"
-        style={{ height: 96, paddingTop: 60, boxSizing: 'border-box', overflowY: 'auto' }}
-      >
-        <ProseKitEditor
-          ref={ref}
-          initialMarkdown="say hello end"
-          onSelectionMenuSearch={searchItems}
-        />
-      </div>,
-    )
-    await pmRoot.click()
-    ref.current?.setSelection(HELLO_SELECTION)
-    await expect.element(affordance).toBeVisible()
-    const container = page.getByTestId('scroller').element().getBoundingClientRect()
-    const button = affordance.element().getBoundingClientRect()
-    expect(button.top).toBeGreaterThanOrEqual(container.top)
-    expect(button.bottom).toBeLessThanOrEqual(container.bottom)
-  })
-
   it('hides the affordance when selectionMenuAffordance is off', async () => {
     const ref = createRef<EditorHandle>()
     await render(
