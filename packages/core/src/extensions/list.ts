@@ -34,6 +34,7 @@ import {
   joinListElements,
   joinListUp,
   listToDOM,
+  normalizeTaskListElements,
   protectCollapsed,
   bulletListInputRule,
   createListInputRuleHandler,
@@ -183,16 +184,7 @@ export function listClipboardDOM(node: ProseMirrorNode): DOMOutputSpec {
 }
 
 export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T): T {
-  joinListElements(dom)
-  for (const item of dom.querySelectorAll('.prosemirror-flat-list[data-list-kind="task"]')) {
-    const checkbox = item.querySelector(':scope > .list-marker input[type="checkbox"]')
-    const content = item.querySelector(':scope > .list-content')
-    const first = content?.firstElementChild
-    if (!checkbox || !content || !first || !/^(?:P|H[1-6])$/.test(first.tagName)) continue
-    item.replaceChildren(...content.children)
-    first.prepend(checkbox)
-  }
-  return dom
+  return normalizeTaskListElements(joinListElements(dom))
 }
 
 // `+ ` at the start of a block wraps it into an unchecked circle checkbox task.
