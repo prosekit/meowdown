@@ -1,5 +1,11 @@
 # @meowdown/react
 
+## 0.85.6
+
+### Patch Changes
+
+- [#818](https://github.com/prosekit/meowdown/pull/818) [`109d5e1`](https://github.com/prosekit/meowdown/commit/109d5e110d4d0457c723660f4ce6863b0f2b45de) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Keep empty paragraphs, list items, and headings one line tall in `MarkdownView`.
+
 ## 0.85.5
 
 ### Patch Changes
