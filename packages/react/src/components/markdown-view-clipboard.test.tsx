@@ -1,6 +1,7 @@
 import '../testing/index.ts'
 
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
+import { noop } from '@ocavue/utils'
 import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { mouse } from 'vitest-browser-commands/playwright'
@@ -173,6 +174,31 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     expect(text).toBe('See docs now')
     expect(html).toContain('href="https://example.com')
     expect(html).not.toContain('[link]:')
+  })
+
+  it('keeps native copy when an image has no preview', async () => {
+    await render(
+      <MarkdownView markdown="First ![private](private.png) Last" resolveImageUrl={noop} />,
+    )
+    await root.click()
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toContain('First')
+    expect(text).toContain('Last')
+    expect(html).not.toContain('data-meowdown')
+  })
+
+  it('copies only selected text across table cells', async () => {
+    const markdown = '| Name | Value |\n| --- | --- |\n| wonderful | Second |'
+    const result = await copyAndPaste('view', markdown, () => {
+      return drag(point('wonderful', 1), point('Second', 3))
+    })
+    expect(result.text).toBe('onderful\nSec')
+    expect(result.html).toContain('<table data-pm-slice="3 3 -2 ')
+    expect(result.pasted).toContain('onderful')
+    expect(result.pasted).toContain('Sec')
+    expect(result.pasted).not.toContain('Second')
   })
 
   it('keeps native page copy across views', async () => {

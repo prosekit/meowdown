@@ -14,9 +14,10 @@ import {
   MATH_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
 
+import styles from './code-block-view.module.css'
+
 const previews = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
-const blocks =
-  'p,h1,h2,h3,h4,h5,h6,pre[data-code-block],hr,[data-testid=code-block-math-preview],[data-testid=code-block-mermaid-preview]'
+const blocks = `p,h1,h2,h3,h4,h5,h6,pre[data-code-block],hr,.${styles.Preview}`
 
 const editing = '[contenteditable]:not([contenteditable=false])'
 const atoms = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}`
@@ -32,18 +33,31 @@ function hasContent(range: Range) {
     const node = walker.currentNode
     if (!range.intersectsNode(node)) continue
     if (node instanceof Element) {
-      if (node.matches(`img,video,canvas,svg,hr,input,textarea,.ProseMirror,${editing}`))
+      if (node.matches(`img,video,canvas,svg,br,hr,input,textarea,.ProseMirror,${editing}`))
         return true
     } else if (node.textContent?.trim() && !node.parentElement?.closest('script,style')) return true
   }
   return false
 }
 
+function splitsAtom(container: Node, offset: number) {
+  const element = container instanceof Element ? container : container.parentElement
+  const atom = element?.closest(atoms)
+  if (!atom) return false
+  if (element?.closest(previews)) return true
+  const boundary = atom.ownerDocument.createRange()
+  boundary.selectNodeContents(atom)
+  boundary.setEnd(container, offset)
+  const { text, end } = readBlock(atom, boundary)
+  return end !== 0 && end !== text.length
+}
+
 function ownsRange(root: HTMLElement, range: Range) {
-  for (const endpoint of [range.startContainer, range.endContainer]) {
-    const element = endpoint instanceof Element ? endpoint : endpoint.parentElement
-    if (element?.closest(atoms)) return false
-  }
+  if (
+    splitsAtom(range.startContainer, range.startOffset) ||
+    splitsAtom(range.endContainer, range.endOffset)
+  )
+    return false
   if (root.parentElement?.closest(`.ProseMirror,${editing}`)) return false
   if (!root.contains(range.startContainer)) {
     const before = range.cloneRange()
@@ -56,7 +70,7 @@ function ownsRange(root: HTMLElement, range: Range) {
     if (hasContent(after)) return false
   }
   for (const child of root.querySelectorAll(
-    `.ProseMirror,${editing},[data-list-collapsed] > .list-content > :nth-child(n+2)`,
+    `.${ATOM_VIEW_CLASS}:not(:has(.${ATOM_VIEW_PREVIEW_CLASS})),.ProseMirror,${editing},[data-list-collapsed] > .list-content > :nth-child(n+2)`,
   )) {
     if (range.intersectsNode(child)) return false
   }
@@ -90,9 +104,9 @@ function readSelection(
   singleParagraph: boolean,
   parse: ParseInline,
 ) {
-  const elements = Array.from(root.querySelectorAll(blocks)).filter(
-    (element) => !element.closest(previews),
-  )
+  const elements = Array.from(root.querySelectorAll(blocks)).filter((element) => {
+    return !element.closest(previews) && !element.parentElement?.closest(`.${styles.Preview}`)
+  })
   let index = 0
   let from: number | undefined
   let to: number | undefined
@@ -128,7 +142,7 @@ function readSelection(
     if (
       text !== node.textContent ||
       element.getClientRects().length === 0 ||
-      element.hasAttribute('data-testid')
+      element.classList.contains(styles.Preview)
     )
       valid = false
     from ??= pos + 1 + start
