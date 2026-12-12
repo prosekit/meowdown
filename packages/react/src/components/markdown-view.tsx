@@ -93,6 +93,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
+import viewStyles from './markdown-view.module.css'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -1137,7 +1138,7 @@ export function MarkdownView({
   return (
     <div
       ref={rootRef}
-      className={clsx('ProseMirror', CONTENT_CLASS, className)}
+      className={clsx('ProseMirror', CONTENT_CLASS, viewStyles.Root, className)}
       data-mark-mode={markMode}
     >
       {blocks.map(({ node, taskBase }, index) => (
