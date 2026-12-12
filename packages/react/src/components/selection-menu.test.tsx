@@ -210,7 +210,7 @@ describe('SelectionMenu', () => {
     await render(
       <div
         data-testid="scroller"
-        style={{ height: 70, paddingTop: 40, boxSizing: 'border-box', overflowY: 'auto' }}
+        style={{ height: 96, paddingTop: 60, boxSizing: 'border-box', overflowY: 'auto' }}
       >
         <ProseKitEditor
           ref={ref}
