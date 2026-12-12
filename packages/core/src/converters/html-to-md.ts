@@ -135,8 +135,7 @@ const taskAwareListItem: HastToMdastHandle = (state, element) => {
 }
 
 /**
- * `a` handler that drops a `title` equal to the link text, ignoring case and
- * surrounding whitespace.
+ * `a` handler that drops a `title` equal to the link text, ignoring case.
  */
 const linkWithoutRedundantTitle: HastToMdastHandle = (state, element) => {
   const link = defaultHandlers.a(state, element)
@@ -145,7 +144,7 @@ const linkWithoutRedundantTitle: HastToMdastHandle = (state, element) => {
     link.title != null &&
     link.children.length === 1 &&
     onlyChild.type === 'text' &&
-    onlyChild.value.trim().toLowerCase() === link.title.trim().toLowerCase()
+    onlyChild.value.toLowerCase() === link.title.toLowerCase()
   ) {
     link.title = null
   }
