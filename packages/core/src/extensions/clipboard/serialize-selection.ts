@@ -1,3 +1,4 @@
+import type { Attrs } from '@prosekit/pm/model'
 import type { Selection } from '@prosekit/pm/state'
 import { unwrapListSlice } from 'prosemirror-flat-list'
 
@@ -12,7 +13,7 @@ export function serializeClipboardSelection(selection: Selection, mode: MarkMode
     serializePlainText(slice, selection, mode) ||
     slice.content.textBetween(0, slice.content.size, '\n\n')
   const serializer = new ClipboardSerializer(selection.$from.doc.type.schema)
-  const context: unknown[] = []
+  const context: (string | Attrs | null)[] = []
   let { content, openStart, openEnd } = slice
   while (
     openStart > 1 &&
@@ -21,7 +22,10 @@ export function serializeClipboardSelection(selection: Selection, mode: MarkMode
     content.firstChild?.childCount === 1
   ) {
     const node = content.firstChild
-    context.push(node.type.name, Object.keys(node.attrs).length > 0 ? node.attrs : null)
+    context.push(
+      node.type.name,
+      !node.type.hasRequiredAttrs() && node.attrs === node.type.create().attrs ? null : node.attrs,
+    )
     content = node.content
     openStart--
     openEnd--

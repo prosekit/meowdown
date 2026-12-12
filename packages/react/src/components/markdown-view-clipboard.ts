@@ -1,29 +1,50 @@
 import {
   isReferenceDefinitionNode,
+  isNodeOfType,
   serializeClipboardSelection,
   type MarkMode,
 } from '@meowdown/core'
 import { Fragment, type ProseMirrorNode } from '@prosekit/pm/model'
 import { AllSelection, Selection, TextSelection } from '@prosekit/pm/state'
 
-import { ATOM_VIEW_PREVIEW_CLASS, MATH_VIEW_PREVIEW_CLASS } from '../class-names.ts'
+import {
+  ATOM_VIEW_CLASS,
+  MATH_VIEW_CLASS,
+  ATOM_VIEW_PREVIEW_CLASS,
+  MATH_VIEW_PREVIEW_CLASS,
+} from '../class-names.ts'
 
 const previews = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
-const blocks = 'p,h1,h2,h3,h4,h5,h6,pre[data-code-block],hr'
+const blocks =
+  'p,h1,h2,h3,h4,h5,h6,pre[data-code-block],hr,[data-testid=code-block-math-preview],[data-testid=code-block-mermaid-preview]'
+
+const editing = '[contenteditable]:not([contenteditable=false])'
+const atoms = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}`
 
 function hasContent(range: Range) {
-  const fragment = range.cloneContents()
-  for (const element of fragment.querySelectorAll('script,style')) element.remove()
-  return (
-    !!fragment.textContent?.trim() ||
-    !!fragment.querySelector(
-      'img,video,canvas,svg,hr,input,textarea,.ProseMirror,[contenteditable=true]',
-    )
+  const ancestor = range.commonAncestorContainer
+  const walker = ancestor.ownerDocument?.createTreeWalker(
+    ancestor,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
   )
+  if (!walker) return true
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (!range.intersectsNode(node)) continue
+    if (node instanceof Element) {
+      if (node.matches(`img,video,canvas,svg,hr,input,textarea,.ProseMirror,${editing}`))
+        return true
+    } else if (node.textContent?.trim() && !node.parentElement?.closest('script,style')) return true
+  }
+  return false
 }
 
 function ownsRange(root: HTMLElement, range: Range) {
-  if (!range.intersectsNode(root)) return false
+  for (const endpoint of [range.startContainer, range.endContainer]) {
+    const element = endpoint instanceof Element ? endpoint : endpoint.parentElement
+    if (element?.closest(atoms)) return false
+  }
+  if (root.parentElement?.closest(`.ProseMirror,${editing}`)) return false
   if (!root.contains(range.startContainer)) {
     const before = range.cloneRange()
     before.setEndBefore(root)
@@ -35,25 +56,29 @@ function ownsRange(root: HTMLElement, range: Range) {
     if (hasContent(after)) return false
   }
   for (const child of root.querySelectorAll(
-    '.ProseMirror,[contenteditable=true],[data-list-collapsed] > .list-content > :nth-child(n+2)',
+    `.ProseMirror,${editing},[data-list-collapsed] > .list-content > :nth-child(n+2)`,
   )) {
     if (range.intersectsNode(child)) return false
   }
   return true
 }
 
-function sourceText(range: Range) {
-  const fragment = range.cloneContents()
-  for (const element of fragment.querySelectorAll(previews)) element.remove()
-  return fragment.textContent ?? ''
-}
-
-function offset(element: Element, container: Node, index: number, fallback: number) {
-  if (!element.contains(container)) return fallback
-  const range = element.ownerDocument.createRange()
-  range.selectNodeContents(element)
-  range.setEnd(container, index)
-  return sourceText(range).length
+function readBlock(element: Element, range: Range) {
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let text = ''
+  let start = 0
+  let end = 0
+  while (walker.nextNode()) {
+    const child = walker.currentNode
+    if (child.parentElement?.closest(previews)) continue
+    const value = child.textContent ?? ''
+    if (child === range.startContainer) start += range.startOffset
+    else if (range.comparePoint(child, 0) < 0) start += value.length
+    if (child === range.endContainer) end += range.endOffset
+    else if (range.comparePoint(child, 0) <= 0) end += value.length
+    text += value
+  }
+  return { text, start, end }
 }
 
 type ParseInline = (text: string) => ProseMirrorNode[]
@@ -77,7 +102,11 @@ function readSelection(
       const children: ProseMirrorNode[] = []
       let childPos = pos + 1
       node.forEach((child, _offset, index) => {
-        if (!singleParagraph && isReferenceDefinitionNode(child, node, index)) return
+        if (
+          isNodeOfType(child, 'htmlComment') ||
+          (!singleParagraph && isReferenceDefinitionNode(child, node, index))
+        )
+          return
         const projected = visit(child, childPos)
         children.push(projected)
         childPos += projected.nodeSize
@@ -95,12 +124,15 @@ function readSelection(
       to = pos + node.nodeSize
       return node
     }
-    const original = root.ownerDocument.createRange()
-    original.selectNodeContents(element)
-    if (sourceText(original) !== node.textContent || element.getClientRects().length === 0)
+    const { text, start, end } = readBlock(element, range)
+    if (
+      text !== node.textContent ||
+      element.getClientRects().length === 0 ||
+      element.hasAttribute('data-testid')
+    )
       valid = false
-    from ??= pos + 1 + offset(element, range.startContainer, range.startOffset, 0)
-    to = pos + 1 + offset(element, range.endContainer, range.endOffset, node.content.size)
+    from ??= pos + 1 + start
+    to = pos + 1 + end
     return node.type.spec.code || !node.textContent
       ? node
       : node.copy(Fragment.from(parse(node.textContent)))
@@ -113,6 +145,32 @@ function readSelection(
   return TextSelection.create(marked, from, to)
 }
 
+type CopySelection = (range: Range) => { text: string; html: string } | undefined
+const views = new WeakMap<Document, Map<HTMLElement, CopySelection>>()
+
+function copy(event: ClipboardEvent) {
+  if (!event.clipboardData || event.defaultPrevented || !(event.currentTarget instanceof Document))
+    return
+  if (event.target instanceof Element && event.target.closest(`input,textarea,${editing}`)) return
+  const owner = event.currentTarget
+  const selection = owner.getSelection()
+  const registered = views.get(owner)
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1 || !registered) return
+  const range = selection.getRangeAt(0)
+  let view: HTMLElement | undefined
+  for (const root of registered.keys()) {
+    if (!range.intersectsNode(root)) continue
+    if (view) return
+    view = root
+  }
+  if (!view || !ownsRange(view, range)) return
+  const data = registered.get(view)?.(range)
+  if (!data) return
+  event.clipboardData.setData('text/plain', data.text)
+  event.clipboardData.setData('text/html', data.html)
+  event.preventDefault()
+}
+
 export function registerViewCopy(
   root: HTMLElement,
   doc: ProseMirrorNode,
@@ -121,27 +179,17 @@ export function registerViewCopy(
   parse: ParseInline,
 ) {
   const owner = root.ownerDocument
-  function copy(event: ClipboardEvent) {
-    if (!event.clipboardData || event.defaultPrevented) return
-    if (
-      event.target instanceof Element &&
-      event.target.closest('input,textarea,[contenteditable=true]')
-    )
-      return
-    const selection = owner.getSelection()
-    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
-    const range = selection.getRangeAt(0)
-    if (!ownsRange(root, range)) return
-    for (const endpoint of [range.startContainer, range.endContainer]) {
-      if (endpoint.parentElement?.closest(previews)) return
-    }
-    const selected = readSelection(root, range, doc, singleParagraph, parse)
-    if (!selected) return
-    const { text, html } = serializeClipboardSelection(selected, mode)
-    event.clipboardData.setData('text/plain', text)
-    event.clipboardData.setData('text/html', html)
-    event.preventDefault()
+  const registered = views.get(owner) ?? new Map<HTMLElement, CopySelection>()
+  if (registered.size === 0) {
+    views.set(owner, registered)
+    owner.addEventListener('copy', copy)
   }
-  owner.addEventListener('copy', copy)
-  return () => owner.removeEventListener('copy', copy)
+  registered.set(root, (range) => {
+    const selected = readSelection(root, range, doc, singleParagraph, parse)
+    return selected && serializeClipboardSelection(selected, mode)
+  })
+  return () => {
+    registered.delete(root)
+    if (registered.size === 0) owner.removeEventListener('copy', copy)
+  }
 }

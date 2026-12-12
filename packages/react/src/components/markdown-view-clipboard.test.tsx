@@ -7,6 +7,8 @@ import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
+import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
+
 import { MarkdownEditor } from './editor.tsx'
 import { MarkdownView } from './markdown-view.tsx'
 import type { EditorHandle } from './types.ts'
@@ -22,9 +24,13 @@ async function copyAndPaste(
   await writeClipboard({ 'text/plain': 'clipboard sentinel' })
   const screen = await render(
     source === 'editor' ? (
-      <MarkdownEditor initialMarkdown={markdown} mode="hide" />
+      <MarkdownEditor
+        initialMarkdown={markdown}
+        resolveWikilink={resolveWikilinkAlias}
+        mode="hide"
+      />
     ) : (
-      <MarkdownView markdown={markdown} markMode="hide" />
+      <MarkdownView markdown={markdown} resolveWikilink={resolveWikilinkAlias} markMode="hide" />
     ),
   )
   if (select) await select()
@@ -42,7 +48,7 @@ async function copyAndPaste(
     <MarkdownEditor handleRef={ref} initialMarkdown={select ? 'Prefix' : ''} />,
   )
   await root.click()
-  if (select) await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{ArrowRight}')
+  if (select) ref.current?.setSelection('end')
   await userEvent.paste()
   const pasted = ref.current?.getMarkdown()
   await target.unmount()
@@ -54,8 +60,8 @@ async function copyAndPaste(
   }
 }
 
-function point(text: string, offset: number, occurrence = 0) {
-  const walker = document.createTreeWalker(root.element(), NodeFilter.SHOW_TEXT)
+function point(text: string, offset: number, occurrence = 0, locator = root) {
+  const walker = document.createTreeWalker(locator.element(), NodeFilter.SHOW_TEXT)
   while (walker.nextNode()) {
     const node = walker.currentNode
     if (!node.textContent?.startsWith(text) || occurrence-- > 0) continue
@@ -78,6 +84,8 @@ async function drag(start: { x: number; y: number }, end: { x: number; y: number
 describe('MarkdownView clipboard parity with MarkdownEditor', () => {
   it.each([
     'Hello world',
+    '| Name | Value |\n| --- | --- |\n| One | Two |',
+    '- wonderful',
     'First\n\nLast',
     'First\n\n\nLast',
     'First\n\n\n\nLast',
@@ -94,12 +102,29 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     const editor = await copyAndPaste('editor', markdown)
     expect(editor.pasted).toBe(markdown + '\n')
     expect(editor.html).toContain('data-meowdown')
-    expect(editor.text).not.toBe('clipboard sentinel')
+    const expected = new Map([
+      ['Hello **world**', 'Hello world'],
+      ['A [[wikilink]]', 'A wikilink'],
+      ['A [[target|Alias]] here', 'A Alias here'],
+      ['See [docs](https://example.com) now', 'See docs now'],
+    ])
+    expect(editor.text).toBe(expected.get(markdown) ?? markdown)
+    const body = new DOMParser().parseFromString(editor.html, 'text/html').body
+    if (markdown.includes('**'))
+      expect(body.getElementsByTagName('strong')[0]?.textContent).toBe('world')
+    if (markdown.startsWith('- '))
+      expect(body.getElementsByTagName('li')).toHaveLength(markdown.split('\n').length)
+    if (markdown.startsWith('First'))
+      expect(body.getElementsByTagName('p')).toHaveLength(markdown.split('\n').length - 1)
+    if (markdown.startsWith('# '))
+      expect(body.getElementsByTagName('h1')[0]?.textContent).toBe('Heading')
+
     expect(await copyAndPaste('view', markdown)).toEqual(editor)
   })
 
   it.each([
     ['First **wonderful** Last', 0],
+    ['> > wonderful quote', 0],
     ['- Parent\n  - wonderful item\n- Next', 0],
     ['wonderful\n\n# wonderful', 1],
   ] as const)(
@@ -122,6 +147,32 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     const editor = await copyAndPaste('editor', markdown, select)
     expect(editor.text).toBe('rst part\n\n\nLas')
     expect(await copyAndPaste('view', markdown, select)).toEqual(editor)
+  })
+
+  it('uses the selected view and skips unrelated hidden blocks', async () => {
+    await render(
+      <>
+        <MarkdownView markdown="Other" />
+        <MarkdownView markdown={'<!-- hidden -->\n\n# wonderful'} />
+      </>,
+    )
+    await drag(point('wonderful', 1, 0, root.last()), point('wonderful', 6, 0, root.last()))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('onder')
+    expect(html).toContain('data-md="onder"')
+    expect(html).not.toContain('hidden')
+  })
+
+  it('resolves references without copying the definition', async () => {
+    await render(<MarkdownView markdown={'See [docs][link] now\n\n[link]: https://example.com'} />)
+    await root.click()
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('See docs now')
+    expect(html).toContain('href="https://example.com')
+    expect(html).not.toContain('[link]:')
   })
 
   it('keeps native page copy across views', async () => {
