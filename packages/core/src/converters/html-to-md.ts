@@ -2,7 +2,7 @@ import { once } from '@ocavue/utils'
 import type { Element, Root } from 'hast'
 import { fromDom } from 'hast-util-from-dom'
 import { defaultHandlers, type Handle as HastToMdastHandle } from 'hast-util-to-mdast'
-import type { Link, Parent, PhrasingContent, Text } from 'mdast'
+import type {  Parent, PhrasingContent, Text } from 'mdast'
 import {
   defaultHandlers as mdastDefaultHandlers,
   type Handle as MdastToMarkdownHandle,
@@ -139,7 +139,7 @@ const taskAwareListItem: HastToMdastHandle = (state, element) => {
  * glossary sites set it on every word, and it adds only noise to the source.
  */
 const linkWithoutRedundantTitle: HastToMdastHandle = (state, element) => {
-  const link = defaultHandlers.a(state, element) as Link
+  const link = defaultHandlers.a(state, element)
   const [onlyChild] = link.children
   if (link.children.length === 1 && onlyChild.type === 'text' && onlyChild.value === link.title) {
     link.title = null
