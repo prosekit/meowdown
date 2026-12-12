@@ -20,6 +20,14 @@ import {
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 
+import {
+  BLOCKQUOTE_MARKDOWN,
+  PARAGRAPH_MARKDOWN,
+  SCENARIOS,
+  TABLE_MARKDOWN,
+  type Scenario,
+} from './scenarios.ts'
+
 const pmRoot = page.locate('.ProseMirror')
 
 const IMAGE_URLS: Record<string, string> = {
@@ -31,20 +39,6 @@ const IMAGE_URLS: Record<string, string> = {
 function resolveImageUrl(src: string): string {
   return IMAGE_URLS[src] ?? src
 }
-
-const TABLE_MARKDOWN = dedent`
-  | Name | Kind | Price |
-  | :--- | :---: | ---: |
-  | Apple | Fruit | 1.20 |
-  | Carrot | Vegetable | 0.80 |
-  | A long cell that wraps onto more lines | Other | 12.00 |
-`
-
-const PARAGRAPH_MARKDOWN =
-  'Meowdown is a hybrid live-preview Markdown editor. It keeps **bold**, *italic*, `code`, ~~strike~~, ==highlight==, [links](https://example.com) and [[wikilinks]] readable while you write.'
-
-const BLOCKQUOTE_MARKDOWN =
-  '> A blockquote that is long enough to wrap onto a second line on a narrow screen.'
 
 const CODE_BLOCK_MARKDOWN = dedent`
   \`\`\`ts
@@ -97,26 +91,20 @@ async function selectImage(handle: EditorHandle) {
   selectTextMatch(handle, '![landscape](landscape.svg)')
 }
 
-interface Scenario {
-  name: string
-  markdown: string
+interface EditorScenario extends Scenario {
   prepare?: (handle: EditorHandle) => void | Promise<void>
 }
 
 // Names are `<subject>` or `<subject>-<state>`, so keep-sorted puts every state
 // of one subject together.
 /// keep-sorted { "keys": ["name"] }
-const SCENARIOS: Scenario[] = [
+const EDITOR_SCENARIOS: EditorScenario[] = [
   {
     name: 'blockquote-node-selected',
     markdown: BLOCKQUOTE_MARKDOWN,
     prepare: async (handle) => {
       await selectBlock(handle, [0])
     },
-  },
-  {
-    name: 'blockquote',
-    markdown: BLOCKQUOTE_MARKDOWN,
   },
   {
     name: 'code-block-node-selected',
@@ -152,22 +140,6 @@ const SCENARIOS: Scenario[] = [
     prepare: async (handle) => {
       await selectBlock(handle, [0])
     },
-  },
-  {
-    name: 'headings',
-    markdown: dedent`
-      # Heading 1
-
-      ## Heading 2
-
-      ### Heading 3
-
-      #### Heading 4
-
-      ##### Heading 5
-
-      ###### Heading 6
-    `,
   },
   {
     name: 'horizontal-rule-node-selected',
@@ -243,22 +215,6 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'list-mixed',
-    markdown: dedent`
-      - Bullet
-        1. Ordered inside a bullet
-           - [ ] Task inside an ordered item
-        2. Second ordered
-
-          A paragraph inside a list item.
-      - Bullet with a code block
-
-        \`\`\`
-        plain code
-        \`\`\`
-    `,
-  },
-  {
     name: 'list-nested-item-node-selected',
     markdown: dedent`
       - First item
@@ -286,21 +242,6 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'list',
-    markdown: dedent`
-      - Bullet item
-      - A bullet item that is long enough to wrap onto a second line on a narrow screen
-        - Nested bullet
-          - Deeper bullet
-
-      1. First
-      2. Second
-         1. Nested ordered
-         2. Another nested ordered
-      3. Third
-    `,
-  },
-  {
     name: 'math-node-selected',
     markdown: dedent`
       \`\`\`math
@@ -326,10 +267,6 @@ const SCENARIOS: Scenario[] = [
     prepare: (handle) => {
       selectText(handle, 'live-preview', ' editor')
     },
-  },
-  {
-    name: 'paragraph',
-    markdown: PARAGRAPH_MARKDOWN,
   },
   {
     name: 'slash-menu',
@@ -376,10 +313,6 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'table',
-    markdown: TABLE_MARKDOWN,
-  },
-  {
     name: 'task-list-item-node-selected',
     markdown: dedent`
       - [ ] First task
@@ -389,16 +322,6 @@ const SCENARIOS: Scenario[] = [
     prepare: async (handle) => {
       await selectBlock(handle, [1])
     },
-  },
-  {
-    name: 'task-list',
-    markdown: dedent`
-      - [ ] Open task
-      - [x] Done task
-        - [ ] Nested open task
-        - [x] Nested done task
-      - [ ] A task that is long enough to wrap onto a second line on a narrow screen
-    `,
   },
   {
     name: 'x-post-node-selected',
@@ -440,7 +363,9 @@ const SCENARIOS: Scenario[] = [
   },
 ]
 
-for (const scenario of SCENARIOS) {
+const scenarios: EditorScenario[] = [...SCENARIOS, ...EDITOR_SCENARIOS]
+
+for (const scenario of scenarios) {
   it(scenario.name, async () => {
     await unhover()
     const ref = createRef<EditorHandle>()
