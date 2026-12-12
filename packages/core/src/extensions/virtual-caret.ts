@@ -1,12 +1,6 @@
-import {
-  definePlugin,
-  isTextSelection,
-  Priority,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { EditorState, PluginView, Transaction } from '@prosekit/pm/state'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
+import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
+import type { PluginView } from '@prosekit/pm/state'
+import { Plugin } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
@@ -17,7 +11,6 @@ import {
   onIsTouchInputChange,
 } from '../utils/input-modality.ts'
 import { isAfterLineBreak } from '../utils/line-break.ts'
-import type { PositionRange } from '../utils/range.ts'
 
 import {
   findAtomCaretRect,
@@ -28,15 +21,7 @@ import {
 import { getEditorConfig } from './editor-config-getter.ts'
 import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
-import { getRevealedPackRanges, type MarkMode } from './mark-mode.ts'
-
-interface VirtualCaretPluginState {
-  readonly markMode: MarkMode
-  readonly revealedRanges: readonly PositionRange[]
-  readonly revealToken: symbol
-}
-
-const key = new PluginKey<VirtualCaretPluginState>('meowdown-virtual-caret')
+import { getRevealToken } from './mark-mode.ts'
 
 const BLINK_ANIMATIONS = ['md-virtual-caret-blink', 'md-virtual-caret-blink2'] as const
 
@@ -58,43 +43,6 @@ function measureCaretRect(
   const rect = nativeRect ?? findCoordsCaretRect(view)
   if (rect != null) return stretchCaretRect(rect)
   return findAtomCaretRect(view)
-}
-
-function getActiveRevealedRanges(state: EditorState, mode: MarkMode): readonly PositionRange[] {
-  return mode === 'focus' || mode === 'hide' ? getRevealedPackRanges(state, mode) : []
-}
-
-function createPluginState(state: EditorState, markMode: MarkMode): VirtualCaretPluginState {
-  return {
-    markMode,
-    revealedRanges: getActiveRevealedRanges(state, markMode),
-    revealToken: Symbol('virtual-caret-reveal'),
-  }
-}
-
-function applyPluginState(
-  tr: Transaction,
-  prev: VirtualCaretPluginState,
-  oldState: EditorState,
-  newState: EditorState,
-): VirtualCaretPluginState {
-  const markMode = getMarkMode(newState)
-  if (markMode !== prev.markMode) {
-    return createPluginState(newState, markMode)
-  }
-  if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
-  const revealedRanges = getActiveRevealedRanges(newState, markMode)
-  if (prev.revealedRanges.length === 0 && revealedRanges.length === 0) return prev
-  const isSameReveal =
-    prev.revealedRanges.length === revealedRanges.length &&
-    prev.revealedRanges.every((range, i) => {
-      return (
-        tr.mapping.map(range.from, 1) === revealedRanges[i].from &&
-        tr.mapping.map(range.to, -1) === revealedRanges[i].to
-      )
-    })
-  if (!isSameReveal) return createPluginState(newState, markMode)
-  return { markMode, revealedRanges, revealToken: prev.revealToken }
 }
 
 interface DOMPoint {
@@ -353,7 +301,7 @@ class VirtualCaretView implements PluginView {
       y: Math.round(rect.top * pixelRatio) / pixelRatio,
       height: rect.height,
       head: state.selection.head,
-      revealToken: key.getState(state)?.revealToken,
+      revealToken: getRevealToken(state),
       focus: this.#settledFocus,
     }
     const previous = this.#lastCaret
@@ -396,18 +344,5 @@ class VirtualCaretView implements PluginView {
  * content.
  */
 export function defineVirtualCaret(layer: HTMLElement): PlainExtension {
-  // Run after `defineEditorConfig` so `getMarkMode(newState)` is populated in `init` and `apply`.
-  return withPriority(
-    definePlugin(
-      new Plugin<VirtualCaretPluginState>({
-        key,
-        state: {
-          init: (_config, state) => createPluginState(state, getMarkMode(state)),
-          apply: applyPluginState,
-        },
-        view: (view) => new VirtualCaretView(view, layer),
-      }),
-    ),
-    Priority.lowest,
-  )
+  return definePlugin(new Plugin({ view: (view) => new VirtualCaretView(view, layer) }))
 }
