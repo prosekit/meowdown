@@ -1,4 +1,3 @@
-import { isElementLike } from '@ocavue/utils'
 import {
   defineCommands,
   defineKeymap,
@@ -30,12 +29,12 @@ import {
   createToggleCollapsedCommand,
   defaultAttributesGetter,
   deleteCommand,
-  findCheckboxInListItem,
   handleListMarkerMouseDown,
   joinCollapsedListBackward,
   joinListElements,
   joinListUp,
   listToDOM,
+  normalizeTaskListElements,
   protectCollapsed,
   unwrapListSlice,
   bulletListInputRule,
@@ -186,56 +185,7 @@ export function listClipboardDOM(node: ProseMirrorNode): DOMOutputSpec {
 }
 
 export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T): T {
-  return normalizeElementTree(joinListElements(dom))
-}
-
-function normalizeElementTree<T extends Element | DocumentFragment>(node: T): T {
-  if (isElementLike(node)) {
-    normalizeTaskList(node)
-  }
-
-  for (const child of node.children) {
-    normalizeElementTree(child)
-  }
-
-  return node
-}
-
-/**
- * Modifies the DOM tree for task lists to ensure that the output HTML can be
- * parsed by rehype-remark.
- */
-function normalizeTaskList(node: Element): void {
-  if (
-    !node.classList.contains('prosemirror-flat-list') ||
-    node.getAttribute('data-list-kind') !== 'task' ||
-    node.children.length !== 2
-  ) {
-    return
-  }
-
-  const marker = node.children.item(0)
-  if (!marker || !marker.classList.contains('list-marker')) {
-    return
-  }
-
-  const checkbox = findCheckboxInListItem(marker)
-  if (!checkbox) {
-    return
-  }
-
-  const content = node.children.item(1)
-  if (!content || !content.classList.contains('list-content')) {
-    return
-  }
-
-  const textBlock = content.children.item(0)
-  if (!textBlock || !['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(textBlock.tagName)) {
-    return
-  }
-
-  node.replaceChildren(...content.children)
-  textBlock.prepend(checkbox)
+  return normalizeTaskListElements(joinListElements(dom))
 }
 
 // `+ ` at the start of a block wraps it into an unchecked circle checkbox task.
