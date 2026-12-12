@@ -66,7 +66,7 @@ export function SelectionMenu({
 
   return (
     <>
-      {affordance && <SelectionAffordance onOpen={onOpen} />}
+      {affordance && !context && <SelectionAffordance onOpen={onOpen} />}
       <Popover.Root
         open={!!context}
         onOpenChange={(next) => {
@@ -120,6 +120,10 @@ function getMenuAnchor(view: EditorView, from: number, to: number): VirtualEleme
  * The menu content. Mounted only while the menu is open, so its filter state
  *  resets naturally on close.
  */
+function getItemLabel(item: SelectionMenuItem): string {
+  return item.label
+}
+
 function SelectionMenuPopup({
   onSelectionMenuSearch,
   context,
@@ -163,6 +167,7 @@ function SelectionMenuPopup({
       mode="none"
       autoHighlight="always"
       items={items}
+      itemToStringValue={getItemLabel}
       value={query}
       onValueChange={setQuery}
     >

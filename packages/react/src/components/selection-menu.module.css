@@ -72,23 +72,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  display: none;
-  opacity: 0;
-  scale: 0.95;
-  transform: translateY(-0.25rem);
-  transform-origin: top left;
-  pointer-events: none;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  transition:
-    opacity 100ms ease-in,
-    scale 100ms ease-in,
-    transform 100ms ease-in,
-    display 100ms allow-discrete;
-
-  &[data-side='top'] {
-    transform: translateY(0.25rem);
-    transform-origin: bottom left;
-  }
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0.25rem;
@@ -96,7 +80,24 @@
   background: var(--meowdown-popover-bg);
   border: 1px solid var(--meowdown-border);
   border-radius: 0.5rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
   cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.95;
+  transform: translateY(-0.25rem);
+  transform-origin: top left;
+  pointer-events: none;
+  transition:
+    opacity 100ms ease-in,
+    scale 100ms ease-in,
+    transform 100ms ease-in,
+    visibility 100ms;
+
+  &[data-side='top'] {
+    transform: translateY(0.25rem);
+    transform-origin: bottom left;
+  }
 
   &:hover {
     color: var(--meowdown-accent);
@@ -104,7 +105,7 @@
   }
 
   &[data-visible] {
-    display: inline-flex;
+    visibility: visible;
     opacity: 1;
     scale: 1;
     transform: none;
@@ -113,26 +114,10 @@
       opacity 150ms ease-out,
       scale 150ms ease-out,
       transform 150ms ease-out;
-
-    @starting-style {
-      opacity: 0;
-      scale: 0.95;
-      transform: translateY(-0.25rem);
-    }
-
-    &[data-side='top'] {
-      @starting-style {
-        transform: translateY(0.25rem);
-      }
-    }
   }
 
-  &[data-placed] {
-    transition:
-      opacity 150ms ease-out,
-      scale 150ms ease-out,
-      transform 150ms ease-out,
-      translate 100ms ease-out;
+  &[data-glide] {
+    transition: translate 100ms ease-out;
   }
 
   & :global(.meowdown-icon) {

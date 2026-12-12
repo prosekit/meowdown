@@ -245,9 +245,6 @@ importers:
 
   packages/core:
     dependencies:
-      '@aria-ui/utils':
-        specifier: ^0.1.8
-        version: 0.1.8
       '@codemirror/language':
         specifier: ^6.13.1
         version: 6.13.1

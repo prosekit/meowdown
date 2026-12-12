@@ -36,7 +36,6 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@aria-ui/utils": "^0.1.8",
     "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",
     "@floating-ui/dom": "^1.8.0",

@@ -1,4 +1,4 @@
-import { getNearestOverflowAncestor } from '@aria-ui/utils'
+import { getOverflowAncestors } from '@floating-ui/dom'
 import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
 import { getSearchStatus } from '@prosekit/extensions/search'
 import { Plugin, type EditorState, type PluginView } from '@prosekit/pm/state'
@@ -44,7 +44,6 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
 
   let lastY: number | undefined
 
-  // Reads the size of `element`, so `element` must be displayed.
   const measurePosition = (): AffordancePosition | undefined => {
     const pos = view.state.selection.to
     const edge = measureRangeEdge(view, pos, -1)
@@ -52,13 +51,14 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
     const origin = element.offsetParent?.getBoundingClientRect() ?? new DOMRect()
     const editor = view.dom.getBoundingClientRect()
-    const clip = getNearestOverflowAncestor(view.dom).getBoundingClientRect()
+    const [ancestor] = getOverflowAncestors(view.dom)
+    const clip = ancestor instanceof Element ? ancestor.getBoundingClientRect() : undefined
     const viewportHeight = view.dom.ownerDocument.documentElement.clientHeight
     const { offsetWidth: width, offsetHeight: height } = element
     const below = edge.bottom + halfLeading + GAP_PX
     const above = edge.top - halfLeading - GAP_PX - height
-    const fitsBelow = below + height <= Math.min(clip.bottom, viewportHeight)
-    const fitsAbove = above >= Math.max(clip.top, 0)
+    const fitsBelow = below + height <= Math.min(clip?.bottom ?? viewportHeight, viewportHeight)
+    const fitsAbove = above >= Math.max(clip?.top ?? 0, 0)
     const isBelow = fitsBelow || !fitsAbove
     const y = isBelow ? below : above
     const x = Math.max(editor.left, Math.min(edge.left, editor.right - width))
@@ -77,54 +77,59 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
 
   const hide = (): void => {
     delete element.dataset.visible
-    delete element.dataset.placed
+    delete element.dataset.glide
   }
 
   const show = (): void => {
     if (isPointerDown || view.isDestroyed || !view.hasFocus() || !canShowAffordance(view.state))
       return
-    element.dataset.visible = ''
     const position = measurePosition()
-    if (!position) return hide()
+    if (!position) return
     moveTo(position)
-    // `data-placed` turns on the `translate` transition. The browser must see
-    // the first position without it, or the button glides in from its last one.
-    void element.offsetWidth
-    element.dataset.placed = ''
+    element.dataset.visible = ''
   }
 
   const schedule = (): void => {
     clearTimeout(timer)
     hide()
-    if (view.state.selection.empty) return
+    if (view.state.selection.empty || !view.hasFocus()) return
     timer = setTimeout(show, SHOW_DELAY_MS)
   }
 
   // Moves a visible button with the selection end. The button glides along a
   // line, and it hides and shows again when the end moves to another line.
   const follow = (): boolean => {
-    if (element.dataset.placed == null || isPointerDown || !view.hasFocus()) return false
+    if (element.dataset.visible == null || isPointerDown || !view.hasFocus()) return false
     const position = measurePosition()
     if (position == null || position.y !== lastY) return false
+    element.dataset.glide = ''
     moveTo(position)
     return true
   }
 
-  const setPointerDown = (value: boolean) => (): void => {
-    isPointerDown = value
+  const pressPointer = (): void => {
+    isPointerDown = true
+    schedule()
+  }
+
+  const releasePointer = (): void => {
+    if (!isPointerDown) return
+    isPointerDown = false
     schedule()
   }
 
   const replace = (): void => {
-    if (element.dataset.placed == null) return
+    if (element.dataset.visible == null) return
     const position = measurePosition()
-    if (position) moveTo(position)
+    if (!position) return
+    delete element.dataset.glide
+    moveTo(position)
   }
 
   const document = view.dom.ownerDocument
-  view.dom.addEventListener('pointerdown', setPointerDown(true), { signal })
-  document.addEventListener('pointerup', setPointerDown(false), { signal })
-  document.addEventListener('pointercancel', setPointerDown(false), { signal })
+  view.dom.addEventListener('pointerdown', pressPointer, { signal })
+  document.addEventListener('pointerup', releasePointer, { signal })
+  document.addEventListener('pointercancel', releasePointer, { signal })
   view.dom.addEventListener('focus', schedule, { signal })
   view.dom.addEventListener('blur', schedule, { signal })
   // `ResizeObserver.observe()` replaces any prior `box` option on the same target.
@@ -132,6 +137,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   contentObserver.observe(view.dom)
   const borderObserver = new ResizeObserver(replace)
   borderObserver.observe(view.dom, { box: 'border-box' })
+  schedule()
 
   return {
     update: (view, prevState) => {
