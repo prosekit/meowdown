@@ -31,7 +31,6 @@
     "build": "cmk && tsdown"
   },
   "dependencies": {
-    "@aria-ui/elements": "^0.2.0",
     "@base-ui/react": "^1.9.0",
     "@meowdown/core": "workspace:*",
     "@meowdown/embed": "workspace:*",

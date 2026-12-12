@@ -1,8 +1,4 @@
-import {
-  registerListboxItemElement,
-  registerListboxRootElement,
-  type ListboxRootProps,
-} from '@aria-ui/elements/listbox'
+import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Popover } from '@base-ui/react/popover'
 import {
   getVirtualElementFromRange,
@@ -11,15 +7,7 @@ import {
 } from '@meowdown/core'
 import type { EditorView } from '@prosekit/pm/view'
 import { useEditor } from '@prosekit/react'
-import {
-  createElement,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import menuStyles from './autocomplete-menu.module.css'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
@@ -128,9 +116,6 @@ function getMenuAnchor(view: EditorView, from: number, to: number): VirtualEleme
   }
 }
 
-registerListboxRootElement()
-registerListboxItemElement()
-
 /**
  * The menu content. Mounted only while the menu is open, so its filter state
  *  resets naturally on close.
@@ -147,7 +132,6 @@ function SelectionMenuPopup({
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<SelectionMenuItem[]>([])
   const [loading, setLoading] = useState(false)
-  const [input, setInput] = useState<HTMLInputElement | null>(null)
 
   const fetchItems = useCallback(
     async (query: string, signal: AbortSignal): Promise<void> => {
@@ -173,45 +157,42 @@ function SelectionMenuPopup({
   }, [query, fetchItems])
 
   return (
-    <>
-      <input
-        ref={setInput}
+    <Autocomplete.Root
+      inline
+      open
+      mode="none"
+      autoHighlight="always"
+      items={items}
+      value={query}
+      onValueChange={setQuery}
+    >
+      <Autocomplete.Input
         autoFocus
         className={styles.Input}
-        value={query}
         placeholder="Filter commands..."
         data-testid="selection-menu-input"
-        onChange={(event) => setQuery(event.target.value)}
       />
-      {createElement(
-        'aria-ui-listbox-root',
-        {
-          class: styles.List,
-          query,
-          filter: null,
-          autoHighlight: true,
-          eventTarget: input,
-        } satisfies Partial<ListboxRootProps> & { class: string },
-        items.map((item) => {
-          return createElement(
-            'aria-ui-listbox-item',
-            {
-              key: item.id,
-              value: item.id,
-              class: menuStyles.Item,
-              onselect: () => {
+      <div className={styles.List}>
+        <Autocomplete.List>
+          {(item: SelectionMenuItem) => (
+            <Autocomplete.Item
+              key={item.id}
+              value={item}
+              className={menuStyles.Item}
+              onClick={() => {
                 onClose()
                 item.onSelect(context)
-              },
-            },
-            <span className={menuStyles.Label}>{item.label}</span>,
-            item.detail ? <span className={menuStyles.Detail}>{item.detail}</span> : null,
-          )
-        }),
-        items.length === 0 ? (
-          <div className={styles.Empty}>{loading ? 'Loading...' : 'No commands'}</div>
-        ) : null,
-      )}
-    </>
+              }}
+            >
+              <span className={menuStyles.Label}>{item.label}</span>
+              {item.detail ? <span className={menuStyles.Detail}>{item.detail}</span> : null}
+            </Autocomplete.Item>
+          )}
+        </Autocomplete.List>
+        <Autocomplete.Empty className={styles.Empty}>
+          {loading ? 'Loading...' : 'No commands'}
+        </Autocomplete.Empty>
+      </div>
+    </Autocomplete.Root>
   )
 }

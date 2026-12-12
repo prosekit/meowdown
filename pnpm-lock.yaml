@@ -459,9 +459,6 @@ importers:
 
   packages/react:
     dependencies:
-      '@aria-ui/elements':
-        specifier: ^0.2.0
-        version: 0.2.0
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
