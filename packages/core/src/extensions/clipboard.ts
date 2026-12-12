@@ -423,8 +423,24 @@ function isInsideTableCell($pos: ResolvedPos): boolean {
   return false
 }
 
+// Follows `pastedCells`:
+// https://github.com/ProseMirror/prosemirror-tables/blob/v1.8.5/src/copypaste.ts#L38-L51
+function isTableCellsSlice(slice: Slice): boolean {
+  let { content, openStart, openEnd } = slice
+  while (
+    content.childCount === 1 &&
+    ((openStart > 0 && openEnd > 0) || content.child(0).type.spec.tableRole === 'table')
+  ) {
+    openStart--
+    openEnd--
+    content = content.child(0).content
+  }
+  const role: unknown = content.firstChild?.type.spec.tableRole
+  return role === 'row' || role === 'cell' || role === 'header_cell'
+}
+
 function flattenSliceForTableCell(schema: Schema, slice: Slice): Slice {
-  if (slice.size === 0) return slice
+  if (slice.size === 0 || isTableCellsSlice(slice)) return slice
   if (
     slice.content.childCount === 1 &&
     isNodeOfType(slice.content.child(0), 'paragraph') &&
