@@ -93,7 +93,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
-import { registerViewCopy } from './markdown-view-clipboard.ts'
+import { handleViewCopy } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -814,7 +814,7 @@ function renderRuns(
   return out
 }
 
-function inlineRuns(
+function parseInlineRuns(
   text: string,
   context: BlockContext & { referenceDefinitions: ReferenceDefinitions },
 ): InlineRun[] {
@@ -838,7 +838,7 @@ function inlineRuns(
 
 function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
   if (!node.textContent) return <br className="ProseMirror-trailingBreak" />
-  return renderRuns(inlineRuns(node.textContent, context), 0, context)
+  return renderRuns(parseInlineRuns(node.textContent, context), 0, context)
 }
 
 /**
@@ -1123,11 +1123,17 @@ export function MarkdownView({
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
-      const unregister = registerViewCopy(root, doc, markMode, singleParagraph, (text) => {
-        return inlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
+      const controller = new AbortController()
+      const parseInline = (text: string): ProseMirrorNode[] => {
+        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
           return doc.type.schema.text(run.text, run.marks)
         })
-      })
+      }
+      root.ownerDocument.addEventListener(
+        'copy',
+        (event) => handleViewCopy(event, root, doc, markMode, singleParagraph, parseInline),
+        { signal: controller.signal },
+      )
       if (handleXPostMediaClick) {
         root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
       }
@@ -1135,7 +1141,7 @@ export function MarkdownView({
         root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
       }
       return () => {
-        unregister()
+        controller.abort()
         if (handleXPostMediaClick) {
           root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
         }
