@@ -1,5 +1,17 @@
 # @meowdown/react
 
+## 0.85.6
+
+### Patch Changes
+
+- [#818](https://github.com/prosekit/meowdown/pull/818) [`109d5e1`](https://github.com/prosekit/meowdown/commit/109d5e110d4d0457c723660f4ce6863b0f2b45de) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Keep empty paragraphs, list items, and headings one line tall in `MarkdownView`.
+
+- [#838](https://github.com/prosekit/meowdown/pull/838) [`171e4df`](https://github.com/prosekit/meowdown/commit/171e4df2e7a450113fd5640d006ce3c5a2f8aa28) Thanks [@ocavuebot](https://github.com/ocavuebot)! - The selection button appears after the pointer is released and hides when the editor loses focus. The selection menu supports Home and End, and scrolls to the highlighted row.
+
+- [#820](https://github.com/prosekit/meowdown/pull/820) [`57d683c`](https://github.com/prosekit/meowdown/commit/57d683cc9a74e3ac44434950eff464f6006b6eba) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Copy text and HTML from `MarkdownView` with the same Markdown formatting as `MarkdownEditor`.
+- Updated dependencies [[`c9674d3`](https://github.com/prosekit/meowdown/commit/c9674d3c65c47c239757751a3811906e51879ed1), [`31c2651`](https://github.com/prosekit/meowdown/commit/31c26513352d7fb1e2fb8222ef51aad899aa0510), [`1ff2b84`](https://github.com/prosekit/meowdown/commit/1ff2b84fd1ddb3832502fcc2822a9b8d87e4d2d1), [`b7980ce`](https://github.com/prosekit/meowdown/commit/b7980ce2dc454741233a0215d01f1ca531cab2b5), [`171e4df`](https://github.com/prosekit/meowdown/commit/171e4df2e7a450113fd5640d006ce3c5a2f8aa28), [`57d683c`](https://github.com/prosekit/meowdown/commit/57d683cc9a74e3ac44434950eff464f6006b6eba)]:
+  - @meowdown/core@0.87.0
+
 ## 0.85.5
 
 ### Patch Changes
