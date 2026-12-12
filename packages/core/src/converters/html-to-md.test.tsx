@@ -35,6 +35,9 @@ describe('htmlToMarkdown', () => {
     expect(htmlToMarkdown('<a href="https://x.com" title="Apple">apple</a>').trim()).toBe(
       '[apple](https://x.com)',
     )
+    expect(
+      htmlToMarkdown('<p>see <a href="https://x.com" title="Apple"> apple </a> now</p>').trim(),
+    ).toBe('see [apple ](https://x.com)now')
     expect(htmlToMarkdown('<a href="https://x.com" title="Home">word</a>').trim()).toBe(
       '[word](https://x.com "Home")',
     )
