@@ -8,8 +8,14 @@ import { measureRangeEdge } from '../utils/virtual-element.ts'
 
 import { getPendingReplacement } from './pending-replacement.ts'
 
-const SHOW_DELAY_MS = 250
+const SHOW_DELAY_MS = 150
 const GAP_PX = 4
+
+interface AffordancePosition {
+  x: number
+  y: number
+  side: 'top' | 'bottom'
+}
 
 function canShowAffordance(state: EditorState): boolean {
   return (
@@ -39,7 +45,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   let lastY: number | undefined
 
   // Reads the size of `element`, so `element` must be displayed.
-  const measurePosition = (): { x: number; y: number } | undefined => {
+  const measurePosition = (): AffordancePosition | undefined => {
     const pos = view.state.selection.to
     const edge = measureRangeEdge(view, pos, -1)
     if (!edge) return
@@ -53,13 +59,19 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const above = edge.top - halfLeading - GAP_PX - height
     const fitsBelow = below + height <= Math.min(clip.bottom, viewportHeight)
     const fitsAbove = above >= Math.max(clip.top, 0)
-    const y = fitsBelow || !fitsAbove ? below : above
+    const isBelow = fitsBelow || !fitsAbove
+    const y = isBelow ? below : above
     const x = Math.max(editor.left, Math.min(edge.left, editor.right - width))
-    return { x: Math.round(x - origin.left), y: Math.round(y - origin.top) }
+    return {
+      x: Math.round(x - origin.left),
+      y: Math.round(y - origin.top),
+      side: isBelow ? 'bottom' : 'top',
+    }
   }
 
-  const moveTo = (position: { x: number; y: number }): void => {
-    element.style.transform = `translate(${position.x}px, ${position.y}px)`
+  const moveTo = (position: AffordancePosition): void => {
+    element.dataset.side = position.side
+    element.style.translate = `${position.x}px ${position.y}px`
     lastY = position.y
   }
 
@@ -75,7 +87,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const position = measurePosition()
     if (!position) return hide()
     moveTo(position)
-    // `data-placed` turns on the `transform` transition. The browser must see
+    // `data-placed` turns on the `translate` transition. The browser must see
     // the first position without it, or the button glides in from its last one.
     void element.offsetWidth
     element.dataset.placed = ''
