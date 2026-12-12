@@ -41,11 +41,15 @@
 .List {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  /* A floor keeps the menu from shrinking onto a side with room for only one row. */
-  min-height: 6rem;
+  flex: 0 0 auto;
   max-height: 16rem;
   overflow-y: auto;
+
+  /* A floor keeps the menu from shrinking onto a side with room for only one row. */
+  &:has([role='option']:nth-child(4)) {
+    flex: 1 1 auto;
+    min-height: 6rem;
+  }
 }
 
 .Empty {
