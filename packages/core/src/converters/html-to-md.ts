@@ -2,7 +2,7 @@ import { once } from '@ocavue/utils'
 import type { Element, Root } from 'hast'
 import { fromDom } from 'hast-util-from-dom'
 import { defaultHandlers, type Handle as HastToMdastHandle } from 'hast-util-to-mdast'
-import type {  Parent, PhrasingContent, Text } from 'mdast'
+import type { Parent, PhrasingContent, Text } from 'mdast'
 import {
   defaultHandlers as mdastDefaultHandlers,
   type Handle as MdastToMarkdownHandle,
