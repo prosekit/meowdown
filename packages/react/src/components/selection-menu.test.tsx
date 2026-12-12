@@ -154,6 +154,34 @@ describe('SelectionMenu', () => {
     await expect.element(affordance).not.toBeVisible()
   })
 
+  it('moves the affordance along the line when the selection grows', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+      />,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    const button = affordance.element()
+    const left = button.getBoundingClientRect().left
+    const onHide = vi.fn()
+    const observer = new MutationObserver(() => {
+      if (!button.hasAttribute('data-visible')) onHide()
+    })
+    observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
+    await userEvent.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}')
+    await vi.waitFor(() => {
+      expect(button.getBoundingClientRect().left).toBeGreaterThan(left)
+    })
+    observer.disconnect()
+    expect(onHide).not.toHaveBeenCalled()
+  })
+
   it('keeps the affordance up through a transaction that keeps the selection', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(

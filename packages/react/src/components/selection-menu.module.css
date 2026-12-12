@@ -70,8 +70,11 @@
   left: 0;
   display: none;
   opacity: 0;
+  pointer-events: none;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  transition: opacity 120ms ease-out;
+  transition:
+    opacity 120ms ease-out,
+    display 120ms allow-discrete;
   align-items: center;
   justify-content: center;
   padding: 0.25rem;
@@ -89,10 +92,17 @@
   &[data-visible] {
     display: inline-flex;
     opacity: 1;
+    pointer-events: auto;
 
     @starting-style {
       opacity: 0;
     }
+  }
+
+  &[data-placed] {
+    transition:
+      opacity 120ms ease-out,
+      transform 120ms ease-out;
   }
 
   & :global(.meowdown-icon) {

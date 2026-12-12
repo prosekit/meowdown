@@ -36,13 +36,14 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   let timer: ReturnType<typeof setTimeout> | undefined
   let isPointerDown = false
 
-  const place = (): void => {
+  let lastY: number | undefined
+
+  // Reads the size of `element`, so `element` must be displayed.
+  const measurePosition = (): { x: number; y: number } | undefined => {
     const pos = view.state.selection.to
     const edge = measureRangeEdge(view, pos, -1)
     if (!edge) return
     const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
-
-    element.dataset.visible = ''
     const origin = element.offsetParent?.getBoundingClientRect() ?? new DOMRect()
     const editor = view.dom.getBoundingClientRect()
     const clip = getNearestOverflowAncestor(view.dom).getBoundingClientRect()
@@ -54,20 +55,47 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const fitsAbove = above >= Math.max(clip.top, 0)
     const y = fitsBelow || !fitsAbove ? below : above
     const x = Math.max(editor.left, Math.min(edge.left, editor.right - width))
-    element.style.transform = `translate(${Math.round(x - origin.left)}px, ${Math.round(y - origin.top)}px)`
+    return { x: Math.round(x - origin.left), y: Math.round(y - origin.top) }
+  }
+
+  const moveTo = (position: { x: number; y: number }): void => {
+    element.style.transform = `translate(${position.x}px, ${position.y}px)`
+    lastY = position.y
+  }
+
+  const hide = (): void => {
+    delete element.dataset.visible
+    delete element.dataset.placed
   }
 
   const show = (): void => {
     if (isPointerDown || view.isDestroyed || !view.hasFocus() || !canShowAffordance(view.state))
       return
-    place()
+    element.dataset.visible = ''
+    const position = measurePosition()
+    if (!position) return hide()
+    moveTo(position)
+    // `data-placed` turns on the `transform` transition. The browser must see
+    // the first position without it, or the button glides in from its last one.
+    void element.offsetWidth
+    element.dataset.placed = ''
   }
 
   const schedule = (): void => {
     clearTimeout(timer)
-    delete element.dataset.visible
+    hide()
     if (view.state.selection.empty) return
     timer = setTimeout(show, SHOW_DELAY_MS)
+  }
+
+  // Moves a visible button with the selection end. The button glides along a
+  // line, and it hides and shows again when the end moves to another line.
+  const follow = (): boolean => {
+    if (element.dataset.placed == null || isPointerDown || !view.hasFocus()) return false
+    const position = measurePosition()
+    if (position == null || position.y !== lastY) return false
+    moveTo(position)
+    return true
   }
 
   const setPointerDown = (value: boolean) => (): void => {
@@ -76,7 +104,9 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   }
 
   const replace = (): void => {
-    if (element.dataset.visible != null) place()
+    if (element.dataset.placed == null) return
+    const position = measurePosition()
+    if (position) moveTo(position)
   }
 
   const document = view.dom.ownerDocument
@@ -101,6 +131,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
         if (state.doc !== prevState.doc) replace()
         return
       }
+      if (canShowAffordance(state) && follow()) return
       schedule()
     },
     destroy: () => {
@@ -108,7 +139,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
       controller.abort()
       contentObserver.disconnect()
       borderObserver.disconnect()
-      delete element.dataset.visible
+      hide()
     },
   }
 }
