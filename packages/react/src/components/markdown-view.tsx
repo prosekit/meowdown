@@ -56,6 +56,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent,
   type ReactElement,
@@ -93,7 +94,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
-import { handleViewCopy } from './markdown-view-clipboard.ts'
+import { registerViewCopy } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -682,6 +683,8 @@ function MathCodeBlock({ code }: { code: string }): ReactElement {
       displayMode
       className={styles.Preview}
       data-testid="code-block-math-preview"
+      data-language="math"
+      data-code={code}
       data-scroll-x
     />
   )
@@ -696,6 +699,8 @@ function MermaidCodeBlock({ code }: { code: string }): ReactElement {
       source={code}
       className={clsx(styles.Preview, styles.MermaidPreview)}
       data-testid="code-block-mermaid-preview"
+      data-language="mermaid"
+      data-code={code}
       data-scroll-x
     />
   )
@@ -1121,19 +1126,10 @@ export function MarkdownView({
   // The cards' events bubble, so one listener each on the root covers every card.
   const handleXPostMediaClick = interactive ? onXPostMediaClick : undefined
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
+  const rootElementRef = useRef<HTMLDivElement>(null)
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
-      const controller = new AbortController()
-      const parseInline = (text: string): ProseMirrorNode[] => {
-        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
-          return doc.type.schema.text(run.text, run.marks)
-        })
-      }
-      root.ownerDocument.addEventListener(
-        'copy',
-        (event) => handleViewCopy(event, root, doc, markMode, singleParagraph, parseInline),
-        { signal: controller.signal },
-      )
+      rootElementRef.current = root
       if (handleXPostMediaClick) {
         root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
       }
@@ -1141,7 +1137,7 @@ export function MarkdownView({
         root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
       }
       return () => {
-        controller.abort()
+        rootElementRef.current = null
         if (handleXPostMediaClick) {
           root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
         }
@@ -1150,16 +1146,22 @@ export function MarkdownView({
         }
       }
     },
-    [
-      handleXPostMediaClick,
-      handleYouTubeVideoClick,
-      doc,
-      markMode,
-      singleParagraph,
-      context,
-      referenceDefinitions,
-    ],
+    [handleXPostMediaClick, handleYouTubeVideoClick],
   )
+
+  useEffect(() => {
+    const root = rootElementRef.current
+    if (!root) return
+    return registerViewCopy(root, {
+      schema: doc.type.schema,
+      markMode,
+      parseInline: (text) => {
+        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
+          return doc.type.schema.text(run.text, run.marks)
+        })
+      },
+    })
+  }, [doc, markMode, context, referenceDefinitions])
 
   return (
     <div

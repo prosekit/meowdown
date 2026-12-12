@@ -138,7 +138,7 @@ describe('plain text copy in show and focus mode', () => {
     ).toBe('# Heading A\n\nParagraph B\n\n## Heading')
   })
 
-  it('drops only the heading prefix whose content start is not selected', () => {
+  it('keeps heading prefixes across a multi-block selection', () => {
     expect(
       copySelectionText('focus', (n) => {
         return n.doc(
@@ -147,7 +147,7 @@ describe('plain text copy in show and focus mode', () => {
           n.heading({ level: 2 }, 'Heading<b> C'),
         )
       }),
-    ).toBe('A\n\nParagraph B\n\n## Heading')
+    ).toBe('# A\n\nParagraph B\n\n## Heading')
   })
 
   it('keeps both markers when both edge headings are complete', () => {
@@ -162,10 +162,10 @@ describe('plain text copy in show and focus mode', () => {
     ).toBe('# Heading A\n\nParagraph B\n\n## Heading C')
   })
 
-  it('keeps a heading marker when all of its content is selected', () => {
+  it('drops a heading marker for a single-block text selection', () => {
     expect(
       copySelectionText('focus', (n) => n.doc(n.heading({ level: 1 }, '<a>alpha beta<b>'))),
-    ).toBe('# alpha beta')
+    ).toBe('alpha beta')
   })
 
   it('does not synthesize a setext underline after a partial heading end', () => {
@@ -181,7 +181,7 @@ describe('plain text copy in show and focus mode', () => {
       copySelectionText('focus', (n) => {
         return n.doc(n.heading({ level: 1, closingHashes: 3 }, '<a>Head<b>ing'))
       }),
-    ).toBe('# Head')
+    ).toBe('Head')
   })
 })
 
@@ -368,9 +368,9 @@ describe('plain text copy block layout', () => {
     ).toBe('> first\n>\n> second')
   })
 
-  it('keeps a blockquote marker when its content start is selected', () => {
+  it('drops a blockquote marker for a single-block text selection', () => {
     expect(copySelectionText('focus', (n) => n.doc(n.blockquote(n.paragraph('<a>fir<b>st'))))).toBe(
-      '> fir',
+      'fir',
     )
   })
 

@@ -10,6 +10,8 @@ interface MathRenderProps {
   displayMode: boolean
   className?: string
   'data-testid'?: string
+  'data-language'?: string
+  'data-code'?: string
   /**
    * Marks the host as a horizontal scroller.
    */
@@ -36,6 +38,8 @@ export function MathRender(props: MathRenderProps): ReactElement {
       className={className}
       contentEditable={false}
       data-testid={props['data-testid']}
+      data-language={props['data-language']}
+      data-code={props['data-code']}
       data-scroll-x={props['data-scroll-x']}
       onMouseDown={onMouseDown}
     />

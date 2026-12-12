@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { markdownToDoc } from '../../converters/md-to-pm.ts'
 import { setupFixture, type Fixture } from '../../testing/index.ts'
-import { headingClipboardDOM } from '../heading.ts'
 import { isNodeOfType } from '../node-names.ts'
-import { paragraphClipboardDOM } from '../paragraph.ts'
+
+import { headingClipboardDOM, paragraphClipboardDOM } from './copy.ts'
 
 function firstTextblockDOM(fixture: Fixture, markdown: string): string {
   const { editor, view } = fixture

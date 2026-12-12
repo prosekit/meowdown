@@ -15,6 +15,8 @@ interface MermaidRenderProps {
   source: string
   className?: string
   'data-testid'?: string
+  'data-language'?: string
+  'data-code'?: string
   /**
    * Marks the host as a horizontal scroller.
    */
@@ -71,6 +73,8 @@ export function MermaidRender(props: MermaidRenderProps): ReactElement {
         contentEditable={false}
         data-error
         data-testid={props['data-testid']}
+        data-language={props['data-language']}
+        data-code={props['data-code']}
         data-scroll-x={props['data-scroll-x']}
         onMouseDown={onMouseDown}
       >
