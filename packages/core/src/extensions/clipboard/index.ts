@@ -21,8 +21,8 @@ const clipboardKey = new PluginKey('meowdown-clipboard')
  * conversion, and blank-line-aware plain text parsing on paste.
  */
 export function defineClipboard(): PlainExtension {
-  let pendingSlice: Slice | undefined
   return definePlugin(({ schema }) => {
+    let pendingSlice: Slice | undefined
     return new Plugin({
       key: clipboardKey,
       props: {

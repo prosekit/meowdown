@@ -1,18 +1,19 @@
 import { isNodeOfType, serializeClipboardSlice, type MarkMode } from '@meowdown/core'
+import { getNodeType } from '@prosekit/core'
 import { DOMParser, Fragment, Slice, type ProseMirrorNode, type Schema } from '@prosekit/pm/model'
 
 import {
   ATOM_VIEW_CLASS,
   ATOM_VIEW_PREVIEW_CLASS,
-  CONTENT_CLASS,
   MATH_VIEW_CLASS,
   MATH_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
 
 const PREVIEW_SELECTOR = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
-const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}`
+const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}, [data-code]`
 const EDITABLE_SELECTOR = '.ProseMirror, [contenteditable]:not([contenteditable=false])'
 const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
+const INLINE_ANCESTOR_TAGS = new Set(['STRONG', 'EM', 'DEL', 'MARK', 'A', 'CODE'])
 
 export interface ViewCopyTarget {
   schema: Schema
@@ -20,8 +21,7 @@ export interface ViewCopyTarget {
   parseInline: (text: string) => ProseMirrorNode[]
 }
 
-const copyTargets = new WeakMap<HTMLElement, ViewCopyTarget>()
-const attachedDocuments = new WeakSet<Document>()
+const documentTargets = new WeakMap<Document, Map<HTMLElement, { current: ViewCopyTarget }>>()
 
 function hasCopyableContent(range: Range): boolean {
   const fragment = range.cloneContents()
@@ -44,9 +44,9 @@ function isOwnRange(root: HTMLElement, range: Range): boolean {
   return true
 }
 
-function isInsideAtom(node: Node): boolean {
+function isInsideSelector(node: Node, selector: string): boolean {
   const element = node instanceof Element ? node : node.parentElement
-  return element?.closest(ATOM_SELECTOR) != null
+  return element?.closest(selector) != null
 }
 
 function coversEntireRoot(root: HTMLElement, range: Range): boolean {
@@ -64,38 +64,47 @@ function attachInlineMarks(
   fragment: Fragment,
   parseInline: (text: string) => ProseMirrorNode[],
 ): Fragment {
-  const nodes: ProseMirrorNode[] = []
-  fragment.forEach((node) => {
-    if (node.isTextblock) {
-      nodes.push(
-        node.type.spec.code || !node.textContent
-          ? node
-          : node.copy(Fragment.from(parseInline(node.textContent))),
-      )
-    } else if (node.childCount > 0) {
-      nodes.push(node.copy(attachInlineMarks(node.content, parseInline)))
-    } else {
-      nodes.push(node)
-    }
-  })
-  return Fragment.from(nodes)
+  return Fragment.from(
+    fragment.content.map((node) => {
+      if (node.isTextblock) {
+        if (node.type.spec.code || !node.textContent) return node
+        const parsed = parseInline(node.textContent)
+        const hasParsedMarks = parsed.some((child) => child.marks.length > 0)
+        const hasExistingMarks = node.content.content.some((child) => child.marks.length > 0)
+        return hasParsedMarks || !hasExistingMarks ? node.copy(Fragment.from(parsed)) : node
+      }
+      return node.childCount > 0 ? node.copy(attachInlineMarks(node.content, parseInline)) : node
+    }),
+  )
 }
 
-function clampRangeToRoot(root: HTMLElement, range: Range): Range | undefined {
+function clampRangeToRoot(
+  root: HTMLElement,
+  range: Range,
+): { range: Range; coversAll: boolean } | undefined {
   const clamped = range.cloneRange()
   if (!root.contains(clamped.startContainer)) clamped.setStart(root, 0)
   if (!root.contains(clamped.endContainer)) clamped.setEnd(root, root.childNodes.length)
-  if (clamped.endOffset === 0 && clamped.endContainer !== root) {
+  const coversAll = coversEntireRoot(root, clamped)
+  if (coversAll) {
+    clamped.selectNodeContents(root)
+  } else if (clamped.endOffset === 0 && clamped.endContainer !== root) {
     let boundary: Node = clamped.endContainer
     while (boundary.parentNode && boundary.parentNode !== root && !boundary.previousSibling) {
       boundary = boundary.parentNode
+    }
+    while (
+      boundary.previousSibling instanceof Element &&
+      boundary.previousSibling.matches('.prosekit-horizontal-rule')
+    ) {
+      boundary = boundary.previousSibling
     }
     if (boundary.previousSibling) clamped.setEndBefore(boundary)
   }
   if (
     clamped.collapsed ||
-    isInsideAtom(clamped.startContainer) ||
-    isInsideAtom(clamped.endContainer)
+    isInsideSelector(clamped.startContainer, ATOM_SELECTOR) ||
+    isInsideSelector(clamped.endContainer, ATOM_SELECTOR)
   ) {
     return undefined
   }
@@ -104,10 +113,11 @@ function clampRangeToRoot(root: HTMLElement, range: Range): Range | undefined {
   )) {
     if (clamped.intersectsNode(hidden)) return undefined
   }
-  return clamped
+  return { range: clamped, coversAll }
 }
 
-function cloneCleanedDOM(doc: Document, range: Range): HTMLDivElement {
+function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
+  const doc = root.ownerDocument
   const wrap = doc.createElement('div')
   wrap.append(range.cloneContents())
   for (const preview of wrap.querySelectorAll(PREVIEW_SELECTOR)) preview.remove()
@@ -122,6 +132,20 @@ function cloneCleanedDOM(doc: Document, range: Range): HTMLDivElement {
     pre.append(code)
     rendered.replaceWith(pre)
   }
+  let ancestor: Node | null = range.commonAncestorContainer
+  while (ancestor && ancestor !== root) {
+    if (
+      ancestor instanceof Element &&
+      (ancestor.tagName === 'BLOCKQUOTE' ||
+        (INLINE_ANCESTOR_TAGS.has(ancestor.tagName) &&
+          !(ancestor.tagName === 'CODE' && ancestor.parentElement?.tagName === 'PRE')))
+    ) {
+      const clone = ancestor.cloneNode(false) as Element
+      clone.append(...wrap.childNodes)
+      wrap.append(clone)
+    }
+    ancestor = ancestor.parentNode
+  }
   return wrap
 }
 
@@ -130,68 +154,80 @@ function parseRangeToSlice(
   range: Range,
   target: ViewCopyTarget,
 ): Slice | undefined {
-  const clamped = clampRangeToRoot(root, range)
-  if (!clamped) return undefined
-  const wrap = cloneCleanedDOM(root.ownerDocument, clamped)
+  const result = clampRangeToRoot(root, range)
+  if (!result) return undefined
+  const { range: clamped, coversAll } = result
+  const wrap = cloneCleanedDOM(root, clamped)
   const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, { preserveWhitespace: true })
   if (parsed.size === 0 && parsed.content.childCount === 0) return undefined
-  const content = attachInlineMarks(parsed.content, target.parseInline)
+
+  let content = parsed.content
+  let openStart = parsed.openStart
+  let openEnd = parsed.openEnd
+  if (content.firstChild?.isInline) {
+    const paragraph = getNodeType(target.schema, 'paragraph')
+    content = Fragment.from(paragraph.create(undefined, content))
+    openStart = 1
+    openEnd = 1
+  }
+
+  const isInsideCodeBlock = isInsideSelector(
+    clamped.commonAncestorContainer,
+    'pre[data-code-block]',
+  )
+  if (!isInsideCodeBlock) content = attachInlineMarks(content, target.parseInline)
+
   const isSingleParagraph = content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-  if (!isSingleParagraph && coversEntireRoot(root, clamped)) {
+  if (!isSingleParagraph && coversAll) {
     return new Slice(content, 0, 0)
   }
-  const openStart =
-    parsed.openStart > 0 || isSingleParagraph || content.firstChild?.isTextblock
-      ? Math.max(parsed.openStart, 1)
-      : 0
-  const openEnd =
-    parsed.openEnd > 0 || isSingleParagraph || content.lastChild?.isTextblock
-      ? Math.max(parsed.openEnd, 1)
-      : 0
+  if (content.firstChild?.isTextblock) openStart = Math.max(openStart, 1)
+  if (content.lastChild?.isTextblock) openEnd = Math.max(openEnd, 1)
   return new Slice(content, openStart, openEnd)
-}
-
-function findTargetRoot(range: Range): HTMLElement | undefined {
-  const ancestor = range.commonAncestorContainer
-  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement
-  const direct = element?.closest<HTMLElement>(`.${CONTENT_CLASS}`)
-  if (direct && copyTargets.has(direct)) {
-    return isOwnRange(direct, range) ? direct : undefined
-  }
-  if (!element) return undefined
-  for (const candidate of element.querySelectorAll<HTMLElement>(`.${CONTENT_CLASS}`)) {
-    if (copyTargets.has(candidate) && isOwnRange(candidate, range)) return candidate
-  }
-  return undefined
 }
 
 function handleDocumentCopy(event: ClipboardEvent): void {
   if (!event.clipboardData || event.defaultPrevented) return
   if (event.target instanceof Element && event.target.closest('input, textarea')) return
   const doc = event.currentTarget as Document
+  const targets = documentTargets.get(doc)
+  if (!targets) return
   const domSelection = doc.getSelection()
   if (domSelection == null || domSelection.isCollapsed || domSelection.rangeCount !== 1) return
   const range = domSelection.getRangeAt(0)
-  const root = findTargetRoot(range)
-  if (!root) return
-  const target = copyTargets.get(root)
-  if (!target) return
-  const slice = parseRangeToSlice(root, range, target)
-  if (slice == null) return
-  const { text, html } = serializeClipboardSlice(target.schema, slice, target.markMode)
-  event.clipboardData.setData('text/plain', text)
-  event.clipboardData.setData('text/html', html)
-  event.preventDefault()
+  for (const [root, targetRef] of targets) {
+    if (!isOwnRange(root, range)) continue
+    const slice = parseRangeToSlice(root, range, targetRef.current)
+    if (slice == null) return
+    const { text, html } = serializeClipboardSlice(
+      targetRef.current.schema,
+      slice,
+      targetRef.current.markMode,
+    )
+    event.clipboardData.setData('text/plain', text)
+    event.clipboardData.setData('text/html', html)
+    event.preventDefault()
+    return
+  }
 }
 
-export function registerViewCopy(root: HTMLElement, target: ViewCopyTarget): () => void {
-  copyTargets.set(root, target)
+export function registerViewCopy(
+  root: HTMLElement,
+  targetRef: { current: ViewCopyTarget },
+): () => void {
   const doc = root.ownerDocument
-  if (!attachedDocuments.has(doc)) {
-    attachedDocuments.add(doc)
+  let targets = documentTargets.get(doc)
+  if (!targets) {
+    targets = new Map()
+    documentTargets.set(doc, targets)
     doc.addEventListener('copy', handleDocumentCopy)
   }
+  targets.set(root, targetRef)
   return () => {
-    if (copyTargets.get(root) === target) copyTargets.delete(root)
+    targets.delete(root)
+    if (targets.size === 0) {
+      documentTargets.delete(doc)
+      doc.removeEventListener('copy', handleDocumentCopy)
+    }
   }
 }

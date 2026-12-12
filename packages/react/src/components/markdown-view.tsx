@@ -94,7 +94,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
-import { registerViewCopy } from './markdown-view-clipboard.ts'
+import { registerViewCopy, type ViewCopyTarget } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -1126,10 +1126,26 @@ export function MarkdownView({
   // The cards' events bubble, so one listener each on the root covers every card.
   const handleXPostMediaClick = interactive ? onXPostMediaClick : undefined
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
-  const rootElementRef = useRef<HTMLDivElement>(null)
+  const copyTargetRef = useRef<ViewCopyTarget>({
+    schema: doc.type.schema,
+    markMode,
+    parseInline: () => [],
+  })
+  useEffect(() => {
+    copyTargetRef.current = {
+      schema: doc.type.schema,
+      markMode,
+      parseInline: (text) => {
+        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
+          return doc.type.schema.text(run.text, run.marks)
+        })
+      },
+    }
+  }, [doc, markMode, context, referenceDefinitions])
+
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
-      rootElementRef.current = root
+      const unregisterCopy = registerViewCopy(root, copyTargetRef)
       if (handleXPostMediaClick) {
         root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
       }
@@ -1137,7 +1153,7 @@ export function MarkdownView({
         root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
       }
       return () => {
-        rootElementRef.current = null
+        unregisterCopy()
         if (handleXPostMediaClick) {
           root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
         }
@@ -1148,20 +1164,6 @@ export function MarkdownView({
     },
     [handleXPostMediaClick, handleYouTubeVideoClick],
   )
-
-  useEffect(() => {
-    const root = rootElementRef.current
-    if (!root) return
-    return registerViewCopy(root, {
-      schema: doc.type.schema,
-      markMode,
-      parseInline: (text) => {
-        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
-          return doc.type.schema.text(run.text, run.marks)
-        })
-      },
-    })
-  }, [doc, markMode, context, referenceDefinitions])
 
   return (
     <div

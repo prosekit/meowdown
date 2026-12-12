@@ -211,23 +211,12 @@ function stripNode(node: ProseMirrorNode): ProseMirrorNode {
     }
     return node.copy(Fragment.from(parts))
   }
-  if (node.childCount === 0) return node
-  const children: ProseMirrorNode[] = []
-  node.forEach((child) => {
-    children.push(stripNode(child))
-  })
-  return node.copy(Fragment.from(children))
+  return node.childCount > 0 ? node.copy(Fragment.from(node.content.content.map(stripNode))) : node
 }
 
 export function serializePlainText(schema: Schema, slice: Slice, mode: MarkMode): string {
-  let fragment = slice.content
-  if (mode === 'hide') {
-    const nodes: ProseMirrorNode[] = []
-    fragment.forEach((node) => {
-      nodes.push(stripNode(node))
-    })
-    fragment = Fragment.from(nodes)
-  }
+  const fragment =
+    mode === 'hide' ? Fragment.from(slice.content.content.map(stripNode)) : slice.content
   let doc: ProseMirrorNode | undefined
   try {
     doc = schema.topNodeType.createAndFill(undefined, fragment) ?? undefined
