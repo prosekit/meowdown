@@ -600,11 +600,8 @@ function claimFileLink(
  * the label) and any `URL` node. Everything in the label range gets an
  * extra `mdLinkText({ href })` mark; everything outside it falls
  * through the regular per-child mark mapping (LinkMark -> mdMark,
- * URL -> mdLinkUri).
- *
- * For Autolink / malformed link with no `]`, `labelEnd` stays at -1
- * and the link-text logic stays inert - the walker still emits the
- * outer syntax marks correctly.
+ * URL -> mdLinkUri), and whitespace gaps between those children get
+ * mdMark.
  */
 function walkResolvedLink(
   node: InlineElement,
