@@ -124,14 +124,108 @@ describe('SelectionMenu', () => {
         onSelectionMenuSearch={searchItems}
       />,
     )
-    await expect.element(affordance).not.toBeInTheDocument()
+    await expect.element(affordance).not.toBeVisible()
     await pmRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
-    await affordance.getByRole('button', { name: 'Selection commands' }).click()
+    await affordance.click()
     await expect.element(menu).toBeVisible()
-    await expect.element(affordance).not.toBeInTheDocument()
+    await expect.element(affordance).not.toBeVisible()
+  })
+
+  it('hides the affordance when the editor loses focus', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <>
+        <ProseKitEditor
+          ref={ref}
+          initialMarkdown="say hello end"
+          onSelectionMenuSearch={searchItems}
+        />
+        <input data-testid="outside" />
+      </>,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    await page.getByTestId('outside').click()
+    await expect.element(affordance).not.toBeVisible()
+  })
+
+  it('puts the affordance above the head of a backward selection', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <div style={{ paddingTop: 100 }}>
+        <ProseKitEditor
+          ref={ref}
+          initialMarkdown="say hello end"
+          onSelectionMenuSearch={searchItems}
+        />
+      </div>,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection({ type: 'text', anchor: 10, head: 5 })
+    await expect.element(affordance).toBeVisible()
+    const line = pmRoot.element().children[0].getBoundingClientRect()
+    expect(affordance.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(line.top + 8)
+  })
+
+  it('keeps the affordance up through a transaction that keeps the selection', async () => {
+    const ref = createRef<EditorHandle>()
+    const screen = await render(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+      />,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    const onHide = vi.fn()
+    const button = affordance.element()
+    const observer = new MutationObserver(() => {
+      if (!button.hasAttribute('data-visible')) onHide()
+    })
+    observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
+    await screen.rerender(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+        placeholder="Write"
+      />,
+    )
+    await sleep(400)
+    observer.disconnect()
+    expect(onHide).not.toHaveBeenCalled()
+    await expect.element(affordance).toBeVisible()
+  })
+
+  it('keeps the affordance inside the scroll container', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <div
+        data-testid="scroller"
+        style={{ height: 70, paddingTop: 40, boxSizing: 'border-box', overflowY: 'auto' }}
+      >
+        <ProseKitEditor
+          ref={ref}
+          initialMarkdown="say hello end"
+          onSelectionMenuSearch={searchItems}
+        />
+      </div>,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+    const container = page.getByTestId('scroller').element().getBoundingClientRect()
+    const button = affordance.element().getBoundingClientRect()
+    expect(button.top).toBeGreaterThanOrEqual(container.top)
+    expect(button.bottom).toBeLessThanOrEqual(container.bottom)
   })
 
   it('hides the affordance when selectionMenuAffordance is off', async () => {

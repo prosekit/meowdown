@@ -1,29 +1,29 @@
+import {
+  registerListboxItemElement,
+  registerListboxRootElement,
+  type ListboxRootProps,
+} from '@aria-ui/elements/listbox'
 import { Popover } from '@base-ui/react/popover'
 import {
-  getPendingReplacement,
-  getSearchStatus,
   getVirtualElementFromRange,
   type EditorExtension,
   type VirtualElement,
 } from '@meowdown/core'
-import { noop } from '@ocavue/utils'
-import { defineUpdateHandler, isTextSelection } from '@prosekit/core'
 import type { EditorView } from '@prosekit/pm/view'
-import { useEditor, useExtension } from '@prosekit/react'
+import { useEditor } from '@prosekit/react'
 import {
+  createElement,
   use,
   useCallback,
   useEffect,
   useMemo,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react'
 
-import { useDelayedFlag } from '../hooks/use-delayed-flag.ts'
-
+import menuStyles from './autocomplete-menu.module.css'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
-import { Icon } from './icon.tsx'
+import { SelectionAffordance } from './selection-affordance.tsx'
 import styles from './selection-menu.module.css'
 import type {
   SelectionMenuContext,
@@ -51,16 +51,10 @@ interface SelectionMenuProps {
   affordance?: boolean
 }
 
-interface SelectionSnapshot {
-  from: number
-  to: number
-}
-
 /**
  * A command menu over the current selection: a popover with a filter input and
  * host-supplied rows, anchored to the selected range. Opened imperatively (via
- * `EditorHandle.openSelectionMenu`) or from the selection affordance, a small
- * floating button that appears on a non-empty selection.
+ * `EditorHandle.openSelectionMenu`) or from the selection affordance.
  */
 export function SelectionMenu({
   onSelectionMenuSearch,
@@ -71,29 +65,6 @@ export function SelectionMenu({
 }: SelectionMenuProps): ReactNode {
   const editor = useEditor<EditorExtension>()
   const collisionBoundary = use(CollisionBoundaryContext)
-  const [selection, setSelection] = useState<SelectionSnapshot>()
-
-  // Tracks the live selection for the affordance. A pending replacement, a
-  // non-text selection (e.g. a selected image), or a find match sitting under
-  // the selection never shows the button. Undefined while the selection cannot
-  // anchor the button, so typing and caret moves do not re-render.
-  useExtension(
-    useMemo(() => {
-      return defineUpdateHandler((view) => {
-        const { from, to, empty } = view.state.selection
-        const anchorable =
-          !empty &&
-          isTextSelection(view.state.selection) &&
-          !getPendingReplacement(view.state) &&
-          getSearchStatus(view.state).active === 0
-        setSelection((previous) => {
-          if (!anchorable) return
-          if (previous?.from === from && previous?.to === to) return previous
-          return { from, to }
-        })
-      })
-    }, []),
-  )
 
   const close = useCallback(() => {
     onClose()
@@ -105,19 +76,11 @@ export function SelectionMenu({
     return getMenuAnchor(editor.view, context.from, context.to)
   }, [context, editor])
 
-  const open = !!context
-  const showAffordance = affordance && !open && !!selection
-  const affordanceVisible = useDelayedFlag(showAffordance, 250, 0)
-
-  const affordanceAnchor: VirtualElement | undefined = useMemo(() => {
-    if (!showAffordance || !selection) return
-    return getVirtualElementFromRange(editor.view, { from: selection.to, to: selection.to })
-  }, [showAffordance, selection, editor])
-
-  if (context) {
-    return (
+  return (
+    <>
+      {affordance && <SelectionAffordance onOpen={onOpen} />}
       <Popover.Root
-        open
+        open={!!context}
         onOpenChange={(next) => {
           if (!next) close()
         }}
@@ -131,54 +94,19 @@ export function SelectionMenu({
             className={styles.Positioner}
           >
             <Popover.Popup className={styles.Popup} data-testid="selection-menu" finalFocus={false}>
-              <SelectionMenuPopup
-                onSelectionMenuSearch={onSelectionMenuSearch}
-                context={context}
-                onClose={close}
-              />
+              {context && (
+                <SelectionMenuPopup
+                  onSelectionMenuSearch={onSelectionMenuSearch}
+                  context={context}
+                  onClose={close}
+                />
+              )}
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-    )
-  }
-
-  if (affordanceVisible && showAffordance) {
-    return (
-      <Popover.Root open onOpenChange={noop}>
-        <Popover.Portal>
-          <Popover.Positioner
-            anchor={affordanceAnchor}
-            side="bottom"
-            sideOffset={4}
-            collisionBoundary={collisionBoundary}
-            className={styles.AffordancePositioner}
-          >
-            <Popover.Popup
-              className={styles.AffordancePopup}
-              data-testid="selection-menu-affordance"
-              initialFocus={false}
-              finalFocus={false}
-            >
-              <button
-                type="button"
-                className={styles.AffordanceButton}
-                title="Selection commands"
-                aria-label="Selection commands"
-                // Keep the editor selection: the button must not take focus.
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={onOpen}
-              >
-                <Icon name="sparkles" />
-              </button>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-    )
-  }
-
-  return null
+    </>
+  )
 }
 
 /**
@@ -200,6 +128,9 @@ function getMenuAnchor(view: EditorView, from: number, to: number): VirtualEleme
   }
 }
 
+registerListboxRootElement()
+registerListboxItemElement()
+
 /**
  * The menu content. Mounted only while the menu is open, so its filter state
  *  resets naturally on close.
@@ -216,7 +147,7 @@ function SelectionMenuPopup({
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<SelectionMenuItem[]>([])
   const [loading, setLoading] = useState(false)
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [input, setInput] = useState<HTMLInputElement | null>(null)
 
   const fetchItems = useCallback(
     async (query: string, signal: AbortSignal): Promise<void> => {
@@ -225,7 +156,6 @@ function SelectionMenuPopup({
       const result = await onSelectionMenuSearch(query, context)
       if (signal.aborted) return
       setItems(result)
-      setActiveIndex(0)
       setLoading(false)
     },
     [onSelectionMenuSearch, context],
@@ -242,59 +172,46 @@ function SelectionMenuPopup({
     }
   }, [query, fetchItems])
 
-  const selectItem = useCallback(
-    (item: SelectionMenuItem) => {
-      onClose()
-      item.onSelect(context)
-    },
-    [context, onClose],
-  )
-
-  function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      setActiveIndex((index) => Math.min(index + 1, Math.max(items.length - 1, 0)))
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      setActiveIndex((index) => Math.max(index - 1, 0))
-    } else if (event.key === 'Enter') {
-      event.preventDefault()
-      const item = items[activeIndex]
-      if (item) selectItem(item)
-    }
-  }
-
   return (
     <>
       <input
+        ref={setInput}
         autoFocus
         className={styles.Input}
         value={query}
         placeholder="Filter commands..."
         data-testid="selection-menu-input"
         onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={onInputKeyDown}
       />
-      <div role="listbox" className={styles.List}>
-        {items.map((item, index) => (
-          <button
-            key={item.id}
-            type="button"
-            role="option"
-            aria-selected={index === activeIndex}
-            className={styles.Item}
-            data-active={index === activeIndex || undefined}
-            onPointerEnter={() => setActiveIndex(index)}
-            onClick={() => selectItem(item)}
-          >
-            <span className={styles.Label}>{item.label}</span>
-            {item.detail ? <span className={styles.Detail}>{item.detail}</span> : null}
-          </button>
-        ))}
-        {items.length === 0 ? (
+      {createElement(
+        'aria-ui-listbox-root',
+        {
+          class: styles.List,
+          query,
+          filter: null,
+          autoHighlight: true,
+          eventTarget: input,
+        } satisfies Partial<ListboxRootProps> & { class: string },
+        items.map((item) => {
+          return createElement(
+            'aria-ui-listbox-item',
+            {
+              key: item.id,
+              value: item.id,
+              class: menuStyles.Item,
+              onselect: () => {
+                onClose()
+                item.onSelect(context)
+              },
+            },
+            <span className={menuStyles.Label}>{item.label}</span>,
+            item.detail ? <span className={menuStyles.Detail}>{item.detail}</span> : null,
+          )
+        }),
+        items.length === 0 ? (
           <div className={styles.Empty}>{loading ? 'Loading...' : 'No commands'}</div>
-        ) : null}
-      </div>
+        ) : null,
+      )}
     </>
   )
 }
