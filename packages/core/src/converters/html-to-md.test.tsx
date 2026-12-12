@@ -28,6 +28,15 @@ describe('htmlToMarkdown', () => {
     expect(htmlToMarkdown('<del>gone</del>').trim()).toBe('~~gone~~')
   })
 
+  it('drops a link title equal to the link text', () => {
+    expect(htmlToMarkdown('<a href="https://x.com" title="word">word</a>').trim()).toBe(
+      '[word](https://x.com)',
+    )
+    expect(htmlToMarkdown('<a href="https://x.com" title="Home">word</a>').trim()).toBe(
+      '[word](https://x.com "Home")',
+    )
+  })
+
   it('converts a mark element to ==highlight==', () => {
     expect(htmlToMarkdown('<mark>highlighted</mark>').trim()).toBe('==highlighted==')
     expect(htmlToMarkdown('<p>hi <mark>there</mark> end</p>').trim()).toBe('hi ==there== end')
