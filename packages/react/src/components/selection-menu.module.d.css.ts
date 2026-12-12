@@ -4,12 +4,9 @@ declare const styles = {
   'Popup': '' as string,
   'Input': '' as string,
   'List': '' as string,
-  'Item': '' as string,
-  'Label': '' as string,
-  'Detail': '' as string,
   'Empty': '' as string,
-  'AffordancePositioner': '' as string,
-  'AffordancePopup': '' as string,
+  'Empty': '' as string,
+  'AffordanceLayer': '' as string,
   'AffordanceButton': '' as string,
 } as const;
 export default styles;

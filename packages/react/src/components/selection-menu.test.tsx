@@ -124,14 +124,124 @@ describe('SelectionMenu', () => {
         onSelectionMenuSearch={searchItems}
       />,
     )
-    await expect.element(affordance).not.toBeInTheDocument()
+    await expect.element(affordance).not.toBeVisible()
     await pmRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
-    await affordance.getByRole('button', { name: 'Selection commands' }).click()
+    await affordance.click()
     await expect.element(menu).toBeVisible()
     await expect.element(affordance).not.toBeInTheDocument()
+  })
+
+  it('hides the affordance when the editor loses focus', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <>
+        <ProseKitEditor
+          ref={ref}
+          initialMarkdown="say hello end"
+          onSelectionMenuSearch={searchItems}
+        />
+        <input data-testid="outside" />
+      </>,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    await page.getByTestId('outside').click()
+    await expect.element(affordance).not.toBeVisible()
+  })
+
+  it('moves the affordance along the line when the selection grows', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+      />,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    const button = affordance.element()
+    const left = button.getBoundingClientRect().left
+    const onHide = vi.fn()
+    const observer = new MutationObserver(() => {
+      if (!button.hasAttribute('data-visible')) onHide()
+    })
+    observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
+    await userEvent.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}')
+    await vi.waitFor(() => {
+      expect(button.getBoundingClientRect().left).toBeGreaterThan(left)
+    })
+    observer.disconnect()
+    expect(onHide).not.toHaveBeenCalled()
+  })
+
+  it('keeps the affordance up through a click that keeps the editor focus', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <>
+        <button data-testid="outside" onMouseDown={(event) => event.preventDefault()}>
+          Outside
+        </button>
+        <ProseKitEditor
+          ref={ref}
+          initialMarkdown="say hello end"
+          onSelectionMenuSearch={searchItems}
+        />
+      </>,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    const button = affordance.element()
+    const onHide = vi.fn()
+    const observer = new MutationObserver(() => {
+      if (!button.hasAttribute('data-visible')) onHide()
+    })
+    observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
+    await page.getByTestId('outside').click()
+    observer.disconnect()
+    expect(onHide).not.toHaveBeenCalled()
+  })
+
+  it('keeps the affordance up through a transaction that keeps the selection', async () => {
+    const ref = createRef<EditorHandle>()
+    const screen = await render(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+      />,
+    )
+    await pmRoot.click()
+    ref.current?.setSelection(HELLO_SELECTION)
+    await expect.element(affordance).toBeVisible()
+
+    const onHide = vi.fn()
+    const button = affordance.element()
+    const observer = new MutationObserver(() => {
+      if (!button.hasAttribute('data-visible')) onHide()
+    })
+    observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
+    await screen.rerender(
+      <ProseKitEditor
+        ref={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={searchItems}
+        placeholder="Write"
+      />,
+    )
+    await sleep(400)
+    observer.disconnect()
+    expect(onHide).not.toHaveBeenCalled()
+    await expect.element(affordance).toBeVisible()
   })
 
   it('hides the affordance when selectionMenuAffordance is off', async () => {

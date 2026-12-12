@@ -1,7 +1,7 @@
 .Positioner {
   display: block;
   z-index: 50;
-  width: min(18rem, calc(100vw - 1rem));
+  width: min(24rem, calc(100vw - 1rem));
 }
 
 .Popup {
@@ -41,43 +41,15 @@
 .List {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  /* A floor keeps the menu from shrinking onto a side with room for only one row. */
-  min-height: 6rem;
+  flex: 0 0 auto;
   max-height: 16rem;
   overflow-y: auto;
-}
 
-.Item {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.375rem 0.5rem;
-  text-align: left;
-  font: inherit;
-  color: var(--meowdown-text);
-  background: transparent;
-  border: 0;
-  border-radius: 0.5rem;
-  cursor: pointer;
-
-  &[data-active] {
-    background: var(--meowdown-popover-hover-bg);
+  /* A floor keeps the menu from shrinking onto a side with room for only one row. */
+  &:has([role='option']:nth-child(4)) {
+    flex: 1 1 auto;
+    min-height: 6rem;
   }
-}
-
-.Label {
-  flex: none;
-}
-
-.Detail {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 0.8125rem;
-  color: var(--meowdown-muted);
 }
 
 .Empty {
@@ -85,16 +57,21 @@
   color: var(--meowdown-muted);
 }
 
-.AffordancePositioner {
-  display: block;
-  z-index: 40;
+.Empty:empty {
+  display: none;
 }
 
-.AffordancePopup {
-  display: flex;
+.AffordanceLayer {
+  position: relative;
+  z-index: 40;
+  width: 0;
+  height: 0;
 }
 
 .AffordanceButton {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -103,11 +80,35 @@
   background: var(--meowdown-popover-bg);
   border: 1px solid var(--meowdown-border);
   border-radius: 0.5rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
   cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.95;
+  transform-origin: top left;
+  pointer-events: none;
+  transition:
+    opacity 100ms ease-in,
+    scale 100ms ease-in,
+    visibility 100ms;
 
   &:hover {
     color: var(--meowdown-accent);
     background: var(--meowdown-popover-hover-bg);
+  }
+
+  &[data-visible] {
+    visibility: visible;
+    opacity: 1;
+    scale: 1;
+    pointer-events: auto;
+    transition:
+      opacity 150ms ease-out,
+      scale 150ms ease-out;
+  }
+
+  &[data-glide] {
+    transition: translate 100ms ease-out;
   }
 
   & :global(.meowdown-icon) {
