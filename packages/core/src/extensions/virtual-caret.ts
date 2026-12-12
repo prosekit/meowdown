@@ -1,12 +1,6 @@
-import {
-  definePlugin,
-  isTextSelection,
-  Priority,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { EditorState, PluginView, Transaction } from '@prosekit/pm/state'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
+import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
+import type { PluginView } from '@prosekit/pm/state'
+import { Plugin } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
@@ -17,7 +11,6 @@ import {
   onIsTouchInputChange,
 } from '../utils/input-modality.ts'
 import { isAfterLineBreak } from '../utils/line-break.ts'
-import type { PositionRange } from '../utils/range.ts'
 
 import {
   findAtomCaretRect,
@@ -28,17 +21,7 @@ import {
 import { getEditorConfig } from './editor-config-getter.ts'
 import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
-import { getRevealedPackRanges, type MarkMode } from './mark-mode.ts'
-
-interface VirtualCaretPluginState {
-  readonly markMode: MarkMode
-  readonly revealedRanges: readonly PositionRange[]
-  readonly revealToken: symbol
-}
-
-const key = new PluginKey<VirtualCaretPluginState>('meowdown-virtual-caret')
-
-const BLINK_ANIMATIONS = ['md-virtual-caret-blink', 'md-virtual-caret-blink2'] as const
+import { getRevealToken } from './mark-mode.ts'
 
 const DATA_ATTRIBUTE = 'data-meowdown-virtual-caret'
 
@@ -58,43 +41,6 @@ function measureCaretRect(
   const rect = nativeRect ?? findCoordsCaretRect(view)
   if (rect != null) return stretchCaretRect(rect)
   return findAtomCaretRect(view)
-}
-
-function getActiveRevealedRanges(state: EditorState, mode: MarkMode): readonly PositionRange[] {
-  return mode === 'focus' || mode === 'hide' ? getRevealedPackRanges(state, mode) : []
-}
-
-function createPluginState(state: EditorState, markMode: MarkMode): VirtualCaretPluginState {
-  return {
-    markMode,
-    revealedRanges: getActiveRevealedRanges(state, markMode),
-    revealToken: Symbol('virtual-caret-reveal'),
-  }
-}
-
-function applyPluginState(
-  tr: Transaction,
-  prev: VirtualCaretPluginState,
-  oldState: EditorState,
-  newState: EditorState,
-): VirtualCaretPluginState {
-  const markMode = getMarkMode(newState)
-  if (markMode !== prev.markMode) {
-    return createPluginState(newState, markMode)
-  }
-  if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
-  const revealedRanges = getActiveRevealedRanges(newState, markMode)
-  if (prev.revealedRanges.length === 0 && revealedRanges.length === 0) return prev
-  const isSameReveal =
-    prev.revealedRanges.length === revealedRanges.length &&
-    prev.revealedRanges.every((range, i) => {
-      return (
-        tr.mapping.map(range.from, 1) === revealedRanges[i].from &&
-        tr.mapping.map(range.to, -1) === revealedRanges[i].to
-      )
-    })
-  if (!isSameReveal) return createPluginState(newState, markMode)
-  return { markMode, revealedRanges, revealToken: prev.revealToken }
 }
 
 interface DOMPoint {
@@ -133,12 +79,9 @@ class VirtualCaretView implements PluginView {
   readonly #caret: HTMLElement
   readonly #motion: CaretMotion
   readonly #document: Document
-  readonly #contentResizeObserver: ResizeObserver | undefined
-  readonly #borderResizeObserver: ResizeObserver | undefined
-  readonly #unsubscribeModality: () => void
+  readonly #abortController = new AbortController()
   #lastCaret: CaretSnapshot | undefined
   #lastTail: CaretTail | undefined
-  #blinkIndex = 0
   #repositionRequested = false
   #frame: number | undefined
   // The DOM selection focus that ProseMirror has seen: it either wrote it
@@ -153,27 +96,28 @@ class VirtualCaretView implements PluginView {
     this.#caret = this.#layer.appendChild(this.#document.createElement('div'))
     this.#caret.className = VIRTUAL_CARET_CLASS
     this.#caret.dataset.testid = 'virtual-caret'
+    this.#caret.hidden = true
     this.#motion = new CaretMotion(this.#caret)
     this.#settledFocus = getDOMSelectionFocus(this.#document)
-    this.#document.addEventListener('selectionchange', this.#handleSelectionChange)
-    this.#document.defaultView?.addEventListener('resize', this.#requestReposition)
-    this.#unsubscribeModality = onIsTouchInputChange(this.#requestReposition)
-    view.dom.addEventListener('focus', this.#handleFocus)
-    view.dom.addEventListener('blur', this.#handleBlur)
+    const signal = this.#abortController.signal
+    this.#document.addEventListener('selectionchange', this.#handleSelectionChange, { signal })
+    this.#document.defaultView?.addEventListener('resize', this.#requestReposition, { signal })
+    signal.addEventListener('abort', onIsTouchInputChange(this.#requestReposition))
+    view.dom.addEventListener('focus', this.#requestReposition, { signal })
+    view.dom.addEventListener('blur', this.#hideCaret, { signal })
     if (typeof ResizeObserver !== 'undefined') {
-      this.#contentResizeObserver = new ResizeObserver(this.#requestReposition)
-      this.#contentResizeObserver.observe(view.dom)
-      if (view.dom.parentElement != null) {
-        this.#contentResizeObserver.observe(view.dom.parentElement)
-      }
-      if (layer.parentElement != null && layer.parentElement !== view.dom.parentElement) {
-        this.#contentResizeObserver.observe(layer.parentElement)
+      const contentResizeObserver = new ResizeObserver(this.#requestReposition)
+      for (const element of new Set([view.dom, view.dom.parentElement, layer.parentElement])) {
+        if (element != null) contentResizeObserver.observe(element)
       }
       // `ResizeObserver.observe()` replaces any prior `box` option on the same target.
-      this.#borderResizeObserver = new ResizeObserver(this.#requestReposition)
-      this.#borderResizeObserver.observe(view.dom, { box: 'border-box' })
+      const borderResizeObserver = new ResizeObserver(this.#requestReposition)
+      borderResizeObserver.observe(view.dom, { box: 'border-box' })
+      signal.addEventListener('abort', () => {
+        contentResizeObserver.disconnect()
+        borderResizeObserver.disconnect()
+      })
     }
-    if (view.hasFocus()) this.#handleFocus()
     this.#requestReposition()
   }
 
@@ -183,36 +127,20 @@ class VirtualCaretView implements PluginView {
   }
 
   destroy() {
-    this.#document.removeEventListener('selectionchange', this.#handleSelectionChange)
-    this.#document.defaultView?.removeEventListener('resize', this.#requestReposition)
+    this.#abortController.abort()
     this.#repositionRequested = false
     this.#cancelFrame()
-    this.#unsubscribeModality()
-    this.#view.dom.removeEventListener('focus', this.#handleFocus)
-    this.#view.dom.removeEventListener('blur', this.#handleBlur)
-    this.#contentResizeObserver?.disconnect()
-    this.#borderResizeObserver?.disconnect()
     this.#lastCaret = undefined
     this.#motion.reset()
     this.#caret.remove()
     this.#layer.classList.remove(VIRTUAL_CARET_LAYER_CLASS)
-    delete this.#layer.dataset.focused
     this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
-  readonly #handleFocus = (): void => {
-    this.#layer.dataset.focused = ''
-    this.#requestReposition()
-  }
-
-  readonly #handleBlur = (): void => {
-    delete this.#layer.dataset.focused
-    this.#hideCaret()
-  }
-
   #restartBlink() {
-    this.#blinkIndex = 1 - this.#blinkIndex
-    this.#caret.style.animationName = BLINK_ANIMATIONS[this.#blinkIndex]
+    for (const animation of this.#caret.getAnimations()) {
+      if (animation instanceof CSSAnimation) animation.currentTime = 0
+    }
   }
 
   #cancelFrame() {
@@ -258,7 +186,6 @@ class VirtualCaretView implements PluginView {
     const view = this.#view
     if (view.isDestroyed) return
     if (!view.hasFocus()) {
-      delete this.#layer.dataset.focused
       this.#hideCaret()
       return
     }
@@ -325,12 +252,12 @@ class VirtualCaretView implements PluginView {
     }
   }
 
-  #hideCaret() {
+  readonly #hideCaret = (): void => {
     this.#renderTail()
     if (this.#lastCaret == null) return
     this.#lastCaret = undefined
     this.#motion.reset()
-    this.#caret.style.visibility = 'hidden'
+    this.#caret.hidden = true
     this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
@@ -353,7 +280,7 @@ class VirtualCaretView implements PluginView {
       y: Math.round(rect.top * pixelRatio) / pixelRatio,
       height: rect.height,
       head: state.selection.head,
-      revealToken: key.getState(state)?.revealToken,
+      revealToken: getRevealToken(state),
       focus: this.#settledFocus,
     }
     const previous = this.#lastCaret
@@ -369,7 +296,7 @@ class VirtualCaretView implements PluginView {
     this.#lastCaret = next
     this.#motion.move(next.x, next.y, snap, tail == null)
     this.#renderTail(tail)
-    this.#caret.style.visibility = ''
+    this.#caret.hidden = false
     if (previous?.height !== next.height) {
       this.#caret.style.height = `${next.height}px`
     }
@@ -396,18 +323,5 @@ class VirtualCaretView implements PluginView {
  * content.
  */
 export function defineVirtualCaret(layer: HTMLElement): PlainExtension {
-  // Run after `defineEditorConfig` so `getMarkMode(newState)` is populated in `init` and `apply`.
-  return withPriority(
-    definePlugin(
-      new Plugin<VirtualCaretPluginState>({
-        key,
-        state: {
-          init: (_config, state) => createPluginState(state, getMarkMode(state)),
-          apply: applyPluginState,
-        },
-        view: (view) => new VirtualCaretView(view, layer),
-      }),
-    ),
-    Priority.lowest,
-  )
+  return definePlugin(new Plugin({ view: (view) => new VirtualCaretView(view, layer) }))
 }

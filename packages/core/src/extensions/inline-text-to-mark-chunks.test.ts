@@ -344,9 +344,21 @@ describe('link', () => {
       [1, 5]   mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdLinkText(href=url)
       [5, 7]   mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdMark
       [7, 10]  mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdLinkUri
-      [10, 11] mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true)
+      [10, 11] mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdMark
       [11, 18] mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdLinkTitle
       [18, 19] mdPack(key=link-inline,data={"href":"url","title":"title"},revealInFocus=true) + mdMark
+      "
+    `)
+  })
+
+  it('spaces around the destination', () => {
+    expect(parse('[docs]( url )')).toMatchInlineSnapshot(`
+      "
+      [0, 1]   mdPack(key=link-inline,data={"href":"url","title":""},revealInFocus=true) + mdLinkText(href=url) + mdMark
+      [1, 5]   mdPack(key=link-inline,data={"href":"url","title":""},revealInFocus=true) + mdLinkText(href=url)
+      [5, 8]   mdPack(key=link-inline,data={"href":"url","title":""},revealInFocus=true) + mdMark
+      [8, 11]  mdPack(key=link-inline,data={"href":"url","title":""},revealInFocus=true) + mdLinkUri
+      [11, 13] mdPack(key=link-inline,data={"href":"url","title":""},revealInFocus=true) + mdMark
       "
     `)
   })

@@ -67,11 +67,11 @@ describe('virtual caret rendering', () => {
     using fixture = setupMode('hide', 'hello <a>world')
     void fixture
     await expect.element(caret).toBeVisible()
-    const before = getCaretElement().style.animationName
+    const [blink] = getCaretElement().getAnimations()
+    await expect.poll(() => blink.startTime).toBeTypeOf('number')
+    const before = Number(blink.startTime)
     await userEvent.keyboard('{ArrowRight}')
-    await expect.element(caret).toBeVisible()
-    const after = getCaretElement().style.animationName
-    expect(after).not.toBe(before)
+    await expect.poll(() => Number(blink.startTime)).toBeGreaterThan(before)
   })
 
   it('follows the selection horizontally', async () => {

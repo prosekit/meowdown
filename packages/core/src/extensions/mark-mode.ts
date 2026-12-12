@@ -1,7 +1,14 @@
-import { definePlugin, getMarkRange } from '@prosekit/core'
+import {
+  definePlugin,
+  getMarkRange,
+  Priority,
+  union,
+  withPriority,
+  type PlainExtension,
+} from '@prosekit/core'
 import type { Mark, ResolvedPos } from '@prosekit/pm/model'
-import type { EditorState } from '@prosekit/pm/state'
-import { Plugin } from '@prosekit/pm/state'
+import type { EditorState, Transaction } from '@prosekit/pm/state'
+import { Plugin, PluginKey } from '@prosekit/pm/state'
 import { Decoration, DecorationSet } from '@prosekit/pm/view'
 
 import { SHOW_CLASS } from '../class-names.ts'
@@ -23,16 +30,60 @@ export type MarkMode = 'hide' | 'focus' | 'show'
 
 type MarkModeGetter = (state: EditorState) => MarkMode
 
+interface RevealState {
+  readonly mode: MarkMode
+  readonly ranges: readonly PositionRange[]
+  readonly token: symbol
+}
+
+const revealKey = new PluginKey<RevealState>('meowdown-mark-reveal')
+
+/**
+ * A token that changes whenever the set of revealed `mdPack` units changes.
+ */
+export function getRevealToken(state: EditorState): symbol | undefined {
+  return revealKey.getState(state)?.token
+}
+
 function createMarkModePlugin(getMode: MarkModeGetter): Plugin {
   return new Plugin({
     props: {
       attributes: (state) => ({ 'data-mark-mode': getMode(state) }),
-      decorations: guardDecorations((state) => {
-        const mode = getMode(state)
-        return mode === 'focus' || mode === 'hide'
-          ? computeRevealDecorations(state, mode)
-          : undefined
-      }),
+      decorations: guardDecorations(computeRevealDecorations),
+    },
+  })
+}
+
+function createRevealState(state: EditorState, mode: MarkMode): RevealState {
+  return {
+    mode,
+    ranges: mode === 'show' ? [] : getRevealedPackRanges(state, mode),
+    token: Symbol('mark-reveal'),
+  }
+}
+
+function createRevealPlugin(getMode: MarkModeGetter): Plugin<RevealState> {
+  return new Plugin<RevealState>({
+    key: revealKey,
+    state: {
+      init: (_config, state) => createRevealState(state, getMode(state)),
+      apply: (tr: Transaction, prev, oldState, newState) => {
+        const mode = getMode(newState)
+        if (mode !== prev.mode) return createRevealState(newState, mode)
+        if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
+        const ranges = mode === 'show' ? [] : getRevealedPackRanges(newState, mode)
+        if (prev.ranges.length === 0 && ranges.length === 0) return prev
+        const isSameReveal =
+          prev.ranges.length === ranges.length &&
+          prev.ranges.every((range, i) => {
+            return (
+              tr.mapping.map(range.from, 1) === ranges[i].from &&
+              tr.mapping.map(range.to, -1) === ranges[i].to
+            )
+          })
+        if (!isSameReveal) return createRevealState(newState, mode)
+        return { mode, ranges, token: prev.token }
+      },
     },
   })
 }
@@ -68,7 +119,7 @@ function findRevealablePack(
  * ranges so the unit containing the caret reveals once and both units meeting
  * at a shared boundary reveal together.
  */
-export function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
+function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
   const { $from, $to } = state.selection
   const packBefore = findRevealablePack($from, mode, -1)
   const packAfter = findRevealablePack($to, mode, 1)
@@ -91,12 +142,9 @@ export function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'
 
 // Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
 // carries no pack and never reveals.
-function computeRevealDecorations(
-  state: EditorState,
-  mode: 'focus' | 'hide',
-): DecorationSet | undefined {
-  const ranges = getRevealedPackRanges(state, mode)
-  if (ranges.length === 0) return
+function computeRevealDecorations(state: EditorState): DecorationSet | undefined {
+  const ranges = revealKey.getState(state)?.ranges
+  if (ranges == null || ranges.length === 0) return
 
   const decorations = ranges.map((range) => {
     return Decoration.inline(range.from, range.to, { class: SHOW_CLASS })
@@ -104,6 +152,10 @@ function computeRevealDecorations(
   return DecorationSet.create(state.doc, decorations)
 }
 
-export function defineMarkMode(getMode: MarkModeGetter) {
-  return definePlugin(createMarkModePlugin(getMode))
+export function defineMarkMode(getMode: MarkModeGetter): PlainExtension {
+  return union(
+    definePlugin(createMarkModePlugin(getMode)),
+    // Run after `defineEditorConfig` so `getMode(newState)` is populated in `init` and `apply`.
+    withPriority(definePlugin(createRevealPlugin(getMode)), Priority.lowest),
+  )
 }

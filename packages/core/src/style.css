@@ -417,8 +417,7 @@
    * A host-owned zero-size in-flow layer near `.ProseMirror` (outside the
    * contenteditable), so it scrolls with the content and never disturbs the
    * browser's editing behavior. The caret is positioned against the layer;
-   * the extension stamps `data-focused` on the layer while the editor has
-   * focus.
+   * the extension sets `hidden` on the caret while it has nothing to draw.
    *
    * A positive z-index paints the layer above the positioned `.ProseMirror`
    * (prosemirror-view sets `position: relative`); at stack level 0 the editor
@@ -438,7 +437,6 @@
     position: absolute;
     top: 0;
     left: 0;
-    display: none;
     /* Pinned so a host `*` box-sizing reset (Tailwind preflight) cannot
      * change the box math. */
     box-sizing: border-box;
@@ -454,11 +452,11 @@
      * height snaps so block switches stay off main-thread layout. */
     transform-origin: 0 50%;
     will-change: transform;
+    animation: md-virtual-caret-blink 1.2s ease-in-out infinite;
   }
 
-  .md-virtual-caret-layer[data-focused] .md-virtual-caret {
-    display: block;
-    animation: md-virtual-caret-blink 1.2s ease-in-out infinite;
+  .md-virtual-caret-layer .md-virtual-caret[hidden] {
+    display: none;
   }
 
   /* Typing-affinity tails: the foot points to the side a typed character
@@ -483,23 +481,8 @@
     left: 0;
   }
 
-  /* macOS-style blink: dwell solid, fade out, dwell off, fade back in.
-   * Two identical keyframe sets so a name swap restarts the blink without a
-   * forced reflow. */
+  /* macOS-style blink: dwell solid, fade out, dwell off, fade back in. */
   @keyframes md-virtual-caret-blink {
-    0%,
-    40% {
-      opacity: 1;
-    }
-    60%,
-    90% {
-      opacity: 0;
-    }
-    100% {
-      opacity: 1;
-    }
-  }
-  @keyframes md-virtual-caret-blink2 {
     0%,
     40% {
       opacity: 1;
