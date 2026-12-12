@@ -85,19 +85,12 @@
   visibility: hidden;
   opacity: 0;
   scale: 0.95;
-  transform: translateY(-0.25rem);
   transform-origin: top left;
   pointer-events: none;
   transition:
     opacity 100ms ease-in,
     scale 100ms ease-in,
-    transform 100ms ease-in,
     visibility 100ms;
-
-  &[data-side='top'] {
-    transform: translateY(0.25rem);
-    transform-origin: bottom left;
-  }
 
   &:hover {
     color: var(--meowdown-accent);
@@ -108,12 +101,10 @@
     visibility: visible;
     opacity: 1;
     scale: 1;
-    transform: none;
     pointer-events: auto;
     transition:
       opacity 150ms ease-out,
-      scale 150ms ease-out,
-      transform 150ms ease-out;
+      scale 150ms ease-out;
   }
 
   &[data-glide] {

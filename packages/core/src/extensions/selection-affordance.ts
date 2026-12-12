@@ -14,7 +14,6 @@ const GAP_PX = 4
 interface AffordancePosition {
   x: number
   y: number
-  side: 'top' | 'bottom'
 }
 
 function canShowAffordance(state: EditorState): boolean {
@@ -59,18 +58,12 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const above = edge.top - halfLeading - GAP_PX - height
     const fitsBelow = below + height <= Math.min(clip?.bottom ?? viewportHeight, viewportHeight)
     const fitsAbove = above >= Math.max(clip?.top ?? 0, 0)
-    const isBelow = fitsBelow || !fitsAbove
-    const y = isBelow ? below : above
+    const y = fitsBelow || !fitsAbove ? below : above
     const x = Math.max(editor.left, Math.min(edge.left, editor.right - width))
-    return {
-      x: Math.round(x - origin.left),
-      y: Math.round(y - origin.top),
-      side: isBelow ? 'bottom' : 'top',
-    }
+    return { x: Math.round(x - origin.left), y: Math.round(y - origin.top) }
   }
 
   const moveTo = (position: AffordancePosition): void => {
-    element.dataset.side = position.side
     element.style.translate = `${position.x}px ${position.y}px`
     lastY = position.y
   }
