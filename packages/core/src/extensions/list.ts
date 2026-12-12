@@ -182,12 +182,19 @@ function getListClipboardAttributes(node: ProseMirrorNode): Record<string, strin
  * task `+ [ ]` copied or dragged into another editor turns into a square
  * `- [ ]`.
  */
+export function listClipboardDOM(node: ProseMirrorNode) {
+  return listToDOM({ node, nativeList: true, getAttributes: getListClipboardAttributes })
+}
+
+export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T) {
+  return normalizeElementTree(joinListElements(dom))
+}
+
 function defineMeowdownListSerializer(): PlainExtension {
   return defineClipboardSerializer({
     serializeFragmentWrapper: (serializeFragment) => {
       return (...args) => {
-        const dom = serializeFragment(...args)
-        return normalizeElementTree(joinListElements(dom))
+        return normalizeClipboardLists(serializeFragment(...args))
       }
     },
     serializeNodeWrapper: (serializeNode) => {
@@ -201,9 +208,7 @@ function defineMeowdownListSerializer(): PlainExtension {
         const nodes = nodesFromSchema(...args)
         return {
           ...nodes,
-          list: (node) => {
-            return listToDOM({ node, nativeList: true, getAttributes: getListClipboardAttributes })
-          },
+          list: listClipboardDOM,
         }
       }
     },

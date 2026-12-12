@@ -11,6 +11,7 @@ export {
   type SearchStatus,
   type SearchStatusHandler,
 } from '@prosekit/extensions/search'
+export { serializeClipboardSelection } from './extensions/clipboard/serialize-selection.ts'
 export { markdownToDoc, type MarkdownToDocOptions } from './converters/md-to-pm.ts'
 export { docToMarkdown, type DocToMarkdownOptions } from './converters/pm-to-md.ts'
 export { defineBackspaceEmptyFirstBlock } from './extensions/backspace-empty-first-block.ts'

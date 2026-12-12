@@ -3,6 +3,7 @@ import { DOMSerializer } from '@prosekit/pm/model'
 import type { DOMOutputSpec, ProseMirrorNode, Schema } from '@prosekit/pm/model'
 
 import { headingClipboardDOM } from '../heading.ts'
+import { listClipboardDOM, normalizeClipboardLists } from '../list.ts'
 import type { NodeName } from '../node-names.ts'
 import { paragraphClipboardDOM } from '../paragraph.ts'
 
@@ -27,11 +28,7 @@ export function defineSemanticClipboardSerializer(): PlainExtension {
   return defineClipboardSerializer({
     serializeFragmentWrapper: (serializeFragment) => {
       return (...args) => {
-        const fragment = serializeFragment(...args)
-        for (const child of fragment.children) {
-          child.setAttribute('data-meowdown', '')
-        }
-        return fragment
+        return stampClipboard(serializeFragment(...args))
       }
     },
     nodesFromSchemaWrapper: (nodesFromSchema) => {
@@ -57,4 +54,24 @@ export function getSemanticDOMSerializer(schema: Schema): DOMSerializer {
     semanticSerializerCache.set(schema, serializer)
   }
   return serializer
+}
+
+function stampClipboard<T extends DocumentFragment | HTMLElement>(fragment: T): T {
+  for (const child of fragment.children) {
+    child.setAttribute('data-meowdown', '')
+  }
+  return fragment
+}
+
+export class ClipboardSerializer extends DOMSerializer {
+  constructor(schema: Schema) {
+    super(
+      { ...withSemanticTextblocks(DOMSerializer.nodesFromSchema(schema)), list: listClipboardDOM },
+      DOMSerializer.marksFromSchema(schema),
+    )
+  }
+
+  override serializeFragment(...args: Parameters<DOMSerializer['serializeFragment']>) {
+    return stampClipboard(normalizeClipboardLists(super.serializeFragment(...args)))
+  }
 }
