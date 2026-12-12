@@ -5,6 +5,7 @@ declare const styles = {
   'Input': '' as string,
   'List': '' as string,
   'Empty': '' as string,
+  'Empty': '' as string,
   'AffordanceLayer': '' as string,
   'AffordanceButton': '' as string,
 } as const;
