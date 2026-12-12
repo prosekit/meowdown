@@ -12,9 +12,6 @@ trustPolicyIgnoreAfter: 10080 # 7 days
 
 trustLockfile: true
 
-lockfile:
-  format: v13
-
 minimumReleaseAgeExclude:
   - '@ocavue/*'
   - '@prosekit/*'
