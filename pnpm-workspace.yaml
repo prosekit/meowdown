@@ -4,8 +4,6 @@ packages:
   - website
   - packages/*
 
-dedupePeers: true
-
 strictPeerDependencies: true
 
 trustPolicy: no-downgrade
@@ -13,6 +11,9 @@ trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 10080 # 7 days
 
 trustLockfile: true
+
+lockfile:
+  format: v13
 
 minimumReleaseAgeExclude:
   - '@ocavue/*'
