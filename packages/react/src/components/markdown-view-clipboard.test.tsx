@@ -326,6 +326,14 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     expect(html).toContain('data-meowdown')
   })
 
+  it('copies part of a code block inside a blockquote without markers', async () => {
+    const markdown = '> ```\n> line wonderful one\n> ```'
+    const select = () => drag(point('line', 5), point('line', 14))
+    const editor = await copyAndPaste('editor', markdown, select)
+    expect(editor.text).toBe('wonderful')
+    expect(await copyAndPaste('view', markdown, select)).toEqual(editor)
+  })
+
   it('keeps pre/code HTML when copying part of a code block', async () => {
     const markdown = '```ts\nconst a = 1\nfunction f() {\n    return wonderful\n}\nconst b = 2\n```'
     const select = () => drag(point('function', 0), point('}', 1))

@@ -755,6 +755,14 @@ describe('plain text copy in show and focus mode', () => {
     ).toBe('value = 1')
   })
 
+  it('copies part of a code block inside a blockquote without markers', () => {
+    expect(
+      copySelectionText('show', (n) => {
+        return n.doc(n.blockquote(n.codeBlock({ language: 'typescript' }, 'const <a>value<b> = 1')))
+      }),
+    ).toBe('value')
+  })
+
   it('keeps both heading prefixes when only the last heading ends partially', () => {
     expect(
       copySelectionText('focus', (n) => {

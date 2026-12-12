@@ -59,7 +59,7 @@ function getSingleOpenTextblock(slice: Slice): ProseMirrorNode | undefined {
     fragment = node.content
     depth--
   }
-  return node?.isTextblock && !node.type.spec.code ? node : undefined
+  return node?.isTextblock ? node : undefined
 }
 
 /**
@@ -71,6 +71,7 @@ function transformCopiedSlice(schema: Schema, slice: Slice): Slice {
   slice = unwrapListSlice(slice)
   const textblock = getSingleOpenTextblock(slice)
   if (textblock == null) return slice
+  if (textblock.type.spec.code) return new Slice(Fragment.from(textblock), 1, 1)
   const paragraph = getNodeType(schema, 'paragraph' satisfies NodeName)
   return new Slice(Fragment.from(paragraph.create(undefined, textblock.content)), 1, 1)
 }
