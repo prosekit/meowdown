@@ -135,6 +135,19 @@ const taskAwareListItem: HastToMdastHandle = (state, element) => {
 }
 
 /**
+ * `a` handler that drops a `title` equal to the link text. Dictionary and
+ * glossary sites set it on every word, and it adds only noise to the source.
+ */
+const linkWithoutRedundantTitle: HastToMdastHandle = (state, element) => {
+  const link = defaultHandlers.a(state, element)
+  const [onlyChild] = link.children
+  if (link.children.length === 1 && onlyChild.type === 'text' && onlyChild.value === link.title) {
+    link.title = null
+  }
+  return link
+}
+
+/**
  * Narrow the stock escaping rules to meowdown's dialect: drop the blanket
  * "escape every `[` and `~`" rules, keep the `[`/`]` rules scoped to link
  * labels and the line-leading `~` fence guard (a bare `~~~` would open a
@@ -170,7 +183,9 @@ const textToMarkdown: MdastToMarkdownHandle = (node, parent, state, info) => {
 
 function createProcessor() {
   return unified()
-    .use(rehypeRemark, { handlers: { mark: markToHighlight, li: taskAwareListItem } })
+    .use(rehypeRemark, {
+      handlers: { a: linkWithoutRedundantTitle, mark: markToHighlight, li: taskAwareListItem },
+    })
     .use(remarkGfm)
     .use(remarkStringify, {
       bullet: '-',
