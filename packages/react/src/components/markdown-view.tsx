@@ -55,6 +55,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1129,9 +1130,9 @@ export function MarkdownView({
   const copyTargetRef = useRef<ViewCopyTarget>({
     schema: doc.type.schema,
     markMode,
-    parseInline: () => [],
+    parseInline: (text) => (text ? [doc.type.schema.text(text)] : []),
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     copyTargetRef.current = {
       schema: doc.type.schema,
       markMode,

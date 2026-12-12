@@ -109,34 +109,37 @@ function semanticTextblockDOM(
   }
 
   const open: Array<{ mark: Mark; element: HTMLElement }> = []
+  const syncMarks = (marks: readonly Mark[]): HTMLElement => {
+    const semantic = marks.filter((mark) => SEMANTIC_TAGS[mark.type.name as MarkName] != null)
+    let common = 0
+    while (
+      common < open.length &&
+      common < semantic.length &&
+      semantic[common].eq(open[common].mark)
+    ) {
+      common++
+    }
+    open.length = common
+    for (let i = common; i < semantic.length; i++) {
+      const mark = semantic[i]
+      const wrapper = document.createElement(SEMANTIC_TAGS[mark.type.name as MarkName] ?? 'span')
+      if (isMarkOfType(mark, 'mdLinkText')) {
+        wrapper.setAttribute('href', (mark.attrs as MdLinkTextAttrs).href)
+      }
+      ;(open.at(-1)?.element ?? element).append(wrapper)
+      open.push({ mark, element: wrapper })
+    }
+    return open.at(-1)?.element ?? element
+  }
+
   for (const run of groupInlineRuns(node)) {
     if (run.atom != null) {
-      open.length = 0
-      element.append(atomUnitToDOM(run.atom, run.text))
+      syncMarks(run.children[0].marks).append(atomUnitToDOM(run.atom, run.text))
       continue
     }
     for (const child of run.children) {
       if (hasSyntaxMark(child.marks)) continue
-      const semantic = child.marks.filter((mark) => SEMANTIC_TAGS[mark.type.name as MarkName])
-      let common = 0
-      while (
-        common < open.length &&
-        common < semantic.length &&
-        semantic[common].eq(open[common].mark)
-      ) {
-        common++
-      }
-      open.length = common
-      for (let i = common; i < semantic.length; i++) {
-        const mark = semantic[i]
-        const wrapper = document.createElement(SEMANTIC_TAGS[mark.type.name as MarkName] ?? 'span')
-        if (isMarkOfType(mark, 'mdLinkText')) {
-          wrapper.setAttribute('href', (mark.attrs as MdLinkTextAttrs).href)
-        }
-        ;(open.at(-1)?.element ?? element).append(wrapper)
-        open.push({ mark, element: wrapper })
-      }
-      appendTextWithBreaks(open.at(-1)?.element ?? element, child.text ?? '')
+      appendTextWithBreaks(syncMarks(child.marks), child.text ?? '')
     }
   }
   return element

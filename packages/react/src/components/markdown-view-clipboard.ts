@@ -132,11 +132,15 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
     pre.append(code)
     rendered.replaceWith(pre)
   }
+  const isSingleTextblock = isInsideSelector(
+    range.commonAncestorContainer,
+    'p, h1, h2, h3, h4, h5, h6, pre',
+  )
   let ancestor: Node | null = range.commonAncestorContainer
   while (ancestor && ancestor !== root) {
     if (
       ancestor instanceof Element &&
-      (ancestor.tagName === 'BLOCKQUOTE' ||
+      ((!isSingleTextblock && ancestor.tagName === 'BLOCKQUOTE') ||
         (INLINE_ANCESTOR_TAGS.has(ancestor.tagName) &&
           !(ancestor.tagName === 'CODE' && ancestor.parentElement?.tagName === 'PRE')))
     ) {
@@ -158,8 +162,10 @@ function parseRangeToSlice(
   if (!result) return undefined
   const { range: clamped, coversAll } = result
   const wrap = cloneCleanedDOM(root, clamped)
-  const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, { preserveWhitespace: true })
-  if (parsed.size === 0 && parsed.content.childCount === 0) return undefined
+  const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, {
+    preserveWhitespace: 'full',
+  })
+  if (parsed.content.childCount === 0) return undefined
 
   let content = parsed.content
   let openStart = parsed.openStart

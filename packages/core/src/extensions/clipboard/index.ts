@@ -34,8 +34,7 @@ export function defineClipboard(): PlainExtension {
         clipboardParser: createClipboardParser(schema),
         transformPastedHTML: (html, view) => {
           if (isMeowdownClipboardHTML(html)) return html
-          const parent = view.state.selection.$from.parent
-          if (!parent.inlineContent || parent.type.spec.code) return html
+          if (view.state.selection.$from.parent.type.spec.code) return html
           const markdown = foreignHTMLToMarkdown(html)
           if (!markdown.trim()) return html
           pendingSlice = markdownToSlice(view.state.schema, markdown)
