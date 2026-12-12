@@ -106,24 +106,24 @@ function getMenuAnchor(view: EditorView, from: number, to: number): VirtualEleme
   const range = getVirtualElementFromRange(view, { from, to })
   if (from === to) return range
   const end = getVirtualElementFromRange(view, { from: to, to })
-  const pickAnchor = (): VirtualElement => {
-    const visibleHeight = view.dom.ownerDocument.defaultView?.visualViewport?.height ?? Infinity
-    return range.getBoundingClientRect().height > visibleHeight / 3 ? end : range
-  }
   return {
-    getBoundingClientRect: () => pickAnchor().getBoundingClientRect(),
+    getBoundingClientRect: () => {
+      const rect = range.getBoundingClientRect()
+      const visibleHeight = view.dom.ownerDocument.defaultView?.visualViewport?.height ?? Infinity
+      return rect.height > visibleHeight / 3 ? end.getBoundingClientRect() : rect
+    },
     contextElement: view.dom,
   }
+}
+
+function getItemLabel(item: SelectionMenuItem): string {
+  return item.label
 }
 
 /**
  * The menu content. Mounted only while the menu is open, so its filter state
  *  resets naturally on close.
  */
-function getItemLabel(item: SelectionMenuItem): string {
-  return item.label
-}
-
 function SelectionMenuPopup({
   onSelectionMenuSearch,
   context,
@@ -137,28 +137,23 @@ function SelectionMenuPopup({
   const [items, setItems] = useState<SelectionMenuItem[]>([])
   const [loading, setLoading] = useState(false)
 
-  const fetchItems = useCallback(
-    async (query: string, signal: AbortSignal): Promise<void> => {
-      if (signal.aborted) return
+  useEffect(() => {
+    let isStale = false
+    const fetchItems = async (): Promise<void> => {
+      // Defer so the effect body doesn't call setState synchronously.
+      await Promise.resolve()
+      if (isStale) return
       setLoading(true)
       const result = await onSelectionMenuSearch(query, context)
-      if (signal.aborted) return
+      if (isStale) return
       setItems(result)
       setLoading(false)
-    },
-    [onSelectionMenuSearch, context],
-  )
-
-  useEffect(() => {
-    const controller = new AbortController()
-    // Defer so the effect body doesn't call setState synchronously.
-    queueMicrotask(() => {
-      void fetchItems(query, controller.signal)
-    })
-    return () => {
-      controller.abort()
     }
-  }, [query, fetchItems])
+    void fetchItems()
+    return () => {
+      isStale = true
+    }
+  }, [query, onSelectionMenuSearch, context])
 
   return (
     <Autocomplete.Root
