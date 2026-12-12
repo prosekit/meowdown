@@ -323,8 +323,6 @@ describe('hide mode unformat deletion', () => {
 
 describe('hide mode complex cases', () => {
   it('treats a link title as part of the hidden tail', async () => {
-    // The url, the space, and the title form one hidden tail, so the caret
-    // crosses it in one step.
     using fixture = setupMode('hide', 'foo [docs](https://a.io "hi") <a>bar')
     const steps = await traceKeySelection(fixture, 'ArrowLeft', 3)
     expect(steps).toMatchInlineSnapshot(`
