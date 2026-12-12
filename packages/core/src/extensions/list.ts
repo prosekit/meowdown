@@ -1,6 +1,5 @@
 import { isElementLike } from '@ocavue/utils'
 import {
-  defineClipboardSerializer,
   defineCommands,
   defineKeymap,
   defineNodeAttr,
@@ -19,7 +18,7 @@ import {
   type ListAttrs,
 } from '@prosekit/extensions/list'
 import { chainCommands, deleteSelection } from '@prosekit/pm/commands'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { DOMOutputSpec, ProseMirrorNode } from '@prosekit/pm/model'
 import type { Command, EditorState } from '@prosekit/pm/state'
 import { Plugin } from '@prosekit/pm/state'
 import {
@@ -182,37 +181,12 @@ function getListClipboardAttributes(node: ProseMirrorNode): Record<string, strin
  * task `+ [ ]` copied or dragged into another editor turns into a square
  * `- [ ]`.
  */
-export function listClipboardDOM(node: ProseMirrorNode) {
+export function listClipboardDOM(node: ProseMirrorNode): DOMOutputSpec {
   return listToDOM({ node, nativeList: true, getAttributes: getListClipboardAttributes })
 }
 
-export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T) {
+export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T): T {
   return normalizeElementTree(joinListElements(dom))
-}
-
-function defineMeowdownListSerializer(): PlainExtension {
-  return defineClipboardSerializer({
-    serializeFragmentWrapper: (serializeFragment) => {
-      return (...args) => {
-        return normalizeClipboardLists(serializeFragment(...args))
-      }
-    },
-    serializeNodeWrapper: (serializeNode) => {
-      return (...args) => {
-        const dom = serializeNode(...args)
-        return isElementLike(dom) ? normalizeElementTree(joinListElements(dom)) : dom
-      }
-    },
-    nodesFromSchemaWrapper: (nodesFromSchema) => {
-      return (...args) => {
-        const nodes = nodesFromSchema(...args)
-        return {
-          ...nodes,
-          list: listClipboardDOM,
-        }
-      }
-    },
-  })
 }
 
 function normalizeElementTree<T extends Element | DocumentFragment>(node: T): T {
@@ -526,7 +500,6 @@ export function defineMeowdownList() {
     defineListSpec(),
     defineMeowdownListPlugins(),
     defineListCommands(),
-    defineMeowdownListSerializer(),
     defineListDropIndicator(),
 
     defineMeowdownListInputRules(),
