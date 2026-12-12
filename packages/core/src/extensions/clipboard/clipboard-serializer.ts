@@ -1,8 +1,10 @@
-import { defineClipboardSerializer, type PlainExtension } from '@prosekit/core'
+import { definePlugin, type PlainExtension } from '@prosekit/core'
 import { DOMSerializer } from '@prosekit/pm/model'
 import type { DOMOutputSpec, ProseMirrorNode, Schema } from '@prosekit/pm/model'
+import { Plugin, PluginKey } from '@prosekit/pm/state'
 
 import { headingClipboardDOM } from '../heading.ts'
+import { listClipboardDOM, normalizeClipboardLists } from '../list.ts'
 import type { NodeName } from '../node-names.ts'
 import { paragraphClipboardDOM } from '../paragraph.ts'
 
@@ -24,19 +26,11 @@ function withSemanticTextblocks(nodes: NodeSerializers): NodeSerializers {
  * (e.g. a code-block-only copy).
  */
 export function defineSemanticClipboardSerializer(): PlainExtension {
-  return defineClipboardSerializer({
-    serializeFragmentWrapper: (serializeFragment) => {
-      return (...args) => {
-        const fragment = serializeFragment(...args)
-        for (const child of fragment.children) {
-          child.setAttribute('data-meowdown', '')
-        }
-        return fragment
-      }
-    },
-    nodesFromSchemaWrapper: (nodesFromSchema) => {
-      return (...args) => withSemanticTextblocks(nodesFromSchema(...args))
-    },
+  return definePlugin(({ schema }) => {
+    return new Plugin({
+      key: new PluginKey('meowdown-clipboard-serializer'),
+      props: { clipboardSerializer: getClipboardSerializer(schema) },
+    })
   })
 }
 
@@ -55,6 +49,39 @@ export function getSemanticDOMSerializer(schema: Schema): DOMSerializer {
       DOMSerializer.marksFromSchema(schema),
     )
     semanticSerializerCache.set(schema, serializer)
+  }
+  return serializer
+}
+
+class ClipboardSerializer extends DOMSerializer {
+  constructor(schema: Schema) {
+    super(
+      { ...withSemanticTextblocks(DOMSerializer.nodesFromSchema(schema)), list: listClipboardDOM },
+      DOMSerializer.marksFromSchema(schema),
+    )
+  }
+
+  override serializeFragment(
+    ...args: Parameters<DOMSerializer['serializeFragment']>
+  ): ReturnType<DOMSerializer['serializeFragment']> {
+    const fragment = normalizeClipboardLists(super.serializeFragment(...args))
+    for (const child of fragment.children) {
+      child.setAttribute('data-meowdown', '')
+    }
+    return fragment
+  }
+}
+
+const clipboardSerializerCache = new WeakMap<Schema, DOMSerializer>()
+
+/**
+ * The serializer behind the `text/html` clipboard flavor.
+ */
+export function getClipboardSerializer(schema: Schema): DOMSerializer {
+  let serializer = clipboardSerializerCache.get(schema)
+  if (serializer == null) {
+    serializer = new ClipboardSerializer(schema)
+    clipboardSerializerCache.set(schema, serializer)
   }
   return serializer
 }

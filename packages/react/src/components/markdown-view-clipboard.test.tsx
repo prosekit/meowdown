@@ -1,142 +1,314 @@
 import '../testing/index.ts'
 
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
-import { isChromium, isSafari } from '@meowdown/vitest/helpers'
+import { noop } from '@ocavue/utils'
 import { createRef } from 'react'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+
+import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 
 import { MarkdownEditor } from './editor.tsx'
 import { MarkdownView } from './markdown-view.tsx'
 import type { EditorHandle } from './types.ts'
 
-const root = page.locate('.ProseMirror')
+const pmRoot = page.locate('.ProseMirror')
 const selectAll = '{ControlOrMeta>}a{/ControlOrMeta}'
 
-async function copyAndPaste(source: 'editor' | 'view', markdown: string) {
+type Source = 'editor' | 'view'
+
+async function selectDocument(source: Source) {
+  await pmRoot.click({ position: { x: 6, y: 6 } })
+  await userEvent.keyboard(selectAll)
+  if (source === 'editor') await userEvent.keyboard(selectAll)
+}
+
+async function selectTextblock() {
+  await pmRoot.click({ position: { x: 6, y: 6 } })
+  await userEvent.keyboard(selectAll)
+}
+
+async function copyAndPaste(
+  source: Source,
+  markdown: string,
+  select: (source: Source) => Promise<void>,
+  targetMarkdown = '',
+) {
   await writeClipboard({ 'text/plain': 'clipboard sentinel' })
   const screen = await render(
     source === 'editor' ? (
-      <MarkdownEditor initialMarkdown={markdown} mode="hide" />
+      <MarkdownEditor
+        initialMarkdown={markdown}
+        resolveWikilink={resolveWikilinkAlias}
+        mode="hide"
+      />
     ) : (
-      <MarkdownView markdown={markdown} markMode="hide" />
+      <MarkdownView markdown={markdown} resolveWikilink={resolveWikilinkAlias} markMode="hide" />
     ),
   )
-  await root.click({ position: { x: 6, y: 6 } })
-  await userEvent.keyboard(selectAll)
-  if (source === 'editor') await userEvent.keyboard(selectAll)
+  await select(source)
   await userEvent.copy()
   const { text, html } = await readClipboard()
   await screen.unmount()
 
   const ref = createRef<EditorHandle>()
-  const target = await render(<MarkdownEditor handleRef={ref} />)
-  await root.click()
+  const target = await render(<MarkdownEditor handleRef={ref} initialMarkdown={targetMarkdown} />)
+  await pmRoot.click()
+  ref.current?.setSelection('end')
   await userEvent.paste()
   const pasted = ref.current?.getMarkdown()
   await target.unmount()
 
   return {
-    text: text.replaceAll('\r\n', '\n').replaceAll(/^\n+|\n+$/g, ''),
-    html: new DOMParser().parseFromString(html, 'text/html').body,
+    text: text.replaceAll('\r\n', '\n'),
+    html: new DOMParser().parseFromString(html, 'text/html').body.innerHTML,
     pasted,
   }
 }
 
-type Result = Awaited<ReturnType<typeof copyAndPaste>>
+function point(text: string, offset: number, occurrence = 0, locator = pmRoot) {
+  const walker = document.createTreeWalker(locator.element(), NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (!node.textContent?.startsWith(text) || occurrence-- > 0) continue
+    const range = document.createRange()
+    range.setStart(node, offset)
+    range.collapse(true)
+    const rect = range.getBoundingClientRect()
+    return { x: rect.left, y: rect.top + rect.height / 2 }
+  }
+  throw new Error(`Missing text ${text}`)
+}
 
-function elements(body: HTMLElement, tag: string) {
-  return Array.from(body.getElementsByTagName(tag), (element) => element.textContent)
+async function drag(start: { x: number; y: number }, end: { x: number; y: number }) {
+  await mouse.move(start.x, start.y)
+  await mouse.down()
+  await mouse.move(end.x, end.y, { steps: 12 })
+  await mouse.up()
+}
+
+/**
+ * Select all, copy, and paste into an empty editor, from both components.
+ */
+async function expectParity(markdown: string, text = markdown, select = selectDocument) {
+  const editor = await copyAndPaste('editor', markdown, select)
+  expect(editor.text).toBe(text)
+  expect(editor.pasted).toBe(markdown + '\n')
+  expect(editor.html).toContain('data-meowdown')
+  expect(await copyAndPaste('view', markdown, select)).toEqual(editor)
+}
+
+/**
+ * Drag backwards over `onder` in the given occurrence of `wonderful`, copy,
+ * and paste after `Prefix`, from both components.
+ */
+async function expectReverseParity(markdown: string, occurrence = 0) {
+  const select = () => {
+    return drag(point('wonderful', 6, occurrence), point('wonderful', 1, occurrence))
+  }
+  const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
+  expect(editor.text).toBe('onder')
+  expect(editor.pasted).toBe('Prefixonder\n')
+  expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
 }
 
 describe('MarkdownView clipboard parity with MarkdownEditor', () => {
-  function compare(markdown: string, first: string, last = first) {
-    let editor: Result
-    let view: Result
-
-    beforeAll(async () => {
-      editor = await copyAndPaste('editor', markdown)
-      view = await copyAndPaste('view', markdown)
-    })
-
-    it('copies the whole selection in both formats', () => {
-      for (const result of [editor, view]) {
-        for (const content of [result.text, result.html.textContent, result.pasted]) {
-          expect(content).toContain(first)
-          expect(content).toContain(last)
-        }
-      }
-      expect(editor.pasted).toBe(markdown + '\n')
-    })
-
-    return {
-      text: () => expect(view.text).toBe(editor.text),
-      html: () => {
-        return expect(view.html.textContent.trim()).toBe(editor.html.textContent.trim())
-      },
-      tags: (tag: string) => {
-        const expected = elements(editor.html, tag)
-        expect(expected.length).toBeGreaterThan(0)
-        expect(elements(view.html, tag)).toEqual(expected)
-      },
-      paste: () => expect(view.pasted).toBe(editor.pasted),
-    }
-  }
-
-  describe('plain text', () => {
-    const check = compare('Hello world', 'Hello', 'world')
-    it('copies the same text', check.text)
-    it('copies the same HTML content', check.html)
-    it('pastes the same Markdown', check.paste)
+  it('copies and pastes a paragraph', async () => {
+    await expectParity('Hello world', 'Hello world', selectTextblock)
   })
 
-  describe('paragraphs', () => {
-    const check = compare('First\n\nLast', 'First', 'Last')
-    // TODO: WebKit separates paragraphs with a single newline.
-    const text = isSafari() ? it.fails : it
-    text('copies the same paragraph separator', check.text)
-    it('copies both paragraphs', () => check.tags('p'))
-    it('pastes the same Markdown', check.paste)
+  it('copies and pastes a table', async () => {
+    await expectParity('| Name | Value |\n| --- | --- |\n| One | Two |')
   })
 
-  function emptyParagraphs(markdown: string) {
-    const check = compare(markdown, 'First', 'Last')
-    // TODO: WebKit and Firefox collapse empty paragraphs in plain text.
-    const text = isChromium() ? it : it.fails
-    text('copies the same blank lines', check.text)
-    it('copies the same empty paragraphs in HTML', () => check.tags('p'))
-    it.fails('pastes the same blank lines', check.paste)
-  }
-
-  describe('one empty paragraph', () => emptyParagraphs('First\n\n\nLast'))
-  describe('two empty paragraphs', () => emptyParagraphs('First\n\n\n\nLast'))
-
-  describe('empty bullets', () => {
-    const check = compare('- First\n-\n-\n- Last', 'First', 'Last')
-    it.fails('copies the same bullet markers', check.text)
-    it.fails('copies the same list items', () => check.tags('li'))
-    it.fails('pastes the same list', check.paste)
+  it('copies and pastes a list item', async () => {
+    await expectParity('- wonderful')
   })
 
-  describe('heading', () => {
-    const check = compare('# Heading', 'Heading')
-    it.fails('copies the same heading marker', check.text)
-    it('copies the same heading', () => check.tags('h1'))
-    it('pastes the same Markdown', check.paste)
+  it('copies and pastes two paragraphs', async () => {
+    await expectParity('First\n\nLast')
   })
 
-  describe('bold text', () => {
-    const check = compare('Hello **world**', 'Hello', 'world')
-    it.fails('copies the same visible text', check.text)
-    it.fails('copies the same strong content', () => check.tags('strong'))
-    it.fails('pastes the same bold text', check.paste)
+  it('copies and pastes one empty line', async () => {
+    await expectParity('First\n\n\nLast')
   })
 
-  describe('wikilink', () => {
-    const check = compare('A [[wikilink]]', 'A', 'wikilink')
-    it.fails('copies the same visible text', check.text)
-    it.fails('copies the same HTML content', check.html)
-    it('pastes the same wikilink', check.paste)
+  it('copies and pastes two empty lines', async () => {
+    await expectParity('First\n\n\n\nLast')
+  })
+
+  it('copies and pastes empty list items', async () => {
+    await expectParity('- First\n-\n-\n- Last')
+  })
+
+  it('copies and pastes a heading', async () => {
+    await expectParity('# Heading')
+  })
+
+  it('copies and pastes bold text', async () => {
+    await expectParity('Hello **world**', 'Hello world', selectTextblock)
+  })
+
+  it('copies and pastes a wikilink', async () => {
+    await expectParity('A [[wikilink]]', 'A wikilink', selectTextblock)
+  })
+
+  it('copies and pastes a wikilink alias', async () => {
+    await expectParity('A [[target|Alias]] here', 'A Alias here', selectTextblock)
+  })
+
+  it('copies and pastes a link', async () => {
+    await expectParity('See [docs](https://example.com) now', 'See docs now', selectTextblock)
+  })
+
+  it('copies and pastes nested list items', async () => {
+    await expectParity('- Parent\n  - First\n  -\n  - Last\n- Next')
+  })
+
+  it('copies and pastes empty headings', async () => {
+    await expectParity('Before\n\n#\n\n###\n\nAfter')
+  })
+
+  it('copies and pastes a code block', async () => {
+    await expectParity('```ts\nconst value = 1\n```')
+  })
+
+  it('copies a reverse selection in bold text', async () => {
+    await expectReverseParity('First **wonderful** Last')
+  })
+
+  it('copies a reverse selection in a nested blockquote', async () => {
+    await expectReverseParity('> > wonderful quote')
+  })
+
+  it('copies a reverse selection in a nested list item', async () => {
+    await expectReverseParity('- Parent\n  - wonderful item\n- Next')
+  })
+
+  it('copies a reverse selection in a heading', async () => {
+    await expectReverseParity('wonderful\n\n# wonderful', 1)
+  })
+
+  it('copies across paragraphs without adjacent text', async () => {
+    const markdown = 'First part\n\n\nLast part'
+    const select = () => drag(point('First', 2), point('Last', 3))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
+    expect(editor.text).toBe('rst part\n\n\nLas')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
+  })
+
+  it('copies a triple-clicked paragraph without the next block', async () => {
+    const markdown = 'First part\n\nLast part'
+    const select = () => userEvent.tripleClick(pmRoot.getByText('First part'))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
+    expect(editor.pasted).toBe('PrefixFirst part\n')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
+  })
+
+  it('copies a dragged whole paragraph as inline content', async () => {
+    const markdown = 'wonderful words'
+    const select = () => drag(point('wonderful', 0), point('wonderful', 15))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
+    expect(editor.pasted).toBe('Prefixwonderful words\n')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
+  })
+
+  it('uses the selected view and skips unrelated hidden blocks', async () => {
+    await render(
+      <>
+        <MarkdownView markdown="Other" />
+        <MarkdownView markdown={'<!-- hidden -->\n\n# wonderful'} />
+      </>,
+    )
+    await drag(point('wonderful', 1, 0, pmRoot.last()), point('wonderful', 6, 0, pmRoot.last()))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('onder')
+    expect(html).toContain('data-md="onder"')
+    expect(html).not.toContain('hidden')
+  })
+
+  it('resolves references without copying the definition', async () => {
+    await render(<MarkdownView markdown={'See [docs][link] now\n\n[link]: https://example.com'} />)
+    await pmRoot.click()
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('See docs now')
+    expect(html).toContain('href="https://example.com')
+    expect(html).not.toContain('[link]:')
+  })
+
+  it('copies the source of an image without a preview', async () => {
+    await render(
+      <MarkdownView markdown="First ![private](private.png) Last" resolveImageUrl={noop} />,
+    )
+    await pmRoot.click()
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('First ![private](private.png) Last')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies only selected text across table cells', async () => {
+    const markdown = '| Name | Value |\n| --- | --- |\n| wonderful | Second |'
+    const select = () => drag(point('wonderful', 1), point('Second', 3))
+    const result = await copyAndPaste('view', markdown, select, 'Prefix')
+    expect(result.text).toBe('onderful\nSec')
+    expect(result.pasted).toBe('Prefix\n\n|  |  |\n| --- | --- |\n| onderful | Sec |\n')
+  })
+
+  it('copies a triple-clicked paragraph above another view', async () => {
+    await render(
+      <>
+        <MarkdownView markdown="# First part" />
+        <MarkdownView markdown="Last part" />
+      </>,
+    )
+    await userEvent.tripleClick(pmRoot.first().getByText('First part'))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('# First part')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies the whole wikilink when a drag ends inside it', async () => {
+    await render(<MarkdownView markdown="Start [[wikilink]] end" />)
+    const chip = page.getByTestId('wikilink').element().getBoundingClientRect()
+    await drag(point('Start', 2), { x: chip.left + chip.width / 2, y: chip.top + chip.height / 2 })
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('art wikilink')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies across a rendered math block', async () => {
+    await render(<MarkdownView markdown={'**First**\n\n```math\nx^2\n```\n\nLast'} />)
+    await expect.element(page.getByTestId('code-block-math-preview')).toBeVisible()
+    await pmRoot.click({ position: { x: 6, y: 6 } })
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text.replaceAll('\r\n', '\n')).toBe('First\n\n```math\nx^2\n```\n\nLast')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('keeps native page copy across views', async () => {
+    await render(
+      <>
+        <MarkdownView markdown="First" />
+        <MarkdownView markdown="Last" />
+      </>,
+    )
+    await pmRoot.first().click()
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toContain('First')
+    expect(text).toContain('Last')
+    expect(html).not.toContain('data-meowdown')
   })
 })
