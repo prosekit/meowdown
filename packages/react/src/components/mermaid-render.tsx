@@ -65,33 +65,23 @@ export function MermaidRender(props: MermaidRenderProps): ReactElement {
     host.replaceChildren(window.document.importNode(output.element, true))
   }, [output])
 
+  const sharedProps = {
+    className,
+    contentEditable: false,
+    'data-testid': props['data-testid'],
+    'data-language': props['data-language'],
+    'data-code': props['data-code'],
+    'data-scroll-x': props['data-scroll-x'],
+    onMouseDown,
+  } as const
+
   if (output.error) {
     return (
-      <span
-        key="error"
-        className={className}
-        contentEditable={false}
-        data-error
-        data-testid={props['data-testid']}
-        data-language={props['data-language']}
-        data-code={props['data-code']}
-        data-scroll-x={props['data-scroll-x']}
-        onMouseDown={onMouseDown}
-      >
+      <span key="error" data-error {...sharedProps}>
         {output.error}
       </span>
     )
   }
 
-  return (
-    <span
-      key="svg"
-      ref={ref}
-      className={className}
-      contentEditable={false}
-      data-testid={props['data-testid']}
-      data-scroll-x={props['data-scroll-x']}
-      onMouseDown={onMouseDown}
-    />
-  )
+  return <span key="svg" ref={ref} {...sharedProps} />
 }

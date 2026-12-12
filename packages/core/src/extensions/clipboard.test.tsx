@@ -598,6 +598,21 @@ describe('plain text paste', () => {
       """
     `)
   })
+  it('keeps a table intact when pasting multi-paragraph plain text into a cell', async () => {
+    using fixture = setupFixture()
+    const { n, view } = fixture
+    fixture.set(
+      n.doc(
+        n.table(
+          n.tableRow(n.tableHeaderCell(n.paragraph('A')), n.tableHeaderCell(n.paragraph('B'))),
+          n.tableRow(n.tableCell(n.paragraph('c<a>1')), n.tableCell(n.paragraph('c2'))),
+        ),
+      ),
+    )
+    await pastePlain(fixture, 'aa\n\nbb')
+    expect(docToMarkdown(view.state.doc).trim()).toBe('| A | B |\n| --- | --- |\n| caa bb1 | c2 |')
+    expect(view.state.doc.textBetween(0, view.state.doc.content.size, '|')).toContain('caa\nbb1')
+  })
 })
 
 describe('plain text paste with shift', () => {

@@ -176,4 +176,45 @@ describe('paste styled plain text', () => {
     pasteHTML(view, '<p>10&nbsp;kg</p>')
     expect(docToMarkdown(editor.state.doc)).toBe(`10${NO_BREAK_SPACE}kg\n`)
   })
+
+  it('splits a paragraph when pasting a heading mid-sentence', () => {
+    using fixture = setupFixture()
+    const { editor, n, view } = fixture
+    fixture.set(n.doc(n.paragraph('foo<a>bar')))
+    pasteHTML(view, '<h1>Title</h1>')
+    expect(docToMarkdown(editor.state.doc).trim()).toBe('foo\n\n# Title\n\nbar')
+  })
+
+  it('keeps a table intact when pasting a heading or multiple paragraphs into a cell', () => {
+    using fixture = setupFixture()
+    const { editor, n, view } = fixture
+    fixture.set(
+      n.doc(
+        n.table(
+          n.tableRow(n.tableHeaderCell(n.paragraph('A')), n.tableHeaderCell(n.paragraph('B'))),
+          n.tableRow(n.tableCell(n.paragraph('c<a>1')), n.tableCell(n.paragraph('c2'))),
+        ),
+      ),
+    )
+    pasteHTML(view, '<h1>Title</h1>')
+    expect(docToMarkdown(editor.state.doc).trim()).toBe(
+      '| A | B |\n| --- | --- |\n| cTitle1 | c2 |',
+    )
+
+    fixture.set(
+      n.doc(
+        n.table(
+          n.tableRow(n.tableHeaderCell(n.paragraph('A')), n.tableHeaderCell(n.paragraph('B'))),
+          n.tableRow(n.tableCell(n.paragraph('c<a>1')), n.tableCell(n.paragraph('c2'))),
+        ),
+      ),
+    )
+    pasteHTML(view, '<p>aa</p><p>bb</p>')
+    expect(docToMarkdown(editor.state.doc).trim()).toBe(
+      '| A | B |\n| --- | --- |\n| caa bb1 | c2 |',
+    )
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '|')).toContain(
+      'caa\nbb1',
+    )
+  })
 })

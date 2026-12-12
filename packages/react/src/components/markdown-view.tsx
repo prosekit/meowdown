@@ -656,7 +656,7 @@ function CodeBlock({ code, language }: { code: string; language: string }): Reac
 function MathView(props: { formula: string; children: ReactNode }): ReactElement {
   const { formula, children } = props
   const katex = useKaTeX(true)
-  if (!katex) return <span>{formula}</span>
+  if (!katex) return <span>{children}</span>
   return (
     <span className={MATH_VIEW_CLASS}>
       <MathRender

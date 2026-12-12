@@ -44,9 +44,43 @@ function isOwnRange(root: HTMLElement, range: Range): boolean {
   return true
 }
 
-function isInsideSelector(node: Node, selector: string): boolean {
+function findEnclosing(node: Node, selector: string, root: HTMLElement): Element | undefined {
   const element = node instanceof Element ? node : node.parentElement
-  return element?.closest(selector) != null
+  const matched = element?.closest(selector)
+  return matched && root.contains(matched) ? matched : undefined
+}
+
+function snapAtomBoundaries(root: HTMLElement, range: Range): void {
+  const startAtom = findEnclosing(range.startContainer, ATOM_SELECTOR, root)
+  if (startAtom) {
+    const after = range.cloneRange()
+    after.setStart(range.startContainer, range.startOffset)
+    after.setEnd(startAtom, startAtom.childNodes.length)
+    if (after.toString().length === 0) {
+      range.setStartAfter(startAtom)
+    } else {
+      range.setStartBefore(startAtom)
+      const block = findEnclosing(startAtom, 'p, h1, h2, h3, h4, h5, h6', root)
+      if (block) {
+        const before = range.cloneRange()
+        before.setStart(block, 0)
+        before.setEnd(range.startContainer, range.startOffset)
+        const fragment = before.cloneContents()
+        for (const mark of fragment.querySelectorAll('.md-mark')) mark.remove()
+        if (fragment.textContent?.length === 0 && !fragment.querySelector(REPLACED_SELECTOR)) {
+          range.setStart(block, 0)
+        }
+      }
+    }
+  }
+  const endAtom = findEnclosing(range.endContainer, ATOM_SELECTOR, root)
+  if (endAtom) {
+    const before = range.cloneRange()
+    before.setStart(endAtom, 0)
+    before.setEnd(range.endContainer, range.endOffset)
+    if (before.toString().length === 0) range.setEndBefore(endAtom)
+    else range.setEndAfter(endAtom)
+  }
 }
 
 function coversEntireRoot(root: HTMLElement, range: Range): boolean {
@@ -101,13 +135,8 @@ function clampRangeToRoot(
     }
     if (boundary.previousSibling) clamped.setEndBefore(boundary)
   }
-  if (
-    clamped.collapsed ||
-    isInsideSelector(clamped.startContainer, ATOM_SELECTOR) ||
-    isInsideSelector(clamped.endContainer, ATOM_SELECTOR)
-  ) {
-    return undefined
-  }
+  if (!coversAll) snapAtomBoundaries(root, clamped)
+  if (clamped.collapsed) return undefined
   for (const hidden of root.querySelectorAll(
     '[data-list-collapsed] > .list-content > :not(:first-child)',
   )) {
@@ -132,10 +161,8 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
     pre.append(code)
     rendered.replaceWith(pre)
   }
-  const isSingleTextblock = isInsideSelector(
-    range.commonAncestorContainer,
-    'p, h1, h2, h3, h4, h5, h6, pre',
-  )
+  const isSingleTextblock =
+    findEnclosing(range.commonAncestorContainer, 'p, h1, h2, h3, h4, h5, h6, pre', root) != null
   let ancestor: Node | null = range.commonAncestorContainer
   while (ancestor && ancestor !== root) {
     if (
@@ -170,18 +197,21 @@ function parseRangeToSlice(
   let content = parsed.content
   let openStart = parsed.openStart
   let openEnd = parsed.openEnd
+  const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
   if (content.firstChild?.isInline) {
-    const paragraph = getNodeType(target.schema, 'paragraph')
-    content = Fragment.from(paragraph.create(undefined, content))
+    if (codePre) {
+      const codeBlock = getNodeType(target.schema, 'codeBlock')
+      const language = codePre.getAttribute('data-language') ?? ''
+      content = Fragment.from(codeBlock.create({ language }, content))
+    } else {
+      const paragraph = getNodeType(target.schema, 'paragraph')
+      content = Fragment.from(paragraph.create(undefined, content))
+    }
     openStart = 1
     openEnd = 1
   }
 
-  const isInsideCodeBlock = isInsideSelector(
-    clamped.commonAncestorContainer,
-    'pre[data-code-block]',
-  )
-  if (!isInsideCodeBlock) content = attachInlineMarks(content, target.parseInline)
+  if (!codePre) content = attachInlineMarks(content, target.parseInline)
 
   const isSingleParagraph = content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
   if (!isSingleParagraph && coversAll) {

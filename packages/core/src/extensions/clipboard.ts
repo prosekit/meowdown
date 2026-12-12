@@ -26,7 +26,7 @@ import { listClipboardDOM, normalizeClipboardLists } from './list.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import type { MarkMode } from './mark-mode.ts'
 import { isMarkOfType, type MarkName } from './mark-names.ts'
-import type { NodeName } from './node-names.ts'
+import { isNodeOfType, type NodeName } from './node-names.ts'
 import { getNodeBuildersForSchema } from './schema.ts'
 
 const SEMANTIC_TAGS: Partial<Record<MarkName, string>> = {
@@ -59,7 +59,7 @@ function getSingleOpenTextblock(slice: Slice): ProseMirrorNode | undefined {
     fragment = node.content
     depth--
   }
-  return node?.isTextblock ? node : undefined
+  return node?.isTextblock && !node.type.spec.code ? node : undefined
 }
 
 /**
@@ -233,9 +233,29 @@ function stripNode(node: ProseMirrorNode): ProseMirrorNode {
   return node.childCount > 0 ? node.copy(Fragment.from(node.content.content.map(stripNode))) : node
 }
 
+function flattenToParagraph(schema: Schema, node: ProseMirrorNode): ProseMirrorNode {
+  const paragraph = getNodeType(schema, 'paragraph' satisfies NodeName)
+  const text = node.textBetween(0, node.content.size, '\n', '\n')
+  return paragraph.create(undefined, text ? schema.text(text) : undefined)
+}
+
 function serializePlainText(schema: Schema, slice: Slice, mode: MarkMode): string {
-  const fragment =
+  if (
+    slice.openStart > 0 &&
+    slice.openEnd > 0 &&
+    slice.content.childCount === 1 &&
+    slice.content.child(0).type.spec.code
+  ) {
+    return slice.content.child(0).textContent
+  }
+  let fragment =
     mode === 'hide' ? Fragment.from(slice.content.content.map(stripNode)) : slice.content
+  if (slice.openStart > 0 && fragment.childCount > 0 && isNodeOfType(fragment.child(0), 'table')) {
+    const firstCell = fragment.child(0).firstChild?.firstChild
+    if (firstCell != null && isNodeOfType(firstCell, 'tableCell')) {
+      fragment = fragment.replaceChild(0, flattenToParagraph(schema, fragment.child(0)))
+    }
+  }
   let doc: ProseMirrorNode | undefined
   try {
     doc = schema.topNodeType.createAndFill(undefined, fragment) ?? undefined
@@ -350,7 +370,10 @@ function extractStyledPlainText(html: string): string | undefined {
   let output = ''
   const pad = (count: number): void => {
     if (!output) return
-    const trailing = output.length - output.replace(/\n+$/, '').length
+    let trailing = 0
+    while (trailing < count && output.charCodeAt(output.length - 1 - trailing) === 10) {
+      trailing++
+    }
     if (trailing < count) output += '\n'.repeat(count - trailing)
   }
   const walk = (node: Node): void => {
@@ -391,6 +414,33 @@ function defaultTextSlice(schema: Schema, text: string, $context: ResolvedPos): 
   return new Slice(Fragment.from(blocks), 1, 1)
 }
 
+function isInsideTableCell($pos: ResolvedPos): boolean {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth)
+    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) return true
+  }
+  return false
+}
+
+function flattenSliceForTableCell(schema: Schema, slice: Slice): Slice {
+  if (slice.size === 0) return slice
+  if (
+    slice.content.childCount === 1 &&
+    isNodeOfType(slice.content.child(0), 'paragraph') &&
+    slice.openStart === 1 &&
+    slice.openEnd === 1
+  ) {
+    return slice
+  }
+  const paragraph = getNodeType(schema, 'paragraph' satisfies NodeName)
+  const text = slice.content.textBetween(0, slice.content.size, '\n', '\n')
+  return new Slice(
+    Fragment.from(paragraph.create(undefined, text ? schema.text(text) : undefined)),
+    1,
+    1,
+  )
+}
+
 /**
  * The clipboard pipeline: semantic HTML with `data-md` / `data-meowdown` plus
  * markdown `text/plain` on copy; `data-md` parsing, foreign-HTML markdown
@@ -421,11 +471,15 @@ export function defineClipboard(): PlainExtension {
           if (plain) return defaultTextSlice(stateSchema, text, $context)
           return (pendingSlice = markdownToSlice(stateSchema, text))
         },
-        transformPasted: (slice) => {
-          if (pendingSlice == null) return slice
-          const result = pendingSlice
-          pendingSlice = undefined
-          return result
+        transformPasted: (slice, view) => {
+          if (pendingSlice != null) {
+            slice = pendingSlice
+            pendingSlice = undefined
+          }
+          if (isInsideTableCell(view.state.selection.$from)) {
+            return flattenSliceForTableCell(view.state.schema, slice)
+          }
+          return slice
         },
       },
     })
