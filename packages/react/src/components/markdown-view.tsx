@@ -93,7 +93,6 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
-import viewStyles from './markdown-view.module.css'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -816,7 +815,7 @@ function renderRuns(
 
 function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
   const text = node.textContent
-  if (!text) return null
+  if (!text) return <span style={{ display: 'inline-block' }} />
   const chunks: readonly MarkChunk[] = inlineTextToMarkChunksWithContext(
     getMarkBuilders(),
     text,
@@ -1138,7 +1137,7 @@ export function MarkdownView({
   return (
     <div
       ref={rootRef}
-      className={clsx('ProseMirror', CONTENT_CLASS, viewStyles.Root, className)}
+      className={clsx('ProseMirror', CONTENT_CLASS, className)}
       data-mark-mode={markMode}
     >
       {blocks.map(({ node, taskBase }, index) => (
