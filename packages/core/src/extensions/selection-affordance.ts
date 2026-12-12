@@ -21,6 +21,16 @@ function canShowAffordance(state: EditorState): boolean {
   )
 }
 
+// The selection highlight fills the line box, which is taller than the text
+// rect by the half-leading on each side.
+function getHalfLeading(view: EditorView, pos: number, textHeight: number): number {
+  const { node } = view.domAtPos(pos)
+  const element = node instanceof Element ? node : node.parentElement
+  if (!element) return 0
+  const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+  return Number.isNaN(lineHeight) ? 0 : Math.max(0, (lineHeight - textHeight) / 2)
+}
+
 function createSelectionAffordanceView(view: EditorView, element: HTMLElement): PluginView {
   const controller = new AbortController()
   const { signal } = controller
@@ -32,8 +42,10 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     // Under touch input the system draws a selection handle at each end and
     // its edit menu above the selection, so the button stays below the end.
     const isBelow = getIsTouchInput() || selection.head >= selection.anchor
-    const edge = measureRangeEdge(view, isBelow ? selection.to : selection.from, isBelow ? -1 : 1)
+    const pos = isBelow ? selection.to : selection.from
+    const edge = measureRangeEdge(view, pos, isBelow ? -1 : 1)
     if (!edge) return
+    const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
 
     element.dataset.visible = ''
     const origin = element.offsetParent?.getBoundingClientRect() ?? new DOMRect()
@@ -41,8 +53,8 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const clip = getNearestOverflowAncestor(view.dom).getBoundingClientRect()
     const viewportHeight = view.dom.ownerDocument.documentElement.clientHeight
     const { offsetWidth: width, offsetHeight: height } = element
-    const below = edge.bottom + GAP_PX
-    const above = edge.top - GAP_PX - height
+    const below = edge.bottom + halfLeading + GAP_PX
+    const above = edge.top - halfLeading - GAP_PX - height
     const fitsBelow = below + height <= Math.min(clip.bottom, viewportHeight)
     const fitsAbove = above >= Math.max(clip.top, 0)
     const y = (isBelow && fitsBelow) || !fitsAbove ? below : above
