@@ -38,7 +38,7 @@ async function copyAndPaste(source: 'editor' | 'view', markdown: string) {
   await target.unmount()
 
   return {
-    text: text.replaceAll('\r\n', '\n').replace(/\n$/, ''),
+    text: text.replaceAll('\r\n', '\n').replaceAll(/^\n+|\n+$/g, ''),
     html: new DOMParser().parseFromString(html, 'text/html').body,
     pasted,
   }
