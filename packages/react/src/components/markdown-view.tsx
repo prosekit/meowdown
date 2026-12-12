@@ -815,7 +815,7 @@ function renderRuns(
 
 function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
   const text = node.textContent
-  if (!text) return null
+  if (!text) return <span style={{ display: 'inline-block' }} />
   const chunks: readonly MarkChunk[] = inlineTextToMarkChunksWithContext(
     getMarkBuilders(),
     text,
