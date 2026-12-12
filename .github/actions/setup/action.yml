@@ -5,7 +5,7 @@ inputs:
   node-version:
     description: The version of node.js
     required: false
-    default: '26'
+    default: '24'
 
 runs:
   using: composite
