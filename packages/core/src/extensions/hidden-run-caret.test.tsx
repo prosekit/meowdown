@@ -323,17 +323,14 @@ describe('hide mode unformat deletion', () => {
 
 describe('hide mode complex cases', () => {
   it('treats a link title as part of the hidden tail', async () => {
-    // The space between the url and the title carries no hidden mark (it
-    // renders visible in hide mode today, a pre-existing parser quirk), so the
-    // tail is two runs with a rest position between them.
     using fixture = setupMode('hide', 'foo [docs](https://a.io "hi") <a>bar')
     const steps = await traceKeySelection(fixture, 'ArrowLeft', 3)
     expect(steps).toMatchInlineSnapshot(`
       [
         "foo [docs](https://a.io "hi") ┃bar",
         "foo [docs](https://a.io "hi")⎣ bar",
-        "foo [docs](https://a.io ⎦"hi") bar",
-        "foo [docs](https://a.io⎣ "hi") bar",
+        "foo [docs⎦](https://a.io "hi") bar",
+        "foo [doc┃s](https://a.io "hi") bar",
       ]
     `)
   })

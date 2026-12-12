@@ -135,13 +135,19 @@ const taskAwareListItem: HastToMdastHandle = (state, element) => {
 }
 
 /**
- * `a` handler that drops a `title` equal to the link text. Dictionary and
- * glossary sites set it on every word, and it adds only noise to the source.
+ * `a` handler that drops a `title` equal to the link text, ignoring case and
+ * surrounding whitespace. Dictionary, glossary, and wiki sites set it on every
+ * word, and it adds only noise to the source.
  */
 const linkWithoutRedundantTitle: HastToMdastHandle = (state, element) => {
   const link = defaultHandlers.a(state, element)
   const [onlyChild] = link.children
-  if (link.children.length === 1 && onlyChild.type === 'text' && onlyChild.value === link.title) {
+  if (
+    link.title != null &&
+    link.children.length === 1 &&
+    onlyChild.type === 'text' &&
+    onlyChild.value.trim().toLowerCase() === link.title.toLowerCase()
+  ) {
     link.title = null
   }
   return link
