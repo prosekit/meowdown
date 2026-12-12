@@ -53,7 +53,7 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     const fitsBelow = below + height <= Math.min(clip.bottom, viewportHeight)
     const fitsAbove = above >= Math.max(clip.top, 0)
     const y = fitsBelow || !fitsAbove ? below : above
-    const x = Math.max(editor.left, Math.min(edge.left - width / 2, editor.right - width))
+    const x = Math.max(editor.left, Math.min(edge.left, editor.right - width))
     element.style.transform = `translate(${Math.round(x - origin.left)}px, ${Math.round(y - origin.top)}px)`
   }
 
