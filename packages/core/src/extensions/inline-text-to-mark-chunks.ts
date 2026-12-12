@@ -637,8 +637,8 @@ function walkResolvedLink(
     // trailing magic comments), so anything fully behind `pos` is done.
     if (child.to <= pos) continue
     if (child.from > pos) {
-      const childMarks = inLabel(pos) ? [...base, linkTextMark] : base
-      emit(out, pos, child.from, childMarks)
+      const gapMarks = inLabel(pos) ? [...base, linkTextMark] : [...base, marks.mdMark.create()]
+      emit(out, pos, child.from, gapMarks)
     }
     const baseForChild = inLabel(child.from) ? [...base, linkTextMark] : base
     const atomEnd = walkAtomChild(
