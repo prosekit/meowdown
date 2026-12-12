@@ -36,7 +36,6 @@ import {
   listToDOM,
   normalizeTaskListElements,
   protectCollapsed,
-  unwrapListSlice,
   bulletListInputRule,
   createListInputRuleHandler,
   orderedListInputRule,
@@ -411,7 +410,6 @@ function defineMeowdownListPlugins(): PlainExtension {
       },
     }),
     createListRenderingPlugin(),
-    new Plugin({ props: { transformCopied: unwrapListSlice } }),
     createSafariInputMethodWorkaroundPlugin(),
   ])
 }

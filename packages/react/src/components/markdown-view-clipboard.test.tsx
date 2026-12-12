@@ -297,6 +297,52 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     expect(html).toContain('data-meowdown')
   })
 
+  it('copies a triple-clicked paragraph starting with a wikilink', async () => {
+    const markdown = '[[Page]] hello wonderful'
+    const select = () => userEvent.tripleClick(pmRoot.locate('p'))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix ')
+    expect(editor.text).toBe('Page hello wonderful')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix ')).toEqual(editor)
+  })
+
+  it('copies a triple-clicked paragraph starting with a bold wikilink', async () => {
+    const markdown = '**[[Page]]** wonderful text'
+    const select = () => userEvent.tripleClick(pmRoot.locate('p'))
+    const editor = await copyAndPaste('editor', markdown, select, 'Prefix ')
+    expect(editor.text).toBe('Page wonderful text')
+    expect(await copyAndPaste('view', markdown, select, 'Prefix ')).toEqual(editor)
+  })
+
+  it('copies across a rendered mermaid block', async () => {
+    const markdown = '**First**\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n\nLast'
+    await render(<MarkdownView markdown={markdown} />)
+    await expect.element(page.getByTestId('code-block-mermaid-preview')).toBeVisible()
+    await drag(point('First', 1), point('Last', 3))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text.replaceAll('\r\n', '\n')).toBe(
+      'irst\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n\nLas',
+    )
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies part of a code block inside a blockquote without markers', async () => {
+    const markdown = '> ```\n> line wonderful one\n> ```'
+    const select = () => drag(point('line', 5), point('line', 14))
+    const editor = await copyAndPaste('editor', markdown, select)
+    expect(editor.text).toBe('wonderful')
+    expect(await copyAndPaste('view', markdown, select)).toEqual(editor)
+  })
+
+  it('keeps pre/code HTML when copying part of a code block', async () => {
+    const markdown = '```ts\nconst a = 1\nfunction f() {\n    return wonderful\n}\nconst b = 2\n```'
+    const select = () => drag(point('function', 0), point('}', 1))
+    const editor = await copyAndPaste('editor', markdown, select)
+    expect(editor.text).toBe('function f() {\n    return wonderful\n}')
+    expect(editor.html).toContain('<pre')
+    expect(await copyAndPaste('view', markdown, select)).toEqual(editor)
+  })
+
   it('keeps native page copy across views', async () => {
     await render(
       <>

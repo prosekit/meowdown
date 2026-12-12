@@ -55,7 +55,9 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent,
   type ReactElement,
@@ -93,7 +95,7 @@ import { usePele } from '../hooks/use-pele.ts'
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
 import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
-import { handleViewCopy } from './markdown-view-clipboard.ts'
+import { registerViewCopy, type ViewCopyTarget } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
@@ -654,7 +656,7 @@ function CodeBlock({ code, language }: { code: string; language: string }): Reac
 function MathView(props: { formula: string; children: ReactNode }): ReactElement {
   const { formula, children } = props
   const katex = useKaTeX(true)
-  if (!katex) return <span>{formula}</span>
+  if (!katex) return <span>{children}</span>
   return (
     <span className={MATH_VIEW_CLASS}>
       <MathRender
@@ -682,6 +684,8 @@ function MathCodeBlock({ code }: { code: string }): ReactElement {
       displayMode
       className={styles.Preview}
       data-testid="code-block-math-preview"
+      data-language="math"
+      data-code={code}
       data-scroll-x
     />
   )
@@ -696,6 +700,8 @@ function MermaidCodeBlock({ code }: { code: string }): ReactElement {
       source={code}
       className={clsx(styles.Preview, styles.MermaidPreview)}
       data-testid="code-block-mermaid-preview"
+      data-language="mermaid"
+      data-code={code}
       data-scroll-x
     />
   )
@@ -1121,19 +1127,26 @@ export function MarkdownView({
   // The cards' events bubble, so one listener each on the root covers every card.
   const handleXPostMediaClick = interactive ? onXPostMediaClick : undefined
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
-  const rootRef = useCallback(
-    (root: HTMLDivElement) => {
-      const controller = new AbortController()
-      const parseInline = (text: string): ProseMirrorNode[] => {
+  const copyTargetRef = useRef<ViewCopyTarget>({
+    schema: doc.type.schema,
+    markMode,
+    parseInline: (text) => (text ? [doc.type.schema.text(text)] : []),
+  })
+  useLayoutEffect(() => {
+    copyTargetRef.current = {
+      schema: doc.type.schema,
+      markMode,
+      parseInline: (text) => {
         return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
           return doc.type.schema.text(run.text, run.marks)
         })
-      }
-      root.ownerDocument.addEventListener(
-        'copy',
-        (event) => handleViewCopy(event, root, doc, markMode, singleParagraph, parseInline),
-        { signal: controller.signal },
-      )
+      },
+    }
+  }, [doc, markMode, context, referenceDefinitions])
+
+  const rootRef = useCallback(
+    (root: HTMLDivElement) => {
+      const unregisterCopy = registerViewCopy(root, copyTargetRef)
       if (handleXPostMediaClick) {
         root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
       }
@@ -1141,7 +1154,7 @@ export function MarkdownView({
         root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
       }
       return () => {
-        controller.abort()
+        unregisterCopy()
         if (handleXPostMediaClick) {
           root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
         }
@@ -1150,15 +1163,7 @@ export function MarkdownView({
         }
       }
     },
-    [
-      handleXPostMediaClick,
-      handleYouTubeVideoClick,
-      doc,
-      markMode,
-      singleParagraph,
-      context,
-      referenceDefinitions,
-    ],
+    [handleXPostMediaClick, handleYouTubeVideoClick],
   )
 
   return (
