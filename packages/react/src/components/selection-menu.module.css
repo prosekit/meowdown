@@ -53,6 +53,10 @@
   color: var(--meowdown-muted);
 }
 
+.Empty:empty {
+  display: none;
+}
+
 .AffordanceLayer {
   position: relative;
   z-index: 40;
