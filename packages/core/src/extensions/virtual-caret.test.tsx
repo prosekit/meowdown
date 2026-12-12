@@ -6,6 +6,7 @@ import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { updateEditorConfig } from './editor-config.ts'
 import type { MarkMode } from './mark-mode.ts'
+import { defineVirtualCaret } from './virtual-caret.ts'
 
 const caret = page.getByTestId('virtual-caret')
 const pmRoot = page.locate('.ProseMirror')
@@ -631,5 +632,80 @@ describe('virtual caret glide animation', () => {
     animateSpy.mockClear()
     await userEvent.keyboard('b')
     await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+function setupResizeLayout(initialWrapperWidth: number) {
+  const fixture = setupFixture({ mount: false })
+  const wrapper = document.createElement('div')
+  wrapper.style.width = `${initialWrapperWidth}px`
+  const caretLayer = document.createElement('div')
+  const editorElement = document.createElement('div')
+  wrapper.append(caretLayer, editorElement)
+  document.body.append(wrapper)
+
+  fixture.editor.mount(editorElement)
+  fixture.editor.use(defineVirtualCaret(caretLayer))
+
+  const { n, view } = fixture
+  fixture.set(n.doc(n.paragraph('<a>Reflect Playground 4')))
+  view.focus()
+
+  return {
+    wrapper,
+    view,
+    [Symbol.dispose]() {
+      fixture.editor.unmount()
+      wrapper.remove()
+      fixture[Symbol.dispose]()
+    },
+  }
+}
+
+describe('virtual caret layout resize', () => {
+  it('repositions when fluid padding-inline changes at a fixed content-box', async () => {
+    using layout = setupResizeLayout(700)
+    const { wrapper, view } = layout
+    view.dom.style.boxSizing = 'border-box'
+    view.dom.style.width = '100%'
+    view.dom.style.height = '400px'
+    view.dom.style.paddingInline = 'max(32px, calc((100% - 300px) / 2))'
+    await expect.element(caret).toBeVisible()
+
+    // Let the initial layout settle before measuring.
+    await expect
+      .poll(() => {
+        const expectedLeft = view.coordsAtPos(view.state.selection.head).left
+        return Math.abs(getCaretElement().getBoundingClientRect().left - expectedLeft)
+      })
+      .toBeLessThan(2)
+    const beforeLeft = getCaretElement().getBoundingClientRect().left
+
+    wrapper.style.width = '900px'
+    await expect
+      .poll(() => Math.abs(getCaretElement().getBoundingClientRect().left - (beforeLeft + 100)))
+      .toBeLessThan(2)
+  })
+
+  it('repositions when a margin-centered editor shifts inside a wider parent', async () => {
+    using layout = setupResizeLayout(600)
+    const { wrapper, view } = layout
+    view.dom.style.width = '300px'
+    view.dom.style.height = '400px'
+    view.dom.style.marginInline = 'auto'
+    await expect.element(caret).toBeVisible()
+
+    await expect
+      .poll(() => {
+        const expectedLeft = view.coordsAtPos(view.state.selection.head).left
+        return Math.abs(getCaretElement().getBoundingClientRect().left - expectedLeft)
+      })
+      .toBeLessThan(2)
+    const beforeLeft = getCaretElement().getBoundingClientRect().left
+
+    wrapper.style.width = '800px'
+    await expect
+      .poll(() => Math.abs(getCaretElement().getBoundingClientRect().left - (beforeLeft + 100)))
+      .toBeLessThan(2)
   })
 })
