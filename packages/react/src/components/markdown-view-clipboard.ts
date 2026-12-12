@@ -30,17 +30,17 @@ const BLOCK_SELECTOR = `p, h1, h2, h3, h4, h5, h6, pre[data-code-block], hr, .${
  * collapsed list hides.
  */
 const FOREIGN_SELECTOR = `${EDITABLE_SELECTOR}, [data-list-collapsed] > .list-content > :nth-child(n+2)`
-const REPLACED_SELECTOR = `img, video, canvas, svg, br, hr, input, textarea, ${EDITABLE_SELECTOR}`
+const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
 
 export type ParseInline = (text: string) => ProseMirrorNode[]
 
-function hasContent(range: Range): boolean {
+function hasCopyableContent(range: Range): boolean {
   const ancestor = range.commonAncestorContainer
   const walker = ancestor.ownerDocument?.createTreeWalker(
     ancestor,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
   )
-  if (!walker) return true
+  if (walker == null) return true
   while (walker.nextNode()) {
     const node = walker.currentNode
     if (!range.intersectsNode(node)) continue
@@ -57,7 +57,10 @@ function hasContent(range: Range): boolean {
  * The text of `element` without its previews, and where `range` starts and
  * ends in that text.
  */
-function getTextOffsets(element: Element, range: Range) {
+function getTextOffsets(
+  element: Element,
+  range: Range,
+): { text: string; start: number; end: number } {
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT)
   let text = ''
   let start = 0
@@ -75,11 +78,9 @@ function getTextOffsets(element: Element, range: Range) {
   return { text, start, end }
 }
 
-function isInsideAtom(container: Node, offset: number): boolean {
+function isInsideAtom(atom: Element, container: Node, offset: number): boolean {
   const element = container instanceof Element ? container : container.parentElement
-  const atom = element?.closest(ATOM_SELECTOR)
-  if (!element || !atom) return false
-  if (element.closest(PREVIEW_SELECTOR)) return true
+  if (element?.closest(PREVIEW_SELECTOR)) return true
   const head = atom.ownerDocument.createRange()
   head.selectNodeContents(atom)
   head.setEnd(container, offset)
@@ -87,26 +88,41 @@ function isInsideAtom(container: Node, offset: number): boolean {
   return end !== 0 && end !== text.length
 }
 
+function findAtom(container: Node): Element | undefined {
+  const element = container instanceof Element ? container : container.parentElement
+  return element?.closest(ATOM_SELECTOR) ?? undefined
+}
+
+/**
+ * Grow `range` so that it holds every atom it starts or ends inside.
+ */
+function expandToAtoms(range: Range): Range {
+  range = range.cloneRange()
+  const startAtom = findAtom(range.startContainer)
+  if (startAtom && isInsideAtom(startAtom, range.startContainer, range.startOffset)) {
+    range.setStartBefore(startAtom)
+  }
+  const endAtom = findAtom(range.endContainer)
+  if (endAtom && isInsideAtom(endAtom, range.endContainer, range.endOffset)) {
+    range.setEndAfter(endAtom)
+  }
+  return range
+}
+
 /**
  * Whether `range` selects content of `root` and nothing else.
  */
 function isOwnRange(root: HTMLElement, range: Range): boolean {
   if (!range.intersectsNode(root) || root.parentElement?.closest(EDITABLE_SELECTOR)) return false
-  if (
-    isInsideAtom(range.startContainer, range.startOffset) ||
-    isInsideAtom(range.endContainer, range.endOffset)
-  ) {
-    return false
-  }
   if (!root.contains(range.startContainer)) {
     const before = range.cloneRange()
     before.setEndBefore(root)
-    if (hasContent(before)) return false
+    if (hasCopyableContent(before)) return false
   }
   if (!root.contains(range.endContainer)) {
     const after = range.cloneRange()
     after.setStartAfter(root)
-    if (hasContent(after)) return false
+    if (hasCopyableContent(after)) return false
   }
   for (const element of root.querySelectorAll(FOREIGN_SELECTOR)) {
     if (range.intersectsNode(element)) return false
@@ -114,7 +130,7 @@ function isOwnRange(root: HTMLElement, range: Range): boolean {
   return true
 }
 
-function isBlockElement(element: Element): boolean {
+function isOutsidePreview(element: Element): boolean {
   return !element.closest(PREVIEW_SELECTOR) && !element.parentElement?.closest(`.${styles.Preview}`)
 }
 
@@ -122,14 +138,14 @@ function isBlockElement(element: Element): boolean {
  * Map `range` to a selection in a copy of `doc` that holds only what the view
  * renders, with inline marks on the selected textblocks.
  */
-function getSelection(
+function mapRangeToSelection(
   root: HTMLElement,
   range: Range,
   doc: ProseMirrorNode,
   singleParagraph: boolean,
   parseInline: ParseInline,
 ): Selection | undefined {
-  const elements = Array.from(root.querySelectorAll(BLOCK_SELECTOR)).filter(isBlockElement)
+  const elements = Array.from(root.querySelectorAll(BLOCK_SELECTOR)).filter(isOutsidePreview)
   let elementIndex = 0
   let from: number | undefined
   let to: number | undefined
@@ -152,20 +168,19 @@ function getSelection(
     }
 
     const element = elements.at(elementIndex++)
-    if (!element) {
+    if (element == null) {
       isMapped = false
       return node
     }
     if (!range.intersectsNode(element)) return node
-    if (!node.isTextblock) {
+    if (!node.isTextblock || element.matches(`.${styles.Preview}`)) {
       from ??= pos
       to = pos + node.nodeSize
       return node
     }
 
     const { text, start, end } = getTextOffsets(element, range)
-    const isVisible = element.getClientRects().length > 0 && !element.matches(`.${styles.Preview}`)
-    if (text !== node.textContent || !isVisible) isMapped = false
+    if (text !== node.textContent || element.getClientRects().length === 0) isMapped = false
     // A range that ends at the start of a block selects nothing in it.
     if (from != null && end === 0) return node
     from ??= pos + 1 + start
@@ -207,11 +222,11 @@ export function handleViewCopy(
     return
   }
   const domSelection = root.ownerDocument.getSelection()
-  if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount !== 1) return
-  const range = domSelection.getRangeAt(0)
+  if (domSelection == null || domSelection.isCollapsed || domSelection.rangeCount !== 1) return
+  const range = expandToAtoms(domSelection.getRangeAt(0))
   if (!isOwnRange(root, range)) return
-  const selection = getSelection(root, range, doc, singleParagraph, parseInline)
-  if (!selection) return
+  const selection = mapRangeToSelection(root, range, doc, singleParagraph, parseInline)
+  if (selection == null) return
   const { text, html } = serializeClipboardSelection(selection, markMode)
   event.clipboardData.setData('text/plain', text)
   event.clipboardData.setData('text/html', html)

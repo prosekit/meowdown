@@ -7,23 +7,15 @@ import type { MarkMode } from '../mark-mode.ts'
 import { getClipboardSerializer } from './clipboard-serializer.ts'
 import { serializePlainText } from './plain-text.ts'
 
-export interface ClipboardData {
-  /**
-   * The `text/plain` flavor.
-   */
-  text: string
-  /**
-   * The `text/html` flavor.
-   */
-  html: string
-}
-
 /**
  * Serialize a selection to the clipboard flavors a `MarkdownEditor` copy
- * writes, without an `EditorView`. The selection's document must carry inline
- * marks.
+ * writes (`text` for `text/plain`, `html` for `text/html`), without an
+ * `EditorView`. The selection's document must carry inline marks.
  */
-export function serializeClipboardSelection(selection: Selection, mode: MarkMode): ClipboardData {
+export function serializeClipboardSelection(
+  selection: Selection,
+  mode: MarkMode,
+): { text: string; html: string } {
   // Follows `serializeForClipboard`:
   // https://code.haverbeke.berlin/prosemirror/prosemirror-view/src/tag/1.44.3/src/clipboard.ts#L6-L41
   const slice = unwrapListSlice(selection.content())

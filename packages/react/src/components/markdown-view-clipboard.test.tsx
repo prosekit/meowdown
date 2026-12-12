@@ -110,8 +110,7 @@ async function expectReverseParity(markdown: string, occurrence = 0) {
   }
   const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
   expect(editor.text).toBe('onder')
-  expect(editor.pasted).toContain('Prefix')
-  expect(editor.pasted).toContain('onder')
+  expect(editor.pasted).toBe('Prefixonder\n')
   expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
 }
 
@@ -259,10 +258,42 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     const select = () => drag(point('wonderful', 1), point('Second', 3))
     const result = await copyAndPaste('view', markdown, select, 'Prefix')
     expect(result.text).toBe('onderful\nSec')
-    expect(result.html).toContain('<table data-pm-slice="3 3 -2 ')
-    expect(result.pasted).toContain('onderful')
-    expect(result.pasted).toContain('Sec')
-    expect(result.pasted).not.toContain('Second')
+    expect(result.pasted).toBe('Prefix\n\n|  |  |\n| --- | --- |\n| onderful | Sec |\n')
+  })
+
+  it('copies a triple-clicked paragraph above another view', async () => {
+    await render(
+      <>
+        <MarkdownView markdown="# First part" />
+        <MarkdownView markdown="Last part" />
+      </>,
+    )
+    await userEvent.tripleClick(pmRoot.first().getByText('First part'))
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('# First part')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies the whole wikilink when a drag ends inside it', async () => {
+    await render(<MarkdownView markdown="Start [[wikilink]] end" />)
+    const chip = page.getByTestId('wikilink').element().getBoundingClientRect()
+    await drag(point('Start', 2), { x: chip.left + chip.width / 2, y: chip.top + chip.height / 2 })
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text).toBe('art wikilink')
+    expect(html).toContain('data-meowdown')
+  })
+
+  it('copies across a rendered math block', async () => {
+    await render(<MarkdownView markdown={'**First**\n\n```math\nx^2\n```\n\nLast'} />)
+    await expect.element(page.getByTestId('code-block-math-preview')).toBeVisible()
+    await pmRoot.click({ position: { x: 6, y: 6 } })
+    await userEvent.keyboard(selectAll)
+    await userEvent.copy()
+    const { text, html } = await readClipboard()
+    expect(text.replaceAll('\r\n', '\n')).toBe('First\n\n```math\nx^2\n```\n\nLast')
+    expect(html).toContain('data-meowdown')
   })
 
   it('keeps native page copy across views', async () => {
