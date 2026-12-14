@@ -463,6 +463,19 @@ describe('inlineMarkPlugin', () => {
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/real')
   })
 
+  it('marks an edit that a later step in the same transaction shifts', () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('start'), n.paragraph('end')))
+
+    const end = findText(fixture.doc, 'end')
+    const tr = fixture.state.tr.insertText('**bold** ', end).insertText('x'.repeat(50), 1)
+    fixture.view.dispatch(tr)
+
+    const pos = findText(fixture.doc, 'bold')
+    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdStrong'])
+  })
+
   it('discovers a definition after AttrStep changes its list kind', () => {
     using fixture = setupFixture()
     const { n } = fixture

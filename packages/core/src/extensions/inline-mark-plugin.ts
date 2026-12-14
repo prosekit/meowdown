@@ -1,5 +1,5 @@
 import { debounce } from '@ocavue/utils'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
+import { composeStepMaps, definePlugin, type PlainExtension } from '@prosekit/core'
 /**
  * Inline-mark plugin
  *
@@ -98,14 +98,12 @@ function computeAffectedRange(
 ): PositionRange {
   let from = Infinity
   let to = -Infinity
-  for (const tr of transactions) {
-    for (const map of tr.mapping.maps) {
-      map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-        if (newStart < from) from = newStart
-        if (newEnd > to) to = newEnd
-      })
-    }
-  }
+  composeStepMaps(transactions.flatMap((tr) => tr.mapping.maps)).forEach(
+    (_oldStart, _oldEnd, newStart, newEnd) => {
+      if (newStart < from) from = newStart
+      if (newEnd > to) to = newEnd
+    },
+  )
   const docSize = newState.doc.content.size
   if (from > to) {
     return { from: 0, to: docSize }
