@@ -22,6 +22,7 @@ import { parseInteger } from '../utils/parse-integer.ts'
 
 import { defineBlockEnterRule, defineBlockInputRule } from './block-rule.ts'
 import { defineCodeBlockExitKeymap } from './code-block-exit.ts'
+import { defineCodeBlockIndentKeymap } from './code-block-indent.ts'
 import type { NodeName } from './node-names.ts'
 
 export type CodeBlockFenceStyle = 'tilde' | 'indented' | 'dollar'
@@ -148,5 +149,6 @@ export function defineCodeBlock() {
     defineTildeFenceEnterRule(),
     defineDollarFenceEnterRule(),
     defineCodeBlockExitKeymap(),
+    defineCodeBlockIndentKeymap(),
   )
 }
