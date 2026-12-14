@@ -320,6 +320,9 @@ importers:
       prosemirror-safari-ime-span:
         specifier: ^1.0.4
         version: 1.0.4
+      prosemirror-tables:
+        specifier: ^1.8.5
+        version: 1.8.5
       rehype-remark:
         specifier: ^10.0.1
         version: 10.0.1
