@@ -18,6 +18,7 @@ import {
   isCellSelection,
 } from '@prosekit/extensions/table'
 import type { Command, EditorState } from '@prosekit/pm/state'
+import { goToNextCell } from 'prosemirror-tables'
 
 import type { NodeName } from './node-names.ts'
 import { defineTableColumnAlign } from './table-column-align.ts'
@@ -68,6 +69,8 @@ function defineTableKeymap(): PlainExtension {
     defineKeymap({
       Backspace: deleteTableOnFullCellSelection,
       Delete: deleteTableOnFullCellSelection,
+      Tab: goToNextCell(1),
+      'Shift-Tab': goToNextCell(-1),
     }),
     Priority.high,
   )
