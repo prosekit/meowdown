@@ -113,9 +113,11 @@ describe('Tab in a table', () => {
     await userEvent.keyboard('X')
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
   })
+})
 
-  it('Shift-Tab in the first cell keeps the table inside its list item', async () => {
-    using fixture = setupFixture()
+describe('Shift-Tab in a table inside a list item', () => {
+  function setupCaretInListItemCell(index: number) {
+    const fixture = setupFixture()
     const { n, view } = fixture
     fixture.set(
       n.doc(
@@ -129,12 +131,15 @@ describe('Tab in a table', () => {
         ),
       ),
     )
-    const [firstCellPos] = getCellHitPositions(fixture.doc)
-    const $firstCell = view.state.doc.resolve(firstCellPos)
-    view.dispatch(view.state.tr.setSelection(TextSelection.near($firstCell)))
+    const pos = getCellHitPositions(fixture.doc)[index]
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
     view.focus()
-    const before = fixture.doc
+    return fixture
+  }
 
+  it('Shift-Tab in the first cell keeps the table inside its list item', async () => {
+    using fixture = setupCaretInListItemCell(0)
+    const before = fixture.doc
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
     expect(fixture.doc.eq(before)).toBe(true)
   })
