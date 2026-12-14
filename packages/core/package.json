@@ -61,6 +61,7 @@
     "prosemirror-flat-list": "^0.7.8",
     "prosemirror-highlight": "^0.18.0",
     "prosemirror-safari-ime-span": "^1.0.4",
+    "prosemirror-tables": "^1.8.5",
     "rehype-remark": "^10.0.1",
     "remark-gfm": "^4.0.1",
     "remark-stringify": "^11.0.0",

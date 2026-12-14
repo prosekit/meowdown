@@ -1,6 +1,6 @@
 import { getNodeType } from '@prosekit/core'
 import { Fragment, type EditorNode } from '@prosekit/pm/model'
-import { NodeSelection } from '@prosekit/pm/state'
+import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -72,6 +72,71 @@ describe('table', () => {
     expect(hasTable(fixture.doc)).toBe(true)
     await userEvent.keyboard('{Backspace}')
     expect(hasTable(fixture.doc)).toBe(false)
+  })
+})
+
+describe('Tab in a table', () => {
+  function setupCaretInCell(index: number) {
+    const fixture = setupFixture()
+    const { n, view } = fixture
+    fixture.set(
+      n.doc(
+        n.table(
+          n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
+          n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+        ),
+      ),
+    )
+    const pos = getCellHitPositions(fixture.doc)[index]
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
+    view.focus()
+    return fixture
+  }
+
+  it('Tab selects the content of the next cell', async () => {
+    using fixture = setupCaretInCell(0)
+    await userEvent.keyboard('{Tab}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
+  })
+
+  it('Tab at the end of a row moves to the first cell of the next row', async () => {
+    using fixture = setupCaretInCell(1)
+    await userEvent.keyboard('{Tab}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
+  })
+
+  it('Shift-Tab selects the content of the previous cell', async () => {
+    using fixture = setupCaretInCell(2)
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
+  })
+
+  it('Shift-Tab in the first cell keeps the table inside its list item', async () => {
+    using fixture = setupFixture()
+    const { n, view } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('first')),
+        n.list(
+          { kind: 'bullet' },
+          n.table(
+            n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
+            n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+          ),
+        ),
+      ),
+    )
+    const [firstCellPos] = getCellHitPositions(fixture.doc)
+    const $firstCell = view.state.doc.resolve(firstCellPos)
+    view.dispatch(view.state.tr.setSelection(TextSelection.near($firstCell)))
+    view.focus()
+    const before = fixture.doc
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(fixture.doc.eq(before)).toBe(true)
   })
 })
 
