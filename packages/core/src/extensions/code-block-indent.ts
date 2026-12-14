@@ -34,7 +34,7 @@ function getSelectedLineStarts(state: EditorState): number[] | undefined {
  * Inside a code block, inserts a tab at the caret, or indents every selected
  * line when the selection is not empty.
  */
-export const indentCodeBlock: Command = (state, dispatch) => {
+const indentCodeBlock: Command = (state, dispatch) => {
   const lineStarts = getSelectedLineStarts(state)
   if (!lineStarts) {
     return false
@@ -57,7 +57,7 @@ export const indentCodeBlock: Command = (state, dispatch) => {
  * Inside a code block, removes one level of indentation (a tab, or up to four
  * spaces) from every line that the selection touches.
  */
-export const dedentCodeBlock: Command = (state, dispatch) => {
+const dedentCodeBlock: Command = (state, dispatch) => {
   const lineStarts = getSelectedLineStarts(state)
   if (!lineStarts) {
     return false
