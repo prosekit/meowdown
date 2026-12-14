@@ -17,6 +17,7 @@ import {
   deleteTable,
   isCellSelection,
 } from '@prosekit/extensions/table'
+import { chainCommands } from '@prosekit/pm/commands'
 import type { Command, EditorState } from '@prosekit/pm/state'
 import { goToNextCell } from 'prosemirror-tables'
 
@@ -69,8 +70,8 @@ function defineTableKeymap(): PlainExtension {
     defineKeymap({
       Backspace: deleteTableOnFullCellSelection,
       Delete: deleteTableOnFullCellSelection,
-      Tab: goToNextCell(1),
-      'Shift-Tab': goToNextCell(-1),
+      Tab: chainCommands(goToNextCell(1), isSelectionInTableCell),
+      'Shift-Tab': chainCommands(goToNextCell(-1), isSelectionInTableCell),
     }),
     Priority.high,
   )

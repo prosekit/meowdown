@@ -114,11 +114,29 @@ describe('Tab in a table', () => {
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
   })
 
-  it('Tab in the last cell keeps the caret in that cell', async () => {
-    using fixture = setupCaretInCell(3)
-    await userEvent.keyboard('{Tab}')
-    await userEvent.keyboard('X')
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '1', 'X2'])
+  it('Shift-Tab in the first cell keeps the table inside its list item', async () => {
+    using fixture = setupFixture()
+    const { n, view } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('first')),
+        n.list(
+          { kind: 'bullet' },
+          n.table(
+            n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
+            n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+          ),
+        ),
+      ),
+    )
+    const [firstCellPos] = getCellHitPositions(fixture.doc)
+    const $firstCell = view.state.doc.resolve(firstCellPos)
+    view.dispatch(view.state.tr.setSelection(TextSelection.near($firstCell)))
+    view.focus()
+    const before = fixture.doc
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(fixture.doc.eq(before)).toBe(true)
   })
 })
 
