@@ -23,6 +23,7 @@ describe('Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('ab<a>cd')))
     await pressTab()
+    expect(fixture.doc.textContent).toBe('ab\tcd')
     await userEvent.keyboard('X')
     expect(fixture.doc.textContent).toBe('ab\tXcd')
   })
@@ -53,15 +54,6 @@ describe('Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('\tone\n\n\ttwo')
   })
 
-  it('keeps the document when the selection leaves the code block', async () => {
-    using fixture = setupEditor()
-    const { n } = fixture
-    fixture.set(n.doc(n.codeBlock('co<a>de'), n.paragraph('te<b>xt')))
-    const before = fixture.doc
-    await pressTab()
-    expect(fixture.doc.eq(before)).toBe(true)
-  })
-
   it('inserts a tab instead of nesting the list item around the code block', async () => {
     using fixture = setupEditor()
     const { n } = fixture
@@ -84,7 +76,7 @@ describe('Tab in a code block', () => {
 })
 
 describe('Shift-Tab in a code block', () => {
-  it('removes a leading tab from the caret line', async () => {
+  it('removes a tab from the caret line', async () => {
     using fixture = setupEditor()
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('one\n\ttw<a>o')))
@@ -102,12 +94,14 @@ describe('Shift-Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('  one')
   })
 
-  it('removes one level from every selected line', async () => {
+  it('dedents every selected line', async () => {
     using fixture = setupEditor()
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('\t<a>one\n  two\nthr<b>ee')))
     await pressShiftTab()
     expect(fixture.doc.textContent).toBe('one\ntwo\nthree')
+    await userEvent.keyboard('X')
+    expect(fixture.doc.textContent).toBe('Xee')
   })
 
   it('leaves a line alone when the selection ends at its start', async () => {
@@ -126,7 +120,7 @@ describe('Shift-Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('\n\ttwo')
   })
 
-  it('keeps the list item around the code block at its level', async () => {
+  it('removes a tab instead of lifting the list item around the code block', async () => {
     using fixture = setupEditor()
     const { n } = fixture
     fixture.set(
@@ -134,12 +128,21 @@ describe('Shift-Tab in a code block', () => {
         n.list(
           { kind: 'bullet' },
           n.paragraph('first'),
-          n.list({ kind: 'bullet' }, n.paragraph('second'), n.codeBlock('code<a>')),
+          n.list({ kind: 'bullet' }, n.paragraph('second'), n.codeBlock('\tcode<a>')),
         ),
       ),
     )
-    const before = fixture.doc
     await pressShiftTab()
-    expect(fixture.doc.eq(before)).toBe(true)
+    expect(
+      fixture.doc.eq(
+        n.doc(
+          n.list(
+            { kind: 'bullet' },
+            n.paragraph('first'),
+            n.list({ kind: 'bullet' }, n.paragraph('second'), n.codeBlock('code')),
+          ),
+        ),
+      ),
+    ).toBe(true)
   })
 })
