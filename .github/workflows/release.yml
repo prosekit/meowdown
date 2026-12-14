@@ -35,5 +35,3 @@ jobs:
           publish-script: pnpm run ci:publish
           commit-message: 'chore: version packages'
           pr-title: 'chore: version packages'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
