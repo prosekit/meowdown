@@ -63,6 +63,7 @@ import { defineSingleParagraph } from './single-paragraph.ts'
 import { defineSoftBreak } from './soft-break.ts'
 import { defineSubstitution } from './substitution.ts'
 import { defineSystemSubstitutionGuard } from './system-substitution-guard.ts'
+import { defineTabGuard } from './tab-guard.ts'
 import { defineTable } from './table.ts'
 import { defineTagClickHandler } from './tag-click.ts'
 import { defineViewAttributes } from './view-attributes.ts'
@@ -157,6 +158,7 @@ function defineEditorExtensionImpl(options: EditorExtensionOptions) {
     defineCrossEditorDrag(),
     defineClickBelow(),
     defineEscapeCollapse(),
+    defineTabGuard(),
     defineSoftBreak(),
     defineMoveBlock(),
     defineSelectDocBoundary(),
