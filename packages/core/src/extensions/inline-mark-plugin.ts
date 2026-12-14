@@ -19,9 +19,9 @@ import type { EditorState, Transaction } from '@prosekit/pm/state'
 import { Plugin, PluginKey } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
+import { composeStepMaps } from '../utils/compose-step-maps.ts'
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
 import type { PositionRange } from '../utils/range.ts'
-import { composeTransactionMaps } from '../utils/transaction.ts'
 
 import { BatchSetMarkStep } from './batch-set-mark-step.ts'
 import {
@@ -99,10 +99,12 @@ function computeAffectedRange(
 ): PositionRange {
   let from = Infinity
   let to = -Infinity
-  composeTransactionMaps(transactions).forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-    if (newStart < from) from = newStart
-    if (newEnd > to) to = newEnd
-  })
+  composeStepMaps(transactions.flatMap((tr) => tr.mapping.maps)).forEach(
+    (_oldStart, _oldEnd, newStart, newEnd) => {
+      if (newStart < from) from = newStart
+      if (newEnd > to) to = newEnd
+    },
+  )
   const docSize = newState.doc.content.size
   if (from > to) {
     return { from: 0, to: docSize }

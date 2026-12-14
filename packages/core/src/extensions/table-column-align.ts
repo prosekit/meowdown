@@ -17,8 +17,8 @@ import {
   type Transaction,
 } from '@prosekit/pm/state'
 
+import { composeStepMaps } from '../utils/compose-step-maps.ts'
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
-import { composeTransactionMaps } from '../utils/transaction.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
 
@@ -123,10 +123,12 @@ function unionOfChangedRanges(
 ): { from: number; to: number } | undefined {
   let from: number | undefined
   let to: number | undefined
-  composeTransactionMaps(transactions).forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-    from = from == null ? newStart : Math.min(from, newStart)
-    to = to == null ? newEnd : Math.max(to, newEnd)
-  })
+  composeStepMaps(transactions.flatMap((tr) => tr.mapping.maps)).forEach(
+    (_oldStart, _oldEnd, newStart, newEnd) => {
+      from = from == null ? newStart : Math.min(from, newStart)
+      to = to == null ? newEnd : Math.max(to, newEnd)
+    },
+  )
   if (from == null || to == null) return undefined
   return { from, to }
 }

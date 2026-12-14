@@ -5,7 +5,7 @@ import { AttrStep } from '@prosekit/pm/transform'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 
-import { composeTransactionMaps } from '../utils/transaction.ts'
+import { composeStepMaps } from '../utils/compose-step-maps.ts'
 
 import { isNodeOfType } from './node-names.ts'
 
@@ -166,7 +166,7 @@ function transactionTouchesDefinitions(transaction: Transaction): boolean {
     return true
 
   let touched = false
-  composeTransactionMaps([transaction]).forEach((oldStart, oldEnd, newStart, newEnd) => {
+  composeStepMaps(transaction.mapping.maps).forEach((oldStart, oldEnd, newStart, newEnd) => {
     touched ||=
       rangeHasDefinitionCandidate(transaction.before, oldStart, oldEnd) ||
       rangeHasDefinitionCandidate(transaction.doc, newStart, newEnd)
