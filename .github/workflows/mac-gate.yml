@@ -1,0 +1,31 @@
+name: Mac gate
+
+on:
+  workflow_call:
+    outputs:
+      mac:
+        description: "'true' when macOS jobs should run."
+        value: ${{ jobs.gate.outputs.mac }}
+
+permissions: {}
+
+jobs:
+  gate:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+
+    outputs:
+      mac: ${{ steps.check.outputs.mac }}
+
+    steps:
+      - name: Check the macOS pause
+        id: check
+        env:
+          PAUSED_UNTIL: '2026-12-16T13:00:00Z'
+        run: |
+          if [ "$(date -u +%s)" -lt "$(date -u -d "${PAUSED_UNTIL}" +%s)" ]; then
+            echo "macOS jobs are paused until ${PAUSED_UNTIL}."
+            echo 'mac=false' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'mac=true' >> "${GITHUB_OUTPUT}"
+          fi
