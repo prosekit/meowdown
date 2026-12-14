@@ -156,7 +156,7 @@ jobs:
     needs:
       - lint
       - build
-      # - test # Temporarily disabled due to macOS runner issues.
+      - test
 
     steps:
       - name: Verify that all jobs succeeded
