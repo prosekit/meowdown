@@ -84,7 +84,11 @@ jobs:
           message: |
             Preview: https://pr-${{ github.event.pull_request.number }}-meowdown.ocavue.workers.dev
 
+  gate:
+    uses: ./.github/workflows/mac-gate.yml
+
   test:
+    needs: [gate]
     runs-on: ${{ matrix.config.runner }}
     name: test-${{ matrix.config.os }}-${{ matrix.config.browser }}
     timeout-minutes: 30
@@ -117,6 +121,9 @@ jobs:
           - os: windows
             runner: windows-2025-vs2026
             browser: chromium
+        exclude:
+          - config:
+              os: ${{ needs.gate.outputs.mac != 'true' && 'mac' || '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
