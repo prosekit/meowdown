@@ -1,4 +1,5 @@
 import { gfmParser, LEZER_NODE_IDS, type SyntaxNode } from '@meowdown/markdown'
+import { composeStepMaps } from '@prosekit/core'
 import type { EditorNode } from '@prosekit/pm/model'
 import type { Transaction } from '@prosekit/pm/state'
 import { AttrStep } from '@prosekit/pm/transform'
@@ -163,20 +164,13 @@ function transactionTouchesDefinitions(transaction: Transaction): boolean {
   if (transaction.steps.some((step) => step instanceof AttrStep && step.attr === 'kind'))
     return true
 
-  for (const [index, map] of transaction.mapping.maps.entries()) {
-    const before = transaction.docs[index]
-    const after =
-      index + 1 < transaction.docs.length ? transaction.docs[index + 1] : transaction.doc
-    let touched = false
-    map.forEach((oldStart, oldEnd, newStart, newEnd) => {
-      if (touched) return
-      touched =
-        rangeHasDefinitionCandidate(before, oldStart, oldEnd) ||
-        rangeHasDefinitionCandidate(after, newStart, newEnd)
-    })
-    if (touched) return true
-  }
-  return false
+  let touched = false
+  composeStepMaps(transaction.mapping.maps).forEach((oldStart, oldEnd, newStart, newEnd) => {
+    touched ||=
+      rangeHasDefinitionCandidate(transaction.before, oldStart, oldEnd) ||
+      rangeHasDefinitionCandidate(transaction.doc, newStart, newEnd)
+  })
+  return touched
 }
 
 export function updateReferenceDefinitions(
