@@ -46,7 +46,7 @@ jobs:
             browser: chromium
           - os: mac
             platform: darwin
-            runner: macos-26
+            runner: xcode-27
             browser: webkit
 
     steps:

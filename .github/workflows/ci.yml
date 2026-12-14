@@ -109,10 +109,10 @@ jobs:
             runner: ubuntu-26.04
             browser: firefox
           - os: mac
-            runner: macos-26
+            runner: xcode-27
             browser: chromium
           - os: mac
-            runner: macos-26
+            runner: xcode-27
             browser: webkit
           - os: windows
             runner: windows-2025-vs2026
