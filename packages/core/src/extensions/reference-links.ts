@@ -1,11 +1,10 @@
 import { gfmParser, LEZER_NODE_IDS, type SyntaxNode } from '@meowdown/markdown'
+import { composeStepMaps } from '@prosekit/core'
 import type { EditorNode } from '@prosekit/pm/model'
 import type { Transaction } from '@prosekit/pm/state'
 import { AttrStep } from '@prosekit/pm/transform'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
-
-import { composeStepMaps } from '../utils/compose-step-maps.ts'
 
 import { isNodeOfType } from './node-names.ts'
 

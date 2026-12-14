@@ -1,5 +1,5 @@
 import { debounce } from '@ocavue/utils'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
+import { composeStepMaps, definePlugin, type PlainExtension } from '@prosekit/core'
 /**
  * Inline-mark plugin
  *
@@ -19,7 +19,6 @@ import type { EditorState, Transaction } from '@prosekit/pm/state'
 import { Plugin, PluginKey } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
-import { composeStepMaps } from '../utils/compose-step-maps.ts'
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
 import type { PositionRange } from '../utils/range.ts'
 

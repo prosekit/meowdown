@@ -1,4 +1,5 @@
 import {
+  composeStepMaps,
   defineCommands,
   defineNodeAttr,
   definePlugin,
@@ -17,7 +18,6 @@ import {
   type Transaction,
 } from '@prosekit/pm/state'
 
-import { composeStepMaps } from '../utils/compose-step-maps.ts'
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
