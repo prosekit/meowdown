@@ -1,5 +1,17 @@
 # @meowdown/core
 
+## 0.87.1
+
+### Patch Changes
+
+- [#849](https://github.com/prosekit/meowdown/pull/849) [`bea1bba`](https://github.com/prosekit/meowdown/commit/bea1bbaf3b7f9bd7fe2a23c0770ed258dbc57ee8) Thanks [@ocavuebot](https://github.com/ocavuebot)! - In a code block, `Tab` inserts a tab or indents the selected lines, and `Shift-Tab` removes one level of indentation.
+
+- [#841](https://github.com/prosekit/meowdown/pull/841) [`c133acb`](https://github.com/prosekit/meowdown/commit/c133acbda7332d25f551fe59653978983c8d02d6) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Restyle inline marks for every edit in a multi-step change, including edits that a later step moves.
+
+- [#844](https://github.com/prosekit/meowdown/pull/844) [`0640bb5`](https://github.com/prosekit/meowdown/commit/0640bb53d17c693af4bfe6b49a7c8fc1134d216f) Thanks [@ocavuebot](https://github.com/ocavuebot)! - `Tab` and `Shift-Tab` no longer move focus out of the editor when they cannot indent or dedent.
+
+- [#850](https://github.com/prosekit/meowdown/pull/850) [`a9071e1`](https://github.com/prosekit/meowdown/commit/a9071e17b49bd6a6747bea330e4f218adc554fa5) Thanks [@ocavuebot](https://github.com/ocavuebot)! - In a table, `Tab` moves to the next cell and `Shift-Tab` moves to the previous cell.
+
 ## 0.87.0
 
 ### Minor Changes
