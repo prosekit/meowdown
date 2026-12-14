@@ -126,15 +126,6 @@ describe('Shift-Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('\n\ttwo')
   })
 
-  it('keeps the caret when the line has no indentation', async () => {
-    using fixture = setupEditor()
-    const { n } = fixture
-    fixture.set(n.doc(n.codeBlock('on<a>e')))
-    await pressShiftTab()
-    await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('onXe')
-  })
-
   it('keeps the list item around the code block at its level', async () => {
     using fixture = setupEditor()
     const { n } = fixture

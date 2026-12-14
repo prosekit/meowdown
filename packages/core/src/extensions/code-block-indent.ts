@@ -41,18 +41,23 @@ const indentCodeBlock: Command = (state, dispatch) => {
   }
   if (dispatch) {
     const tr = state.tr
-    if (state.selection.empty) {
+    const { $from, empty } = state.selection
+    const blockStart = $from.start()
+    const text = $from.parent.textContent
+    if (empty) {
       tr.insertText(INDENT)
     } else {
       for (let i = lineStarts.length - 1; i >= 0; i--) {
         const lineStart = lineStarts[i]
-        const firstChar = state.doc.textBetween(lineStart, lineStart + 1)
+        const firstChar = text.charAt(lineStart - blockStart)
         if (firstChar && firstChar !== '\n') {
           tr.insertText(INDENT, lineStart)
         }
       }
     }
-    dispatch(tr.scrollIntoView())
+    if (tr.docChanged) {
+      dispatch(tr.scrollIntoView())
+    }
   }
   return true
 }
@@ -68,8 +73,9 @@ const dedentCodeBlock: Command = (state, dispatch) => {
   }
   if (dispatch) {
     const tr = state.tr
-    const blockStart = state.selection.$from.start()
-    const text = state.selection.$from.parent.textContent
+    const { $from } = state.selection
+    const blockStart = $from.start()
+    const text = $from.parent.textContent
     for (let i = lineStarts.length - 1; i >= 0; i--) {
       const lineStart = lineStarts[i]
       const match = INDENT_PATTERN.exec(text.slice(lineStart - blockStart))
