@@ -19,7 +19,7 @@ function getSelectedLineStarts(state: EditorState): number[] | undefined {
   const blockStart = $from.start()
   const endOffset = $to.parentOffset
 
-  let offset = text.lastIndexOf('\n', $from.parentOffset - 1) + 1
+  let offset = text.slice(0, $from.parentOffset).lastIndexOf('\n') + 1
   const lineStarts = [blockStart + offset]
   while (true) {
     offset = text.indexOf('\n', offset) + 1
@@ -32,7 +32,7 @@ function getSelectedLineStarts(state: EditorState): number[] | undefined {
 
 /**
  * Inside a code block, inserts a tab at the caret, or indents every selected
- * line when the selection is not empty.
+ * line that has text when the selection is not empty.
  */
 const indentCodeBlock: Command = (state, dispatch) => {
   const lineStarts = getSelectedLineStarts(state)
@@ -45,7 +45,11 @@ const indentCodeBlock: Command = (state, dispatch) => {
       tr.insertText(INDENT)
     } else {
       for (let i = lineStarts.length - 1; i >= 0; i--) {
-        tr.insertText(INDENT, lineStarts[i])
+        const lineStart = lineStarts[i]
+        const firstChar = state.doc.textBetween(lineStart, lineStart + 1)
+        if (firstChar && firstChar !== '\n') {
+          tr.insertText(INDENT, lineStart)
+        }
       }
     }
     dispatch(tr.scrollIntoView())
@@ -73,7 +77,9 @@ const dedentCodeBlock: Command = (state, dispatch) => {
         tr.delete(lineStart, lineStart + match[0].length)
       }
     }
-    dispatch(tr.scrollIntoView())
+    if (tr.docChanged) {
+      dispatch(tr.scrollIntoView())
+    }
   }
   return true
 }

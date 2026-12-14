@@ -41,6 +41,23 @@ describe('Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('\tone\ntwo')
   })
 
+  it('skips empty lines inside the selection', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('<a>one\n\ntw<b>o')))
+    await userEvent.keyboard('{Tab}')
+    expect(fixture.doc.textContent).toBe('\tone\n\n\ttwo')
+  })
+
+  it('keeps the document when the selection leaves the code block', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('co<a>de'), n.paragraph('te<b>xt')))
+    const before = fixture.doc
+    await userEvent.keyboard('{Tab}')
+    expect(fixture.doc.eq(before)).toBe(true)
+  })
+
   it('inserts a tab instead of nesting the list item around the code block', async () => {
     using fixture = setupEditor()
     const { n } = fixture
@@ -87,6 +104,31 @@ describe('Shift-Tab in a code block', () => {
     fixture.set(n.doc(n.codeBlock('\t<a>one\n  two\nthr<b>ee')))
     await pressShiftTab()
     expect(fixture.doc.textContent).toBe('one\ntwo\nthree')
+  })
+
+  it('leaves a line alone when the selection ends at its start', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('\t<a>one\n<b>\ttwo')))
+    await pressShiftTab()
+    expect(fixture.doc.textContent).toBe('one\n\ttwo')
+  })
+
+  it('leaves the next line alone when the caret is on an empty first line', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('<a>\n\ttwo')))
+    await pressShiftTab()
+    expect(fixture.doc.textContent).toBe('\n\ttwo')
+  })
+
+  it('keeps the caret when the line has no indentation', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('on<a>e')))
+    await pressShiftTab()
+    await userEvent.keyboard('X')
+    expect(fixture.doc.textContent).toBe('onXe')
   })
 
   it('keeps the list item around the code block at its level', async () => {
