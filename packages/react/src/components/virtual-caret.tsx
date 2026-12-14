@@ -6,6 +6,7 @@ import { useMemo, useState, type ReactElement } from 'react'
 // draws into it. `useExtension` reads the editor from context.
 export function VirtualCaret(): ReactElement {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null)
-  useExtension(useMemo(() => (layer == null ? null : defineVirtualCaret(layer)), [layer]))
+  const extension = useMemo(() => (layer == null ? null : defineVirtualCaret(layer)), [layer])
+  useExtension(extension)
   return <div ref={setLayer}></div>
 }

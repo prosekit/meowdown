@@ -66,18 +66,17 @@ export function PendingReplacementPreview({
   const editor = useEditor<EditorExtension>()
   const [pending, setPending] = useState<PendingReplacement | null>(null)
 
-  useExtension(
-    useMemo(() => {
-      return definePendingReplacementHandler((event) => {
-        if (event.type === 'update') {
-          setPending(event.pending)
-        } else {
-          setPending(null)
-          onResolve?.(event.outcome, event.pending)
-        }
-      })
-    }, [onResolve]),
-  )
+  const extension = useMemo(() => {
+    return definePendingReplacementHandler((event) => {
+      if (event.type === 'update') {
+        setPending(event.pending)
+      } else {
+        setPending(null)
+        onResolve?.(event.outcome, event.pending)
+      }
+    })
+  }, [onResolve])
+  useExtension(extension)
 
   // Anchored to the end of the staged range, not its bounding box: a range
   // taller than the viewport leaves no room on either side of its box, letting
