@@ -11,7 +11,11 @@ import styles from './selection-menu.module.css'
  */
 export function SelectionAffordance({ onOpen }: { onOpen: () => void }): ReactElement {
   const [button, setButton] = useState<HTMLButtonElement | null>(null)
-  useExtension(useMemo(() => (button == null ? null : defineSelectionAffordance(button)), [button]))
+  const extension = useMemo(
+    () => (button == null ? null : defineSelectionAffordance(button)),
+    [button],
+  )
+  useExtension(extension)
   return (
     <div className={styles.AffordanceLayer}>
       <button

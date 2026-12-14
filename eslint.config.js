@@ -26,6 +26,19 @@ export default defineESLintConfig(
     },
   },
   {
+    // Inline snapshots and test inputs spell out special characters.
+    files: ['**/*.test.*'],
+    rules: {
+      'unicorn/no-magic-escape-sequences': 'off',
+    },
+  },
+  {
+    files: ['**/*.ts', '**/*.tsx'],
+    rules: {
+      'ocavue/react-one-hook-per-statement': ['warn', { allow: ['use'] }],
+    },
+  },
+  {
     files: ['**/*.tsx'],
     rules: {
       // https://react.dev/reference/eslint-plugin-react-hooks/lints/refs

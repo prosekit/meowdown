@@ -24,6 +24,7 @@ minimumReleaseAgeExclude:
   - prosemirror-flat-list
   - prosemirror-safari-ime-span
   - prosemirror-highlight
+  - eslint-plugin-unicorn@81.0.2
 
 allowBuilds:
   esbuild: false

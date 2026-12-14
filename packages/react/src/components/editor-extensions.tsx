@@ -42,24 +42,23 @@ export function EditorExtensions({
     editor.commands.setSearchQuery({ search: deferredSearchQuery, literal: true })
   }, [editor, deferredSearchQuery])
 
-  useExtension(
-    useMemo(() => {
-      if (!onDocChange) return null
-      return defineDocChangeHandler(() => {
-        try {
-          onDocChange()
-        } catch (error) {
-          reportError(error)
-        }
-      })
-    }, [onDocChange]),
+  const docChangeExtension = useMemo(() => {
+    if (!onDocChange) return null
+    return defineDocChangeHandler(() => {
+      try {
+        onDocChange()
+      } catch (error) {
+        reportError(error)
+      }
+    })
+  }, [onDocChange])
+  useExtension(docChangeExtension)
+
+  const searchStatusExtension = useMemo(
+    () => (onSearchChange ? defineSearchStatusHandler(onSearchChange) : null),
+    [onSearchChange],
   )
-  useExtension(
-    useMemo(
-      () => (onSearchChange ? defineSearchStatusHandler(onSearchChange) : null),
-      [onSearchChange],
-    ),
-  )
+  useExtension(searchStatusExtension)
 
   return null
 }
