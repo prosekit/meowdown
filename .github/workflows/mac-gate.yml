@@ -21,7 +21,7 @@ jobs:
       - name: Check the macOS pause
         id: check
         env:
-          PAUSED_UNTIL: '2026-12-16T13:00:00Z'
+          PAUSED_UNTIL: '2026-12-14T00:00:00Z'
         run: |
           if [ "$(date -u +%s)" -lt "$(date -u -d "${PAUSED_UNTIL}" +%s)" ]; then
             echo "macOS jobs are paused until ${PAUSED_UNTIL}."
