@@ -18,6 +18,7 @@ import {
 } from '@prosekit/pm/state'
 
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
+import { composeTransactionMaps } from '../utils/transaction.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
 
@@ -122,23 +123,10 @@ function unionOfChangedRanges(
 ): { from: number; to: number } | undefined {
   let from: number | undefined
   let to: number | undefined
-  for (const transaction of transactions) {
-    if (!transaction.docChanged) continue
-    if (from != null && to != null) {
-      from = transaction.mapping.map(from, -1)
-      to = transaction.mapping.map(to, 1)
-    }
-    const mapping = transaction.mapping
-    for (const [index, stepMap] of mapping.maps.entries()) {
-      const remaining = mapping.slice(index + 1)
-      stepMap.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-        const start = remaining.map(newStart, -1)
-        const end = remaining.map(newEnd, 1)
-        from = from == null ? start : Math.min(from, start)
-        to = to == null ? end : Math.max(to, end)
-      })
-    }
-  }
+  composeTransactionMaps(transactions).forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+    from = from == null ? newStart : Math.min(from, newStart)
+    to = to == null ? newEnd : Math.max(to, newEnd)
+  })
   if (from == null || to == null) return undefined
   return { from, to }
 }
