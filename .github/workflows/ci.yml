@@ -153,7 +153,10 @@ jobs:
     timeout-minutes: 5
 
     if: always()
-    needs: [lint, build, test]
+    needs:
+      - lint
+      - build
+      - test
 
     steps:
       - name: Verify that all jobs succeeded
