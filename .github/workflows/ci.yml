@@ -153,10 +153,7 @@ jobs:
     timeout-minutes: 5
 
     if: always()
-    needs:
-      - lint
-      - build
-      # - test # Temporarily disabled due to macOS runner issues.
+    needs: [lint, build, test]
 
     steps:
       - name: Verify that all jobs succeeded
