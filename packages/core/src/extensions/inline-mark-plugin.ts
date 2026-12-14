@@ -21,6 +21,7 @@ import type { EditorView } from '@prosekit/pm/view'
 
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
 import type { PositionRange } from '../utils/range.ts'
+import { composeTransactionMaps } from '../utils/transaction.ts'
 
 import { BatchSetMarkStep } from './batch-set-mark-step.ts'
 import {
@@ -98,14 +99,10 @@ function computeAffectedRange(
 ): PositionRange {
   let from = Infinity
   let to = -Infinity
-  for (const tr of transactions) {
-    for (const map of tr.mapping.maps) {
-      map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-        if (newStart < from) from = newStart
-        if (newEnd > to) to = newEnd
-      })
-    }
-  }
+  composeTransactionMaps(transactions).forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+    if (newStart < from) from = newStart
+    if (newEnd > to) to = newEnd
+  })
   const docSize = newState.doc.content.size
   if (from > to) {
     return { from: 0, to: docSize }
