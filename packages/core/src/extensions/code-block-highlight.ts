@@ -1,61 +1,43 @@
-import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
+import type { Parser } from '@lezer/common'
 import { classHighlighter, highlightTree } from '@lezer/highlight'
 import { noop } from '@ocavue/utils'
 import type { Extension } from '@prosekit/core'
 import { defineCodeBlockHighlight, type HighlightParser } from '@prosekit/extensions/code-block'
 import { createParser } from 'prosemirror-highlight/lezer'
 
+import { loadCodeBlockParser } from './code-block-parsers.ts'
 import type { NodeName } from './node-names.ts'
 
-// Per language attribute: the loaded CodeMirror/Lezer support, or `null` once we
-// know the language is unsupported so we stop retrying it. Shared by the editor
+// Per language attribute: the loaded Lezer parser, or `null` once we know the
+// language is unsupported so we stop retrying it. Shared by the editor
 // highlight plugin and the static `getCodeTokens` renderer, so both load each
 // grammar once and tag tokens with the same `@lezer/highlight` classes.
-const supportCache = new Map<string, LanguageSupport | null>()
+const lezerParserCache = new Map<string, Parser | null>()
 
 // Per language attribute: the prosemirror-highlight parser, derived from the
-// cached support, for the editor's decoration path.
+// cached Lezer parser, for the editor's decoration path.
 const parserCache = new Map<string, HighlightParser>()
 
-// `math` is not a @codemirror/language-data name: alias it to LaTeX (the
-// legacy stex mode) so the TeX source inside a math block gets highlighted.
-const LANGUAGE_ALIASES: Record<string, string> = { math: 'latex' }
-
-async function loadLanguageSupport(language: string): Promise<LanguageSupport | null> {
-  const cached = supportCache.get(language)
+async function loadLezerParser(language: string): Promise<Parser | null> {
+  const cached = lezerParserCache.get(language)
   if (cached !== undefined) return cached
 
-  const description = LanguageDescription.matchLanguageName(
-    languages,
-    LANGUAGE_ALIASES[language] ?? language,
-    true,
-  )
-  if (!description) {
-    supportCache.set(language, null)
-    return null
+  let lezerParser: Parser | null = null
+  try {
+    lezerParser = (await loadCodeBlockParser(language)) ?? null
+  } catch (error) {
+    console.error(`[meowdown] Failed to load language "${language}":`, error)
   }
 
-  let support = description.support
-  if (!support) {
-    try {
-      support = await description.load()
-    } catch (error) {
-      console.error(`[meowdown] Failed to load language "${language}":`, error)
-      supportCache.set(language, null)
-      return null
-    }
-  }
-
-  supportCache.set(language, support)
-  return support
+  lezerParserCache.set(language, lezerParser)
+  return lezerParser
 }
 
-function getParser(language: string, support: LanguageSupport): HighlightParser {
+function getParser(language: string, lezerParser: Parser): HighlightParser {
   const cached = parserCache.get(language)
   if (cached) return cached
   const parser = createParser({
-    parse: (options) => support.language.parser.parse(options.content),
+    parse: (options) => lezerParser.parse(options.content),
     highlighter: classHighlighter,
   })
   parserCache.set(language, parser)
@@ -66,18 +48,17 @@ const lazyParser: HighlightParser = (options) => {
   const language = options.language?.trim()
   if (!language) return []
 
-  const support = supportCache.get(language)
-  if (support === null) return []
-  if (support) return getParser(language, support)(options)
+  const lezerParser = lezerParserCache.get(language)
+  if (lezerParser === null) return []
+  if (lezerParser) return getParser(language, lezerParser)(options)
 
   // Not loaded yet: trigger the load and let the plugin re-run once it resolves.
-  return loadLanguageSupport(language).then(noop)
+  return loadLezerParser(language).then(noop)
 }
 
 /**
  * Adds syntax highlighting to `codeBlock` nodes, parsing each block with the
- * matching CodeMirror/Lezer grammar (loaded on demand from
- * `@codemirror/language-data`). Tokens are tagged with `@lezer/highlight`
+ * matching Lezer grammar (loaded on demand). Tokens are tagged with `@lezer/highlight`
  * `tok-*` classes; the default theme colors them per color scheme.
  */
 export function defineCodeBlockSyntaxHighlight(): Extension {
@@ -92,8 +73,8 @@ export function defineCodeBlockSyntaxHighlight(): Extension {
  */
 export type CodeToken = readonly [from: number, to: number, classes: string]
 
-function tokenize(code: string, support: LanguageSupport): CodeToken[] {
-  const tree = support.language.parser.parse(code)
+function tokenize(code: string, lezerParser: Parser): CodeToken[] {
+  const tree = lezerParser.parse(code)
   const tokens: CodeToken[] = []
   highlightTree(tree, classHighlighter, (from, to, classes) => {
     tokens.push([from, to, classes])
@@ -111,9 +92,9 @@ export function getCodeTokens(code: string, language: string): CodeToken[] | Pro
   const trimmed = language.trim()
   if (!trimmed) return []
 
-  const support = supportCache.get(trimmed)
-  if (support === null) return []
-  if (support) return tokenize(code, support)
+  const lezerParser = lezerParserCache.get(trimmed)
+  if (lezerParser === null) return []
+  if (lezerParser) return tokenize(code, lezerParser)
 
-  return loadLanguageSupport(trimmed).then((loaded) => (loaded ? tokenize(code, loaded) : []))
+  return loadLezerParser(trimmed).then((loaded) => (loaded ? tokenize(code, loaded) : []))
 }
