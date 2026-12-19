@@ -31,7 +31,7 @@
     "build": "cmk && tsdown"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@meowdown/core": "workspace:*",
     "@meowdown/embed": "workspace:*",
     "@meowdown/markdown": "workspace:*",
