@@ -1,4 +1,4 @@
-import type { RegisteredHighlighter, Theme, ThemedToken } from '@pierre/highlights/core'
+import type { ThemedToken } from '@pierre/highlights/core'
 import type { Extension } from '@prosekit/core'
 import { defineCodeBlockHighlight, type HighlightParser } from '@prosekit/extensions/code-block'
 import { createParser } from 'prosemirror-highlight/pierre-highlights'
@@ -6,58 +6,43 @@ import { createParser } from 'prosemirror-highlight/pierre-highlights'
 import { resolveCodeBlockLanguage } from './code-block-languages.ts'
 import type { NodeName } from './node-names.ts'
 
-/**
- * Maps syntax scopes to the `--meowdown-code-*` variables in `style.css`. A
- * scope without an entry uses its parent scope (`keyword.import` uses
- * `keyword`), then `foreground`.
- */
-const theme: Theme = {
-  name: 'meowdown',
-  appearance: 'light',
-  cssVariables: { prefix: '--meowdown-code-' },
-  style: {
-    foreground: 'foreground',
-    background: 'bg',
-    syntax: {
-      attribute: 'constant',
-      boolean: 'constant',
-      comment: { color: 'comment', font_style: 'italic' },
-      constant: 'constant',
-      constructor: 'type',
-      'diff.minus': 'deleted',
-      'diff.plus': 'inserted',
-      emphasis: { font_style: 'italic' },
-      'emphasis.strong': { font_weight: 600 },
-      enum: 'type',
-      function: 'function',
-      keyword: 'keyword',
-      link_uri: 'string',
-      namespace: 'type',
-      number: 'constant',
-      preproc: 'keyword',
-      selector: 'tag',
-      string: 'string',
-      tag: 'tag',
-      title: { color: 'heading', font_weight: 600 },
-      type: 'type',
-    },
-  },
+interface CodeHighlighter {
+  languages: ReadonlySet<string>
+  parser: HighlightParser
+  tokenize: (code: string, language: string) => CodeToken[]
 }
 
 // `undefined` until the first load settles, `null` when it failed. Shared by
 // the editor highlight plugin and the static `getCodeTokens` renderer.
-let highlighter: RegisteredHighlighter | null | undefined
-let highlighterParser: HighlightParser | undefined
+let highlighter: CodeHighlighter | null | undefined
 let loading: Promise<void> | undefined
+
+async function createCodeHighlighter(): Promise<CodeHighlighter> {
+  const [{ createHighlighter }, { langs }, { default: light }, { default: dark }] =
+    await Promise.all([
+      import('@pierre/highlights/core'),
+      import('@pierre/highlights/langs'),
+      import('@pierre/highlights/themes/ayu-light'),
+      import('@pierre/highlights/themes/one-dark-pro'),
+    ])
+  const themes = { light, dark }
+  const options = { themes, defaultColor: 'light-dark()' }
+  const registered = await createHighlighter({ langs, themes: [light, dark] })
+  return {
+    languages: new Set(registered.getLoadedLanguages()),
+    parser: createParser(registered, options),
+    tokenize: (code, language) => {
+      const { tokens } = registered.codeToTokens(code, { ...options, lang: language })
+      return tokens
+        .flat()
+        .map((token) => [token.offset, token.offset + token.content.length, getTokenStyle(token)])
+    },
+  }
+}
 
 async function loadHighlighter(): Promise<void> {
   try {
-    const [{ createHighlighter }, { langs }] = await Promise.all([
-      import('@pierre/highlights/core'),
-      import('@pierre/highlights/langs'),
-    ])
-    highlighter = await createHighlighter({ langs, themes: [theme] })
-    highlighterParser = createParser(highlighter, { theme })
+    highlighter = await createCodeHighlighter()
   } catch (error) {
     console.error('[meowdown] Failed to load the syntax highlighter:', error)
     highlighter = null
@@ -74,15 +59,15 @@ const lazyParser: HighlightParser = (options) => {
   if (!language || highlighter === null) return []
 
   // Not loaded yet: trigger the load and let the plugin re-run once it resolves.
-  if (!highlighter || !highlighterParser) return ensureHighlighter()
+  if (!highlighter) return ensureHighlighter()
 
-  if (!highlighter.getLoadedLanguages().includes(language)) return []
-  return highlighterParser({ ...options, language })
+  if (!highlighter.languages.has(language)) return []
+  return highlighter.parser({ ...options, language })
 }
 
 /**
  * Adds syntax highlighting to `codeBlock` nodes with `@pierre/highlights`,
- * loaded on demand. Token colors are the `--meowdown-code-*` CSS variables.
+ * loaded on demand. Token colors follow the page's `color-scheme`.
  *
  * The lexers are WebAssembly. A page with a Content Security Policy needs
  * `'wasm-unsafe-eval'` in `script-src`; without it, code stays plain.
@@ -99,10 +84,10 @@ export function defineCodeBlockSyntaxHighlight(): Extension {
  * properties.
  */
 export interface CodeTokenStyle {
-  color?: string
-  fontStyle?: 'italic'
-  fontWeight?: 'bold'
-  textDecoration?: 'line-through'
+  color?: string | undefined
+  fontStyle?: string | undefined
+  fontWeight?: string | undefined
+  textDecoration?: string | undefined
 }
 
 /**
@@ -110,21 +95,17 @@ export interface CodeTokenStyle {
  */
 export type CodeToken = readonly [from: number, to: number, style: CodeTokenStyle]
 
-function getTokenStyle({ color, fontStyle = 0 }: ThemedToken): CodeTokenStyle {
-  const style: CodeTokenStyle = {}
-  if (color) style.color = color
-  if (fontStyle & 1) style.fontStyle = 'italic'
-  if (fontStyle & 2) style.fontWeight = 'bold'
-  if (fontStyle & 8) style.textDecoration = 'line-through'
-  return style
+function getTokenStyle({ htmlStyle = {} }: ThemedToken): CodeTokenStyle {
+  return {
+    color: htmlStyle['color'],
+    fontStyle: htmlStyle['font-style'],
+    fontWeight: htmlStyle['font-weight'],
+    textDecoration: htmlStyle['text-decoration'],
+  }
 }
 
 function tokenize(code: string, language: string): CodeToken[] {
-  if (!highlighter?.getLoadedLanguages().includes(language)) return []
-  const { tokens } = highlighter.codeToTokens(code, { lang: language, theme })
-  return tokens
-    .flat()
-    .map((token) => [token.offset, token.offset + token.content.length, getTokenStyle(token)])
+  return highlighter?.languages.has(language) ? highlighter.tokenize(code, language) : []
 }
 
 /**

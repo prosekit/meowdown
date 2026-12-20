@@ -96,7 +96,7 @@ describe('dollar fence rules', () => {
   })
 })
 
-const codeTokens = page.locate('.ProseMirror pre code span[style*="--meowdown-code-"]')
+const codeTokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
 
 describe('typing over code block selections', () => {
   it('keeps the typed text over a partial selection', async () => {

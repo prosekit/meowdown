@@ -494,7 +494,7 @@ describe('MarkdownView', () => {
   it('highlights a code block with syntax tokens', async () => {
     await renderView('```rust\nfn main() {}\n```')
     await expect
-      .element(view.locate('pre code span[style*="--meowdown-code-"]').first(), { timeout: 15000 })
+      .element(view.locate('pre code span[style*="light-dark("]').first(), { timeout: 15000 })
       .toBeInTheDocument()
   })
 
