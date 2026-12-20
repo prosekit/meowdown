@@ -1,45 +1,155 @@
-import { languages } from '@codemirror/language-data'
-
 export type LanguageItem = {
   label: string
   value: string
 }
 
-const excludeLanguages = new Set([
-  // Uncommon languages
-  'MscGen',
-  'Xù',
-  'MsGenny',
-  'Angular Template',
-  'Brainfuck',
-  'Esper',
-  'Oz',
-  'Factor',
-  'Squirrel',
-  'Yacas',
-  'mIRC',
-  'FCL',
-  'ECL',
-  'MUMPS',
-  'Pig',
-  'Asterisk',
-  'Z80',
-
-  // Replaced by 'Math'
-  'Mathematica',
-])
-
-const extraLanguages = [
-  { label: 'Plain text', value: '' },
-  { label: 'Math', value: 'math' },
-  { label: 'Mermaid', value: 'mermaid' },
-]
-
 /**
  * A list of languages for code block syntax-highlight.
  */
-export const codeBlockLanguages: ReadonlyArray<LanguageItem> = languages
-  .map((language) => ({ label: language.name, value: language.name.toLowerCase() }))
-  .filter((language) => !excludeLanguages.has(language.label))
-  .concat(extraLanguages)
-  .sort((a, b) => a.label.localeCompare(b.label))
+export const codeBlockLanguages: ReadonlyArray<LanguageItem> = [
+  { label: 'APL', value: 'apl' },
+  { label: 'Astro', value: 'astro' },
+  { label: 'C', value: 'c' },
+  { label: 'C#', value: 'c#' },
+  { label: 'C++', value: 'c++' },
+  { label: 'Clojure', value: 'clojure' },
+  { label: 'ClojureScript', value: 'clojurescript' },
+  { label: 'Closure Stylesheets (GSS)', value: 'closure stylesheets (gss)' },
+  { label: 'CMake', value: 'cmake' },
+  { label: 'Cobol', value: 'cobol' },
+  { label: 'CoffeeScript', value: 'coffeescript' },
+  { label: 'Common Lisp', value: 'common lisp' },
+  { label: 'CQL', value: 'cql' },
+  { label: 'Crystal', value: 'crystal' },
+  { label: 'CSS', value: 'css' },
+  { label: 'Cypher', value: 'cypher' },
+  { label: 'Cython', value: 'cython' },
+  { label: 'D', value: 'd' },
+  { label: 'Dart', value: 'dart' },
+  { label: 'diff', value: 'diff' },
+  { label: 'Dockerfile', value: 'dockerfile' },
+  { label: 'DTD', value: 'dtd' },
+  { label: 'edn', value: 'edn' },
+  { label: 'Elixir', value: 'elixir' },
+  { label: 'Elm', value: 'elm' },
+  { label: 'Erlang', value: 'erlang' },
+  { label: 'F#', value: 'f#' },
+  { label: 'Fortran', value: 'fortran' },
+  { label: 'Gas', value: 'gas' },
+  { label: 'Gherkin', value: 'gherkin' },
+  { label: 'Go', value: 'go' },
+  { label: 'GraphQL', value: 'graphql' },
+  { label: 'Groovy', value: 'groovy' },
+  { label: 'Handlebars', value: 'handlebars' },
+  { label: 'Haskell', value: 'haskell' },
+  { label: 'Haxe', value: 'haxe' },
+  { label: 'HTML', value: 'html' },
+  { label: 'HTTP', value: 'http' },
+  { label: 'HXML', value: 'hxml' },
+  { label: 'INI', value: 'ini' },
+  { label: 'Java', value: 'java' },
+  { label: 'JavaScript', value: 'javascript' },
+  { label: 'Jinja', value: 'jinja' },
+  { label: 'JSON', value: 'json' },
+  { label: 'JSON-LD', value: 'json-ld' },
+  { label: 'JSX', value: 'jsx' },
+  { label: 'Julia', value: 'julia' },
+  { label: 'Kotlin', value: 'kotlin' },
+  { label: 'LaTeX', value: 'latex' },
+  { label: 'LESS', value: 'less' },
+  { label: 'Liquid', value: 'liquid' },
+  { label: 'Lua', value: 'lua' },
+  { label: 'Makefile', value: 'makefile' },
+  { label: 'MariaDB SQL', value: 'mariadb sql' },
+  { label: 'Markdown', value: 'markdown' },
+  { label: 'Math', value: 'math' },
+  { label: 'MDX', value: 'mdx' },
+  { label: 'Mermaid', value: 'mermaid' },
+  { label: 'MS SQL', value: 'ms sql' },
+  { label: 'MySQL', value: 'mysql' },
+  { label: 'Nginx', value: 'nginx' },
+  { label: 'Nix', value: 'nix' },
+  { label: 'NSIS', value: 'nsis' },
+  { label: 'NTriples', value: 'ntriples' },
+  { label: 'Objective-C', value: 'objective-c' },
+  { label: 'Objective-C++', value: 'objective-c++' },
+  { label: 'OCaml', value: 'ocaml' },
+  { label: 'Octave', value: 'octave' },
+  { label: 'Pascal', value: 'pascal' },
+  { label: 'Perl', value: 'perl' },
+  { label: 'PHP', value: 'php' },
+  { label: 'Plain text', value: '' },
+  { label: 'PLSQL', value: 'plsql' },
+  { label: 'PostgreSQL', value: 'postgresql' },
+  { label: 'PowerShell', value: 'powershell' },
+  { label: 'Prisma', value: 'prisma' },
+  { label: 'Properties files', value: 'properties files' },
+  { label: 'ProtoBuf', value: 'protobuf' },
+  { label: 'Pug', value: 'pug' },
+  { label: 'Puppet', value: 'puppet' },
+  { label: 'Python', value: 'python' },
+  { label: 'R', value: 'r' },
+  { label: 'Ruby', value: 'ruby' },
+  { label: 'Rust', value: 'rust' },
+  { label: 'SAS', value: 'sas' },
+  { label: 'Sass', value: 'sass' },
+  { label: 'Scala', value: 'scala' },
+  { label: 'Scheme', value: 'scheme' },
+  { label: 'SCSS', value: 'scss' },
+  { label: 'Shell', value: 'shell' },
+  { label: 'Smalltalk', value: 'smalltalk' },
+  { label: 'SPARQL', value: 'sparql' },
+  { label: 'SQL', value: 'sql' },
+  { label: 'SQLite', value: 'sqlite' },
+  { label: 'sTeX', value: 'stex' },
+  { label: 'Stylus', value: 'stylus' },
+  { label: 'Svelte', value: 'svelte' },
+  { label: 'Swift', value: 'swift' },
+  { label: 'SystemVerilog', value: 'systemverilog' },
+  { label: 'Tcl', value: 'tcl' },
+  { label: 'Terraform', value: 'terraform' },
+  { label: 'TOML', value: 'toml' },
+  { label: 'TSX', value: 'tsx' },
+  { label: 'Turtle', value: 'turtle' },
+  { label: 'TypeScript', value: 'typescript' },
+  { label: 'VB.NET', value: 'vb.net' },
+  { label: 'VBScript', value: 'vbscript' },
+  { label: 'Verilog', value: 'verilog' },
+  { label: 'VHDL', value: 'vhdl' },
+  { label: 'Vue', value: 'vue' },
+  { label: 'WebAssembly', value: 'webassembly' },
+  { label: 'XML', value: 'xml' },
+  { label: 'YAML', value: 'yaml' },
+  { label: 'Zig', value: 'zig' },
+]
+
+// Language names that `@pierre/highlights` lists under another name.
+const LANGUAGE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['clojurescript', 'clojure'],
+  ['closure stylesheets (gss)', 'css'],
+  ['common lisp', 'common-lisp'],
+  ['cython', 'python'],
+  ['dtd', 'xml'],
+  ['gas', 'asm'],
+  ['json-ld', 'json'],
+  ['mariadb sql', 'sql'],
+  ['math', 'latex'],
+  ['ms sql', 'sql'],
+  ['mysql', 'sql'],
+  ['ntriples', 'turtle'],
+  ['objective-c++', 'objective-cpp'],
+  ['postgresql', 'sql'],
+  ['properties files', 'properties'],
+  ['sqlite', 'sql'],
+  ['stex', 'latex'],
+  ['vb.net', 'vbnet'],
+  ['webassembly', 'wasm'],
+])
+
+/**
+ * Get the `@pierre/highlights` name of a code block language.
+ */
+export function resolveCodeBlockLanguage(language: string): string {
+  const name = language.trim().toLowerCase()
+  return LANGUAGE_ALIASES.get(name) ?? name
+}

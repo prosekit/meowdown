@@ -9,30 +9,38 @@ describe('defineCodeBlockSyntaxHighlight', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock({ language: 'js' }, 'const answer = 42')))
-    const selector = '.ProseMirror pre code [class*="tok-"]'
+    const selector = '.ProseMirror pre code span[style*="--meowdown-code-"]'
     const locator = page.locate(selector).first()
     await expect.element(locator, { timeout: 15000 }).toBeInTheDocument()
-    expect(formatHTML(fixture.dom.innerHTML)).toMatchInlineSnapshot(`
+    const code = page.locate('.ProseMirror pre code').element()
+    expect(formatHTML(code.outerHTML)).toMatchInlineSnapshot(`
       "
-      <pre
-        data-code-block
-        data-language="js"
-      >
-        <code class="language-js">
-          <span class="tok-keyword">
-            const
-          </span>
-          <span class="tok-variableName tok-definition">
-            answer
-          </span>
-          <span class="tok-operator">
-            =
-          </span>
-          <span class="tok-number">
-            42
-          </span>
-        </code>
-      </pre>
+      <code class="language-js">
+        <span
+          class="pierre-highlights"
+          style="color: var(--meowdown-code-keyword);"
+        >
+          const
+        </span>
+        <span
+          class="pierre-highlights"
+          style="color: var(--meowdown-code-foreground);"
+        >
+          answer
+        </span>
+        <span
+          class="pierre-highlights"
+          style="color: var(--meowdown-code-foreground);"
+        >
+          =
+        </span>
+        <span
+          class="pierre-highlights"
+          style="color: var(--meowdown-code-constant);"
+        >
+          42
+        </span>
+      </code>
       "
     `)
   })

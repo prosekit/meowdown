@@ -16,7 +16,7 @@ import type { EditorHandle } from './types.ts'
 const selector = page.getByTestId('code-block-language')
 const search = page.getByTestId('code-block-language-search')
 const copyButton = page.getByTestId('code-block-copy')
-const tokens = page.locate('.ProseMirror pre code [class*="tok-"]')
+const tokens = page.locate('.ProseMirror pre code span[style*="--meowdown-code-"]')
 
 const CODE_BLOCK_MD = '```rust\nfn main() {}\n```'
 

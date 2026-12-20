@@ -8,7 +8,7 @@ import { findNativeCaretRect } from './caret-rect.ts'
 const caret = page.getByTestId('virtual-caret')
 const pmRoot = page.locate('.ProseMirror')
 const codeBlock = pmRoot.locate('pre code')
-const codeToken = codeBlock.locate('[class*="tok-"]').first()
+const codeToken = codeBlock.locate('span[style*="--meowdown-code-"]').first()
 const paragraph = pmRoot.locate('p').first()
 
 const RUST = ['let y = {', '    let x = 3;', '    x + 1', '};'].join('\n')

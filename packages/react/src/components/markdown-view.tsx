@@ -619,10 +619,10 @@ function renderTokens(code: string, tokens: readonly CodeToken[]): ReactNode {
   const out: ReactNode[] = []
   let pos = 0
   let index = 0
-  for (const [from, to, classes] of tokens) {
+  for (const [from, to, style] of tokens) {
     if (from > pos) out.push(<Fragment key={`gap-${index}`}>{code.slice(pos, from)}</Fragment>)
     out.push(
-      <span key={index} className={classes}>
+      <span key={index} style={style}>
         {code.slice(from, to)}
       </span>,
     )

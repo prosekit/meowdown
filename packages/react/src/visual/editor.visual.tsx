@@ -67,7 +67,7 @@ async function waitForImages(count: number) {
 
 async function waitForCodeTokens() {
   await expect
-    .element(pmRoot.locate('pre code [class*="tok-"]').first(), { timeout: 15000 })
+    .element(pmRoot.locate('pre code span[style*="--meowdown-code-"]').first(), { timeout: 15000 })
     .toBeInTheDocument()
 }
 
