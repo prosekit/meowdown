@@ -9,22 +9,42 @@ import { useEffect, useState } from 'react'
  * `Promise` on every render never settles.
  */
 export function useMaybePromise<T>(input: T | Promise<T>): T | undefined {
-  const [settled, setSettled] = useState<{ input: Promise<T>; value: T } | null>(null)
+  const [settled, setSettled] = useState<{ promise: Promise<T>; value: T } | null>(null)
+
+  let inputPromise: Promise<T> | undefined
+  let inputValue: T | undefined
+  if (input instanceof Promise) {
+    inputPromise = input
+  } else {
+    inputValue = input
+  }
+
   useEffect(() => {
-    if (!(input instanceof Promise)) return
+    if (!inputPromise) {
+      return
+    }
     let active = true
-    input.then(
+    inputPromise.then(
       (value) => {
-        if (active) setSettled({ input, value })
+        if (active) {
+          setSettled({ promise: inputPromise, value })
+        }
       },
       (error: unknown) => {
-        if (active) console.warn('[meowdown] useMaybePromise input rejected:', error)
+        if (active) {
+          console.warn('[meowdown] useMaybePromise input rejected:', error)
+        }
       },
     )
     return () => {
       active = false
     }
-  }, [input])
-  if (!(input instanceof Promise)) return input
-  return settled?.input === input ? settled.value : undefined
+  }, [inputPromise])
+  if (inputValue !== undefined) {
+    return inputValue
+  }
+  if (settled && settled.promise === inputPromise) {
+    return settled.value
+  }
+  return undefined
 }

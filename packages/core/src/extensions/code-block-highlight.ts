@@ -59,13 +59,6 @@ const lazyParser: HighlightParser = (options) => {
   return highlighter.parser({ ...options, language })
 }
 
-/**
- * Adds syntax highlighting to `codeBlock` nodes with `@pierre/highlights`,
- * loaded on demand. Token colors follow the page's `color-scheme`.
- *
- * The lexers are WebAssembly. A page with a Content Security Policy needs
- * `'wasm-unsafe-eval'` in `script-src`; without it, code stays plain.
- */
 export function defineCodeBlockSyntaxHighlight(): Extension {
   return defineCodeBlockHighlight({
     parser: lazyParser,
