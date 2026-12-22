@@ -1,4 +1,4 @@
-import type { RenderOptions } from 'pele'
+import type { RenderOptions } from 'pele' // FIXME: re-export type from 'pele-chunk.ts' instead of importing it directly from 'pele'
 import {
   useId,
   useLayoutEffect,
