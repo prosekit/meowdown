@@ -1,6 +1,6 @@
-import { createHighlighter } from '@pierre/highlights/core'
-import { langs } from '@pierre/highlights/langs'
 import { describe, expect, it } from 'vitest'
+
+import { createHighlighter, langs } from '../import-chunks/pierre-highlights-chunk.ts'
 
 import { codeBlockLanguages, resolveCodeBlockLanguage } from './code-block-languages.ts'
 

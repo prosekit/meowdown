@@ -1,7 +1,8 @@
-import type { ThemedToken } from '@pierre/highlights/core'
 import type { Extension } from '@prosekit/core'
 import { defineCodeBlockHighlight, type HighlightParser } from '@prosekit/extensions/code-block'
 import { createParser } from 'prosemirror-highlight/pierre-highlights'
+
+import type { ThemedToken } from '../import-chunks/pierre-highlights-chunk.ts'
 
 import { resolveCodeBlockLanguage } from './code-block-languages.ts'
 import type { NodeName } from './node-names.ts'
@@ -18,7 +19,8 @@ let highlighter: CodeHighlighter | null | undefined
 let loading: Promise<void> | undefined
 
 async function createCodeHighlighter(): Promise<CodeHighlighter> {
-  const { createHighlighter, langs, light, dark } = await import('./code-block-highlight-chunk.ts')
+  const { createHighlighter, langs, light, dark } =
+    await import('../import-chunks/pierre-highlights-chunk.ts')
   const themes = { light, dark }
   const options = { themes, defaultColor: 'light-dark()' }
   const registered = await createHighlighter({ langs, themes: [light, dark] })

@@ -1,4 +1,4 @@
-import type { KaTeXRender } from './katex-chunk.ts'
+import type { KaTeXRender } from '../import-chunks/katex-chunk.ts'
 
 export type { KaTeXRender }
 
@@ -9,7 +9,7 @@ let katexRenderPromise: Promise<KaTeXRender> | undefined
  * contain no math, so the library stays out of the initial bundle.
  */
 export function loadKaTeX(): Promise<KaTeXRender> {
-  katexRenderPromise ??= import('./katex-chunk.ts').then((module) => module.render)
+  katexRenderPromise ??= import('../import-chunks/katex-chunk.ts').then((module) => module.render)
   return katexRenderPromise
 }
 
