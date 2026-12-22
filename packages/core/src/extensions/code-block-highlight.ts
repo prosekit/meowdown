@@ -18,13 +18,7 @@ let highlighter: CodeHighlighter | null | undefined
 let loading: Promise<void> | undefined
 
 async function createCodeHighlighter(): Promise<CodeHighlighter> {
-  const [{ createHighlighter }, { langs }, { default: light }, { default: dark }] =
-    await Promise.all([
-      import('@pierre/highlights/core'),
-      import('@pierre/highlights/langs'),
-      import('@pierre/highlights/themes/ayu-light'),
-      import('@pierre/highlights/themes/one-dark-pro'),
-    ])
+  const { createHighlighter, langs, light, dark } = await import('./code-block-highlight-chunk.ts')
   const themes = { light, dark }
   const options = { themes, defaultColor: 'light-dark()' }
   const registered = await createHighlighter({ langs, themes: [light, dark] })
