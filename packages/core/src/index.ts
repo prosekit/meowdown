@@ -20,6 +20,7 @@ export {
   defineCodeBlockSyntaxHighlight,
   getCodeTokens,
   type CodeToken,
+  type CodeTokenStyle,
 } from './extensions/code-block-highlight.ts'
 export { codeBlockLanguages, type LanguageItem } from './extensions/code-block-languages.ts'
 export type { CodeBlockFenceStyle, MeowdownCodeBlockAttrs } from './extensions/code-block.ts'

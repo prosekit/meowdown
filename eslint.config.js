@@ -47,5 +47,23 @@ export default defineESLintConfig(
       'react-hooks/todo': 'error',
     },
   },
+  {
+    files: ['**/*.ts', '**/*.tsx'],
+    ignores: ['packages/*/src/import-chunks/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(@pierre/highlights|dompurify|katex|pele)(/|$)',
+              message:
+                'Import this library only in `src/import-chunks/`, and load the chunk with `import()`.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   meowdownConfig,
 )

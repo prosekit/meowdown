@@ -1,85 +1,66 @@
-import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
-import { classHighlighter, highlightTree } from '@lezer/highlight'
-import { noop } from '@ocavue/utils'
 import type { Extension } from '@prosekit/core'
 import { defineCodeBlockHighlight, type HighlightParser } from '@prosekit/extensions/code-block'
-import { createParser } from 'prosemirror-highlight/lezer'
+import { createParser } from 'prosemirror-highlight/pierre-highlights'
 
+import type { ThemedToken } from '../import-chunks/pierre-highlights-chunk.ts'
+
+import { resolveCodeBlockLanguage } from './code-block-languages.ts'
 import type { NodeName } from './node-names.ts'
 
-// Per language attribute: the loaded CodeMirror/Lezer support, or `null` once we
-// know the language is unsupported so we stop retrying it. Shared by the editor
-// highlight plugin and the static `getCodeTokens` renderer, so both load each
-// grammar once and tag tokens with the same `@lezer/highlight` classes.
-const supportCache = new Map<string, LanguageSupport | null>()
-
-// Per language attribute: the prosemirror-highlight parser, derived from the
-// cached support, for the editor's decoration path.
-const parserCache = new Map<string, HighlightParser>()
-
-// `math` is not a @codemirror/language-data name: alias it to LaTeX (the
-// legacy stex mode) so the TeX source inside a math block gets highlighted.
-const LANGUAGE_ALIASES: Record<string, string> = { math: 'latex' }
-
-async function loadLanguageSupport(language: string): Promise<LanguageSupport | null> {
-  const cached = supportCache.get(language)
-  if (cached !== undefined) return cached
-
-  const description = LanguageDescription.matchLanguageName(
-    languages,
-    LANGUAGE_ALIASES[language] ?? language,
-    true,
-  )
-  if (!description) {
-    supportCache.set(language, null)
-    return null
-  }
-
-  let support = description.support
-  if (!support) {
-    try {
-      support = await description.load()
-    } catch (error) {
-      console.error(`[meowdown] Failed to load language "${language}":`, error)
-      supportCache.set(language, null)
-      return null
-    }
-  }
-
-  supportCache.set(language, support)
-  return support
+interface CodeHighlighter {
+  languages: ReadonlySet<string>
+  parser: HighlightParser
+  tokenize: (code: string, language: string) => CodeToken[]
 }
 
-function getParser(language: string, support: LanguageSupport): HighlightParser {
-  const cached = parserCache.get(language)
-  if (cached) return cached
-  const parser = createParser({
-    parse: (options) => support.language.parser.parse(options.content),
-    highlighter: classHighlighter,
-  })
-  parserCache.set(language, parser)
-  return parser
+// `undefined` until the first load settles, `null` when it failed. Shared by
+// the editor highlight plugin and the static `getCodeTokens` renderer.
+let highlighter: CodeHighlighter | null | undefined
+let loading: Promise<void> | undefined
+
+async function createCodeHighlighter(): Promise<CodeHighlighter> {
+  const { createHighlighter, langs, light, dark } =
+    await import('../import-chunks/pierre-highlights-chunk.ts')
+  const themes = { light, dark }
+  const options = { themes, defaultColor: 'light-dark()' }
+  const registered = await createHighlighter({ langs, themes: [light, dark] })
+  return {
+    languages: new Set(registered.getLoadedLanguages()),
+    parser: createParser(registered, options),
+    tokenize: (code, language) => {
+      const { tokens } = registered.codeToTokens(code, { ...options, lang: language })
+      return tokens
+        .flat()
+        .map((token) => [token.offset, token.offset + token.content.length, getTokenStyle(token)])
+    },
+  }
+}
+
+async function loadHighlighter(): Promise<void> {
+  try {
+    highlighter = await createCodeHighlighter()
+  } catch (error) {
+    console.error('[meowdown] Failed to load the syntax highlighter:', error)
+    highlighter = null
+  }
+}
+
+function ensureHighlighter(): Promise<void> {
+  loading ??= loadHighlighter()
+  return loading
 }
 
 const lazyParser: HighlightParser = (options) => {
-  const language = options.language?.trim()
-  if (!language) return []
-
-  const support = supportCache.get(language)
-  if (support === null) return []
-  if (support) return getParser(language, support)(options)
+  const language = resolveCodeBlockLanguage(options.language ?? '')
+  if (!language || highlighter === null) return []
 
   // Not loaded yet: trigger the load and let the plugin re-run once it resolves.
-  return loadLanguageSupport(language).then(noop)
+  if (!highlighter) return ensureHighlighter()
+
+  if (!highlighter.languages.has(language)) return []
+  return highlighter.parser({ ...options, language })
 }
 
-/**
- * Adds syntax highlighting to `codeBlock` nodes, parsing each block with the
- * matching CodeMirror/Lezer grammar (loaded on demand from
- * `@codemirror/language-data`). Tokens are tagged with `@lezer/highlight`
- * `tok-*` classes; the default theme colors them per color scheme.
- */
 export function defineCodeBlockSyntaxHighlight(): Extension {
   return defineCodeBlockHighlight({
     parser: lazyParser,
@@ -88,32 +69,43 @@ export function defineCodeBlockSyntaxHighlight(): Extension {
 }
 
 /**
- * A highlighted span of code: `[from, to)` carries the `@lezer/highlight` classes.
+ * The inline style of a code token. The keys match the DOM and React `style`
+ * properties.
  */
-export type CodeToken = readonly [from: number, to: number, classes: string]
-
-function tokenize(code: string, support: LanguageSupport): CodeToken[] {
-  const tree = support.language.parser.parse(code)
-  const tokens: CodeToken[] = []
-  highlightTree(tree, classHighlighter, (from, to, classes) => {
-    tokens.push([from, to, classes])
-  })
-  return tokens
+export interface CodeTokenStyle {
+  color?: string | undefined
+  fontStyle?: string | undefined
+  fontWeight?: string | undefined
+  textDecoration?: string | undefined
 }
 
 /**
- * Highlight `code` in `language` into `tok-*` token spans, the same classes the
- * editor's decorations use. Returns synchronously when the grammar is already
- * loaded (the common path, no render flash), and a `Promise` only when a grammar
- * must load on demand. Returns `[]` for an empty or unsupported language.
+ * A highlighted span of code: `[from, to)` carries the inline style.
+ */
+export type CodeToken = readonly [from: number, to: number, style: CodeTokenStyle]
+
+function getTokenStyle({ htmlStyle = {} }: ThemedToken): CodeTokenStyle {
+  return {
+    color: htmlStyle['color'],
+    fontStyle: htmlStyle['font-style'],
+    fontWeight: htmlStyle['font-weight'],
+    textDecoration: htmlStyle['text-decoration'],
+  }
+}
+
+function tokenize(code: string, language: string): CodeToken[] {
+  return highlighter?.languages.has(language) ? highlighter.tokenize(code, language) : []
+}
+
+/**
+ * Highlight `code` in `language` into styled token spans, with the same colors
+ * as the editor's decorations. Returns synchronously when the highlighter is
+ * already loaded (the common path, no render flash), and a `Promise` only when
+ * it must load on demand. Returns `[]` for an empty or unsupported language.
  */
 export function getCodeTokens(code: string, language: string): CodeToken[] | Promise<CodeToken[]> {
-  const trimmed = language.trim()
-  if (!trimmed) return []
-
-  const support = supportCache.get(trimmed)
-  if (support === null) return []
-  if (support) return tokenize(code, support)
-
-  return loadLanguageSupport(trimmed).then((loaded) => (loaded ? tokenize(code, loaded) : []))
+  const resolved = resolveCodeBlockLanguage(language)
+  if (!resolved || highlighter === null) return []
+  if (highlighter) return tokenize(code, resolved)
+  return ensureHighlighter().then(() => tokenize(code, resolved))
 }

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 
-import type { MermaidRenderer } from './pele-chunk.ts'
+import type { MermaidRenderer } from '../import-chunks/mermaid-chunk.ts'
 
 export { type MermaidRenderer }
 
 let pelePromise: Promise<MermaidRenderer> | undefined
 
 function loadPele(): Promise<MermaidRenderer> {
-  pelePromise ??= import('./pele-chunk.ts')
+  pelePromise ??= import('../import-chunks/mermaid-chunk.ts')
     .then((module) => module.renderMermaid)
     .catch((error) => {
       console.error('[meowdown] Failed to load pele.', error)

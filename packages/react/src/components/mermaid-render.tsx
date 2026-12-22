@@ -1,4 +1,3 @@
-import type { RenderOptions } from 'pele'
 import {
   useId,
   useLayoutEffect,
@@ -9,6 +8,7 @@ import {
 } from 'react'
 
 import type { MermaidRenderer } from '../hooks/use-pele.ts'
+import type { RenderOptions } from '../import-chunks/mermaid-chunk.ts'
 
 interface MermaidRenderProps {
   renderer: MermaidRenderer

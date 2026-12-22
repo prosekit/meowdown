@@ -1,4 +1,3 @@
-import { formatHTML } from 'diffable-html-snapshot'
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 
@@ -9,32 +8,11 @@ describe('defineCodeBlockSyntaxHighlight', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock({ language: 'js' }, 'const answer = 42')))
-    const selector = '.ProseMirror pre code [class*="tok-"]'
+    const selector = '.ProseMirror pre code span[style*="light-dark("]'
     const locator = page.locate(selector).first()
     await expect.element(locator, { timeout: 15000 }).toBeInTheDocument()
-    expect(formatHTML(fixture.dom.innerHTML)).toMatchInlineSnapshot(`
-      "
-      <pre
-        data-code-block
-        data-language="js"
-      >
-        <code class="language-js">
-          <span class="tok-keyword">
-            const
-          </span>
-          <span class="tok-variableName tok-definition">
-            answer
-          </span>
-          <span class="tok-operator">
-            =
-          </span>
-          <span class="tok-number">
-            42
-          </span>
-        </code>
-      </pre>
-      "
-    `)
+    const tokens = page.locate('.ProseMirror pre code span').elements()
+    expect(tokens.map((token) => token.textContent)).toEqual(['const ', 'answer ', '= ', '42'])
   })
 
   it('does not crash on an unknown language and leaves the text intact', async () => {
