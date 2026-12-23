@@ -25,16 +25,16 @@ catalog:
   '@lezer/markdown': ^1.8.3
   '@ocavue/eslint-config': ^4.27.1
   '@ocavue/tsconfig': ^0.7.1
-  '@ocavue/utils': ^1.13.0
+  '@ocavue/utils': ^1.14.0
   '@pierre/highlights': ^0.7.0
   '@post-embed/exporter': ^0.5.0
   '@post-embed/schema': ^0.5.2
   '@post-embed/types': ^0.5.0
   '@prosekit/core': ^0.13.8
-  '@prosekit/extensions': ^0.18.13
+  '@prosekit/extensions': ^0.18.14
   '@prosekit/pm': ^0.1.23
-  '@prosekit/react': ^0.9.8
-  '@prosekit/web': ^0.10.8
+  '@prosekit/react': ^0.9.9
+  '@prosekit/web': ^0.10.9
   '@tailwindcss/vite': ^4.3.5
   '@tsdown/css': ^0.23.10
   '@types/hast': ^3.0.5
@@ -122,13 +122,13 @@ minimumReleaseAgeExclude:
   - '@aria-ui/*'
   - '@prosemirror-adapter/*'
   - '@post-embed/*'
-  - prosemirror-view
   - eslint-plugin-ocavue
   - vitest-browser-commands
   - prosemirror-flat-list
   - prosemirror-safari-ime-span
   - prosemirror-highlight
-  - eslint-plugin-unicorn@81.0.2
+  - prosemirror-drop-indicator
+  - prosemirror-view
 
 allowBuilds:
   esbuild: false
