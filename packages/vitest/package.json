@@ -15,12 +15,12 @@
     "./setup-webkit": "./src/setup-webkit.ts"
   },
   "devDependencies": {
-    "@ocavue/tsconfig": "^0.7.1",
-    "@ocavue/utils": "^1.13.0",
-    "@prosekit/pm": "^0.1.23",
-    "@vitest/browser-playwright": "^5.1.2",
-    "pure-rand": "^8.4.2",
-    "vitest": "^5.1.2",
-    "vitest-browser-commands": "^0.5.0"
+    "@ocavue/tsconfig": "catalog:",
+    "@ocavue/utils": "catalog:",
+    "@prosekit/pm": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "pure-rand": "catalog:",
+    "vitest": "catalog:",
+    "vitest-browser-commands": "catalog:"
   }
 }

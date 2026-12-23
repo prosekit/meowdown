@@ -40,18 +40,18 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@aria-ui/core": "^0.2.1",
-    "@post-embed/schema": "^0.5.2",
-    "@post-embed/types": "^0.5.0",
-    "crelt": "^1.0.7"
+    "@aria-ui/core": "catalog:",
+    "@post-embed/schema": "catalog:",
+    "@post-embed/types": "catalog:",
+    "crelt": "catalog:"
   },
   "devDependencies": {
     "@meowdown/vitest": "workspace:*",
-    "@ocavue/tsconfig": "^0.7.1",
-    "@ocavue/utils": "^1.13.0",
-    "@vitest/browser-playwright": "^5.1.2",
-    "tsdown": "^0.23.10",
-    "vitest": "^5.1.2"
+    "@ocavue/tsconfig": "catalog:",
+    "@ocavue/utils": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "tsdown": "catalog:",
+    "vitest": "catalog:"
   },
   "publishConfig": {
     "exports": {
