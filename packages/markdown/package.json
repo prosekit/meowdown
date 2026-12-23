@@ -24,17 +24,17 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@lezer/common": "^1.5.7",
-    "@lezer/markdown": "^1.8.3",
-    "@post-embed/schema": "^0.5.2"
+    "@lezer/common": "catalog:",
+    "@lezer/markdown": "catalog:",
+    "@post-embed/schema": "catalog:"
   },
   "devDependencies": {
     "@meowdown/vitest": "workspace:*",
-    "@ocavue/tsconfig": "^0.7.1",
-    "commonmark.json": "^0.31.0",
-    "dedent": "^1.7.2",
-    "tsdown": "^0.23.10",
-    "vitest": "^5.1.2"
+    "@ocavue/tsconfig": "catalog:",
+    "commonmark.json": "catalog:",
+    "dedent": "catalog:",
+    "tsdown": "catalog:",
+    "vitest": "catalog:"
   },
   "publishConfig": {
     "exports": {
