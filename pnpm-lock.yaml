@@ -439,8 +439,8 @@ catalogs:
       specifier: ^4.3.5
       version: 4.3.5
     tinyexec:
-      specifier: ^1.4.0
-      version: 1.6.0
+      specifier: 1.5.1
+      version: 1.5.1
     tsdown:
       specifier: ^0.23.10
       version: 0.23.10
@@ -861,7 +861,7 @@ importers:
         version: 8.4.2
       tinyexec:
         specifier: 'catalog:'
-        version: 1.6.0
+        version: 1.5.1
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -5356,6 +5356,10 @@ packages:
   tinyclip@1.0.3:
     resolution: {integrity: sha512-nTv2raKFMzGG6JJp0lpNDsRPdfFE6UHlu2rVEjXo8vkx1ZS3LW2CVXqIaLu8xZlu+6tbFs9V58Qc/Jmk/Ii7wA==}
     engines: {node: ^16.14.0 || >= 17.3.0}
+
+  tinyexec@1.5.1:
+    resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
+    engines: {node: '>=18'}
 
   tinyexec@1.6.0:
     resolution: {integrity: sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw==}
@@ -10615,6 +10619,8 @@ snapshots:
   tinybench@6.2.3: {}
 
   tinyclip@1.0.3: {}
+
+  tinyexec@1.5.1: {}
 
   tinyexec@1.6.0: {}
 
