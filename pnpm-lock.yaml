@@ -439,7 +439,7 @@ catalogs:
       specifier: ^4.3.5
       version: 4.3.5
     tinyexec:
-      specifier: 1.5.1
+      specifier: ^1.5.1
       version: 1.5.1
     tsdown:
       specifier: ^0.23.10
