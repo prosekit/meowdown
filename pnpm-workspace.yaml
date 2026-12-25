@@ -90,7 +90,7 @@ catalog:
   remark-stringify: ^11.0.0
   simple-git-hooks: ^2.14.0
   tailwindcss: ^4.3.5
-  tinyexec: ^1.5.1
+  tinyexec: 1.5.1
   tsdown: ^0.23.10
   typescript: ^6.0.3
   unicode-by-name: ^0.2.0
