@@ -412,7 +412,7 @@ catalogs:
       specifier: ^1.8.5
       version: 1.8.5
     prosemirror-view:
-      specifier: 1.44.4
+      specifier: ^1.44.4
       version: 1.44.4
     pure-rand:
       specifier: ^8.4.2
