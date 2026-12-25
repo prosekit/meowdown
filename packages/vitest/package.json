@@ -10,6 +10,7 @@
     "./drag-events": "./src/drag-events.ts",
     "./file-events": "./src/file-events.ts",
     "./helpers": "./src/helpers.ts",
+    "./install-browser": "./src/install-browser.ts",
     "./random": "./src/random.ts",
     "./setup-console": "./src/setup-console.ts",
     "./setup-webkit": "./src/setup-webkit.ts"
@@ -19,6 +20,7 @@
     "@ocavue/utils": "catalog:",
     "@prosekit/pm": "catalog:",
     "@vitest/browser-playwright": "catalog:",
+    "playwright": "catalog:",
     "pure-rand": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-commands": "catalog:"
