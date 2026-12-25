@@ -394,7 +394,7 @@ catalogs:
       specifier: ^0.0.95
       version: 0.0.95
     playwright:
-      specifier: 1.66.0
+      specifier: ^1.66.0
       version: 1.66.0
     prosemirror-enter-rules:
       specifier: ^0.1.6

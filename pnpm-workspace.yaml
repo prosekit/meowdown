@@ -75,7 +75,7 @@ catalog:
   oxfmt: ^0.82.0
   pele: ^1.13.0
   pkg-pr-new: ^0.0.95
-  playwright: 1.66.0
+  playwright: ^1.66.0
   prosemirror-enter-rules: ^0.1.6
   prosemirror-flat-list: ^0.7.8
   prosemirror-highlight: ^0.18.1
