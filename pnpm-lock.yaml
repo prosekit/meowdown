@@ -411,9 +411,6 @@ catalogs:
     prosemirror-tables:
       specifier: ^1.8.5
       version: 1.8.5
-    prosemirror-view:
-      specifier: ^1.44.4
-      version: 1.44.4
     pure-rand:
       specifier: ^8.4.2
       version: 8.4.2
@@ -478,10 +475,6 @@ catalogs:
 importers:
 
   .:
-    dependencies:
-      prosemirror-view:
-        specifier: 'catalog:'
-        version: 1.44.4
     devDependencies:
       '@changesets/changelog-github':
         specifier: 'catalog:'

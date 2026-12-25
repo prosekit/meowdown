@@ -55,8 +55,5 @@
   },
   "simple-git-hooks": {
     "pre-commit": "./node_modules/.bin/nano-staged --allow-empty"
-  },
-  "dependencies": {
-    "prosemirror-view": "catalog:"
   }
 }
