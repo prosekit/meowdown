@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 
 import playwright from 'playwright'
-
 import { x } from 'tinyexec'
 
 import { resolveBrowserName } from './browser-name.ts'
@@ -15,9 +14,12 @@ export default async function installBrowser() {
     return
   }
 
-  console.log(`[meowdown] ${browserName} is not installed, installing.`)
-  const proc = x('pnpm', ['-w', 'run', `test:install:${browserName}`])
+  console.log(`[meowdown] Installing ${browserName}...`)
+
+  const proc = x('pnpm', ['-w', 'run', `test:install:${browserName}`], { throwOnError: true })
   for await (const line of proc) {
     console.log(line)
   }
+
+  console.log(`[meowdown] Installed ${browserName} successfully.`)
 }
