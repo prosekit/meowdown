@@ -6,19 +6,10 @@ import { playwright } from '@vitest/browser-playwright'
 import { playwrightCommands } from 'vitest-browser-commands'
 import { defineProject, type UserWorkspaceConfig } from 'vitest/config'
 
+import { resolveBrowserName } from './browser-name.ts'
+
 const IS_BOT = !!(process.env.AI_AGENT || process.env.CI)
 const IS_DEBUG = !!process.env.DEBUG
-
-function resolveBrowserName() {
-  const name = process.env.MEOWDOWN_TEST_BROWSER
-  if (!name) {
-    return 'chromium'
-  } else if (name === 'webkit' || name === 'firefox' || name === 'chromium') {
-    return name
-  } else {
-    throw new Error(`Unsupported browser: ${name}`)
-  }
-}
 
 /**
  * A project for tests that don't need a browser. It only picks up `*.test.ts`.
@@ -71,6 +62,7 @@ export function defineBrowserConfig({
     test: {
       name,
       include: [visual ? 'src/**/*.visual.tsx' : 'src/**/*.test.tsx'],
+      globalSetup: ['@meowdown/vitest/install-browser'],
       setupFiles,
       snapshotSerializers: ['@meowdown/vitest/custom-string-serializer'],
       sequence: { groupOrder },
