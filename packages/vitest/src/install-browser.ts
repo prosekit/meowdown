@@ -1,7 +1,8 @@
-import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
 import playwright from 'playwright'
+
+import { exec } from 'tinyexec'
 
 import { resolveBrowserName } from './browser-name.ts'
 
@@ -14,10 +15,10 @@ export default async function installBrowser() {
     return
   }
 
-  const command = `pnpm -w run test:install:${browserName}`
-  const message = `[meowdown] ${browserName} is not installed, running \`${command}\``
+  const message = `[meowdown] ${browserName} is not installed, installing.`
   console.log(message)
 
-  // FIXME: install tinyexec and await it
-  execSync(command, { stdio: 'inherit' })
+  await exec('pnpm', ['-w', 'run', `test:install:${browserName}`], {
+    stdio: 'inherit',
+  })
 }
