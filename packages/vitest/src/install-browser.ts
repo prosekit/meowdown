@@ -13,6 +13,9 @@ export default function installBrowser() {
   if (existsSync(playwright[browserName].executablePath())) return
 
   const command = `pnpm -w run test:install:${browserName}`
-  console.log(`[meowdown] ${browserName} is not installed, running \`${command}\``)
+  const message = `[meowdown] ${browserName} is not installed, running \`${command}\``
+  process.stdout.write(message)
+  process.stdout.write('\n')
+
   execSync(command, { stdio: 'inherit' })
 }

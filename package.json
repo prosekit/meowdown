@@ -22,7 +22,7 @@
     "test": "vitest",
     "test:node": "vitest --project='!*-browser*'",
     "test:browser": "vitest --project='*-browser*'",
-    "test:install:chromium": "playwright install chromium --no-shell",
+    "test:install:chromium": "echo DEBUG_REMOVE_ME_BEFORE_MERGE && playwright install chromium --no-shell",
     "test:install:webkit": "playwright install webkit",
     "test:install:firefox": "playwright install firefox",
     "bench": "vitest bench",
