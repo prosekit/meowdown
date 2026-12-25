@@ -22,6 +22,7 @@
     "@vitest/browser-playwright": "catalog:",
     "playwright": "catalog:",
     "pure-rand": "catalog:",
+    "tinyexec": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-commands": "catalog:"
   }
