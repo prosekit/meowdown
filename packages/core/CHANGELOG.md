@@ -1,5 +1,11 @@
 # @meowdown/core
 
+## 0.88.0
+
+### Minor Changes
+
+- [#856](https://github.com/prosekit/meowdown/pull/856) [`32ccb7a`](https://github.com/prosekit/meowdown/commit/32ccb7a8f183fc05110d319297b69908fce67420) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Code blocks are now highlighted with [`@pierre/highlights`](https://www.npmjs.com/package/@pierre/highlights).
+
 ## 0.87.1
 
 ### Patch Changes
