@@ -23,6 +23,13 @@ export interface HoverTracker {
    * pointer stays silent until the pointer leaves it. A tap still enters.
    */
   readonly dismiss: () => void
+  /**
+   * Leave at once, and ignore the mark under the pointer until the pointer
+   * moves. Closing the popup makes browsers fire `mouseover` on the mark it
+   * covered.
+   */
+  readonly handleWindowBlur: () => void
+  readonly handlePointerMove: () => void
   readonly destroy: () => void
 }
 
@@ -143,7 +150,8 @@ export type HoverInput<Payload, Element> =
    */
   | { readonly type: 'dismiss' }
   /**
-   * Go idle: a tap outside every mark, or the editor is destroyed.
+   * Go idle: a tap outside every mark, the window lost focus, or the editor is
+   * destroyed.
    */
   | { readonly type: 'reset' }
 
@@ -261,6 +269,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
    * compatibility mouse events carry no pointer type of their own.
    */
   let lastPointerType = ''
+  let isAwaitingPointerMove = false
 
   const findClosestMark = (target: EventTarget | null): HTMLElement | null => {
     return isElementLike(target) ? target.closest<HTMLElement>(config.selector) : null
@@ -302,7 +311,17 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     send({ type: 'close-elapsed', canLeave: config.canLeave?.() !== false })
   }
 
+  const handleWindowBlur = (): void => {
+    isAwaitingPointerMove = true
+    send({ type: 'reset' })
+  }
+
+  const handlePointerMove = (): void => {
+    isAwaitingPointerMove = false
+  }
+
   const handleOver = (view: EditorView, event: MouseEvent): void => {
+    if (isAwaitingPointerMove) return
     const element = findClosestMark(event.target)
     if (!element || !view.dom.contains(element)) return
     send({ type: 'over', element, resolve: () => findPayloadForElement(view, element) }, view)
@@ -367,6 +386,8 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     handleClick,
     update,
     dismiss: () => send({ type: 'dismiss' }),
+    handleWindowBlur,
+    handlePointerMove,
     destroy: () => send({ type: 'reset' }),
   }
 }
@@ -426,9 +447,21 @@ export function defineMarkHoverHandler<Payload>(config: MarkHoverConfig<Payload>
         // `EditorState.create` makes a new one: each view owns the tracker
         // it was created with.
         const tracker = key.getState(view.state)
+        const controller = new AbortController()
+        const { signal } = controller
+        const ownerWindow = view.dom.ownerDocument.defaultView
+        // An inactive window may receive no `mouseout` (WebKit on macOS).
+        ownerWindow?.addEventListener('blur', () => tracker?.handleWindowBlur(), { signal })
+        ownerWindow?.addEventListener('pointermove', () => tracker?.handlePointerMove(), {
+          capture: true,
+          signal,
+        })
         return {
           update: (view) => tracker?.update(view),
-          destroy: () => tracker?.destroy(),
+          destroy: () => {
+            controller.abort()
+            tracker?.destroy()
+          },
         }
       },
     }),

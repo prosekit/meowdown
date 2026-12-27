@@ -2,6 +2,7 @@ import '../testing/index.ts'
 
 import type { LinkPreview } from '@meowdown/core'
 import { readClipboard } from '@meowdown/vitest/clipboard'
+import { isSafari } from '@meowdown/vitest/helpers'
 import { sleep, noop } from '@ocavue/utils'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
+import { focusOtherWindow, OtherWindow } from '../testing/other-window.tsx'
 
 import { MarkdownEditor } from './editor.tsx'
 import type { EditorHandle } from './types.ts'
@@ -509,6 +511,122 @@ describe('LinkMenu', () => {
     await unhover()
     await hover(label)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+  })
+
+  it('closes the preview when the window loses focus', async () => {
+    const screen = await render(
+      <>
+        <MarkdownEditor initialMarkdown="a [Docs](https://example.com) b" blockHandle={false} />
+        <OtherWindow />
+      </>,
+    )
+    await pmRoot.click()
+    await hover(screen.getByText('Docs', { exact: false }))
+    await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+    focusOtherWindow()
+    await expect.element(popover).not.toBeInTheDocument()
+  })
+
+  it('closes the next preview after the window lost focus with the pointer on the popup', async () => {
+    const screen = await render(
+      <>
+        <MarkdownEditor initialMarkdown="a [Docs](https://example.com) b" blockHandle={false} />
+        <OtherWindow />
+      </>,
+    )
+    await pmRoot.click()
+    const label = screen.getByText('Docs', { exact: false })
+    await hover(label)
+    await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+    await hover(popover)
+    focusOtherWindow()
+    await expect.element(popover).not.toBeInTheDocument()
+    await hover(label)
+    await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+    await unhover()
+    await expect.element(popover).not.toBeInTheDocument()
+  })
+
+  // TODO: only WebKit keeps the preview open after a click on the link itself.
+  it.runIf(isSafari())('closes the preview when a click on the link opens a window', async () => {
+    const screen = await render(
+      <>
+        <MarkdownEditor
+          initialMarkdown="a [Docs](https://example.com) b"
+          blockHandle={false}
+          onLinkClick={focusOtherWindow}
+        />
+        <OtherWindow />
+      </>,
+    )
+    const label = screen.getByText('Docs', { exact: false })
+    await hover(label)
+    await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+    await label.click()
+    await expect.element(popover).not.toBeInTheDocument()
+  })
+
+  it('closes the preview when a click on its URL opens a window', async () => {
+    const screen = await render(
+      <>
+        <MarkdownEditor
+          initialMarkdown="a [Docs](https://example.com) b"
+          blockHandle={false}
+          onLinkClick={focusOtherWindow}
+        />
+        <OtherWindow />
+      </>,
+    )
+    await pmRoot.click()
+    await hover(screen.getByText('Docs', { exact: false }))
+    await popover.getByRole('link', { name: 'https://example.com' }).click()
+    await expect.element(popover).not.toBeInTheDocument()
+  })
+
+  it('opens no preview when a quick click on the link opens a window', async () => {
+    const screen = await render(
+      <>
+        <MarkdownEditor
+          initialMarkdown="a [Docs](https://example.com) b"
+          blockHandle={false}
+          onLinkClick={focusOtherWindow}
+        />
+        <OtherWindow />
+      </>,
+    )
+    await unhover()
+    await screen.getByText('Docs', { exact: false }).click()
+    // Outlast the hover open delay.
+    await sleep(400)
+    await expect.element(popover).not.toBeInTheDocument()
+  })
+
+  it('opens no preview for a link that the closed popup covered', async () => {
+    const label = 'A long label that the popup covers'
+    const screen = await render(
+      <>
+        <MarkdownEditor
+          initialMarkdown={`[Docs](https://example.com)\n\n[${label}](https://a.test)\n\n[${label}](https://b.test)`}
+          blockHandle={false}
+        />
+        <OtherWindow />
+      </>,
+    )
+    await pmRoot.click()
+    await hover(screen.getByText('Docs', { exact: false }))
+    await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
+    const popupRect = popover.element().getBoundingClientRect()
+    const covered = pmRoot.getByRole('link', { name: label, exact: false }).nth(0)
+    const coveredRect = covered.element().getBoundingClientRect()
+    const x = coveredRect.x + 20
+    const y = coveredRect.y + coveredRect.height / 2
+    expect(popover.element().contains(document.elementFromPoint(x, y))).toBe(true)
+    await hover(popover, { position: { x: x - popupRect.x, y: y - popupRect.y } })
+    focusOtherWindow()
+    await expect.element(popover).not.toBeInTheDocument()
+    // Outlast the hover open delay. WebKit fires the `mouseover` late.
+    await sleep(600)
+    await expect.element(popover).not.toBeInTheDocument()
   })
 
   it('does not resolve previews of links hovered while editing', async () => {

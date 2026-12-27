@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
+import { focusOtherWindow, OtherWindow } from '../testing/other-window.tsx'
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 
 import { MarkdownEditor } from './editor.tsx'
@@ -39,6 +40,23 @@ describe('WikilinkHoverCard', () => {
     await expect.element(card, { timeout: 1000 }).toHaveTextContent('Preview: Note')
 
     await unhover()
+    await expect.element(card).not.toBeInTheDocument()
+  })
+
+  it('closes when the window loses focus', async () => {
+    await unhover()
+    await render(
+      <>
+        <MarkdownEditor initialMarkdown="see [[Note]] here" blockHandle={false}>
+          <HostPreviewCard />
+        </MarkdownEditor>
+        <OtherWindow />
+      </>,
+    )
+    await pmRoot.click({ position: { x: 1, y: 1 } })
+    await hover(pmRoot.getByTestId('wikilink'))
+    await expect.element(card, { timeout: 1000 }).toHaveTextContent('Preview: Note')
+    focusOtherWindow()
     await expect.element(card).not.toBeInTheDocument()
   })
 

@@ -425,7 +425,11 @@ export function LinkMenu({
   useEffect(() => {
     const canLeave = (): boolean => !isPointerOverPopupRef.current
     const linkHoverExtension = defineLinkHoverHandler(
-      (hit) => dispatch({ type: 'hover', link: hit?.payload }),
+      (hit) => {
+        // A popup that closes under a still pointer fires no `mouseleave`.
+        if (!hit) isPointerOverPopupRef.current = false
+        dispatch({ type: 'hover', link: hit?.payload })
+      },
       { canLeave },
     )
     return queueExtension(editor, linkHoverExtension)
