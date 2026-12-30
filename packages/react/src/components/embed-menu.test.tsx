@@ -16,8 +16,10 @@ import type { EditorHandle } from './types.ts'
 const TWEET = 'https://x.com/jack/status/20'
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
+const pmRoot = page.locate('.ProseMirror')
 const card = page.getByTestId('x-post-embed')
 const menuButton = page.getByTestId('embed-menu')
+const menuPopup = page.getByTestId('embed-menu-popup')
 const convertItem = page.getByTestId('embed-menu-convert')
 const copyItem = page.getByTestId('embed-menu-copy')
 const deleteItem = page.getByTestId('embed-menu-delete')
@@ -51,6 +53,7 @@ describe('embed menu', () => {
     expect(ref.current?.getMarkdown()).toBe(`Before ${TWEET} after\n`)
 
     // The caret sits after the link, in a focused editor.
+    await expect.element(pmRoot).toHaveFocus()
     await userEvent.keyboard(' ok')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe(`Before ${TWEET} ok after\n`)
@@ -91,9 +94,11 @@ describe('embed menu', () => {
 
     await userEvent.keyboard('{ControlOrMeta>}/{/ControlOrMeta}')
     await expect.element(convertItem).toBeVisible()
+    await expect.element(menuPopup).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect.element(convertItem).not.toBeInTheDocument()
     await expect.element(menuButton).not.toHaveAttribute('aria-expanded')
+    await expect.element(pmRoot).toHaveFocus()
 
     // The card is still selected, so typing replaces it.
     await userEvent.keyboard('x')
@@ -110,6 +115,7 @@ describe('embed menu', () => {
 
     await userEvent.keyboard('{ControlOrMeta>}/{/ControlOrMeta}')
     await expect.element(convertItem).toBeVisible()
+    await expect.element(menuPopup).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     await expect.element(convertItem).toHaveAttribute('data-highlighted')
     await userEvent.keyboard('{Enter}')
@@ -149,6 +155,7 @@ describe('embed menu', () => {
     expect(ref.current?.getMarkdown()).toBe('Before  after\n')
 
     // The caret sits where the card was, in a focused editor.
+    await expect.element(pmRoot).toHaveFocus()
     await userEvent.keyboard('ok')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('Before ok after\n')
