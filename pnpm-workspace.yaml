@@ -78,7 +78,7 @@ catalog:
   playwright: ^1.66.0
   prosemirror-enter-rules: ^0.1.6
   prosemirror-flat-list: ^0.7.8
-  prosemirror-highlight: ^0.18.1
+  prosemirror-highlight: ^0.18.3
   prosemirror-safari-ime-span: ^1.0.4
   prosemirror-tables: ^1.8.5
   pure-rand: ^8.4.2
