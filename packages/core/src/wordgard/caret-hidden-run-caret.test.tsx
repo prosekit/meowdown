@@ -1,15 +1,19 @@
-import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { findText } from '../testing/find-text.ts'
-import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.ts'
+import {
+  findText,
+  type MarkMode,
+  setupFixture,
+  traceKeySelection,
+  type Fixture,
+} from './caret-fixture.ts'
+import { isHiddenRunInterior } from './caret-hidden.ts'
+import { docToMarkdown } from './converters.ts'
 
-import { isHiddenRunInterior } from './hidden-run.ts'
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 function setupMode(mode: MarkMode, text: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { markMode: mode } })
@@ -22,8 +26,8 @@ function setupMode(mode: MarkMode, text: string): Fixture {
 // Click the editor at the viewport point `(x, y)` (a real pointer click, so the
 // caret goes through the browser's hit testing and the pointer snap).
 async function clickAt(fixture: Fixture, x: number, y: number): Promise<void> {
-  const editorRect = fixture.view.dom.getBoundingClientRect()
-  await userEvent.click(pmRoot, {
+  const editorRect = fixture.view.contentDOM.getBoundingClientRect()
+  await userEvent.click(editorRoot, {
     position: { x: x - editorRect.left, y: y - editorRect.top },
   })
 }
@@ -126,9 +130,7 @@ describe('hide mode pointer snapping', () => {
     using fixture = setupMode('hide', 'foo **bold** bar')
     const stall = () => {
       const until = performance.now() + 80
-      while (performance.now() < until) {
-        // Busy main thread: the selection read misses prosemirror-view's pointer window.
-      }
+      while (performance.now() < until) {}
     }
     window.addEventListener('mousedown', stall)
     window.addEventListener('mouseup', stall)
@@ -170,9 +172,7 @@ describe('hide mode caret invariants', () => {
   it('snaps a programmatic selection out of a run interior', () => {
     using fixture = setupMode('hide', 'foo **bold** <a>bar')
     const interior = findText(fixture.doc, 'bold') + 5
-    fixture.view.dispatch(
-      fixture.view.state.tr.setSelection(TextSelection.create(fixture.view.state.doc, interior)),
-    )
+    fixture.view.dispatch({ selection: { anchor: interior } })
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo **bold⎦** bar"`)
   })
 })
@@ -182,10 +182,10 @@ describe('hide mode Enter relocation', () => {
     using fixture = setupMode('hide', 'foo **bold<a>** bar')
     await userEvent.keyboard('{Enter}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       foo **bold**
       ┃ bar
-      "
+      """
     `)
   })
 
@@ -193,10 +193,10 @@ describe('hide mode Enter relocation', () => {
     using fixture = setupMode('hide', 'foo **<a>bold** bar')
     await userEvent.keyboard('{Enter}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       foo 
       ⎦**bold** bar
-      "
+      """
     `)
   })
 
@@ -219,10 +219,10 @@ describe('hide mode Enter relocation', () => {
     using fixture = setupMode('focus', '**b<a>old**')
     await userEvent.keyboard('{Enter}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       **b
       ┃old**
-      "
+      """
     `)
   })
 })
@@ -258,7 +258,7 @@ describe('hide mode unformat deletion', () => {
     using fixture = setupMode('hide', 'foo [docs](https://a.io)<a> bar')
     await userEvent.keyboard('{Backspace}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo docs┃ bar"`)
-    fixture.editor.commands.undo()
+    Command.dispatch(fixture.view, undo)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo [docs](https://a.io)⎣ bar"`)
   })
 
@@ -339,10 +339,10 @@ describe('hide mode complex cases', () => {
     using fixture = setupMode('hide', 'foo [docs<a>](https://a.io) bar')
     await userEvent.keyboard('{Enter}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       foo [docs](https://a.io)
       ┃ bar
-      "
+      """
     `)
   })
 
@@ -372,10 +372,10 @@ describe('hide mode complex cases', () => {
     using fixture = setupMode('hide', '**a *b<a>* c**')
     await userEvent.keyboard('{Enter}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       **a *b*
       ┃ c**
-      "
+      """
     `)
   })
 

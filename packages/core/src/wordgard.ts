@@ -156,13 +156,6 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
         lang: config.lang ?? null,
         'aria-label': config.ariaLabel ?? null,
       }),
-      config.caretGlide === false
-        ? []
-        : Wordgard.theme({
-            '@media (prefers-reduced-motion: no-preference)': {
-              'wg-cursor': { transition: 'top 70ms ease-out, left 70ms ease-out' },
-            },
-          }),
       defineInline(config),
       defineInteractions(config),
       defineFilePaste(config),

@@ -466,7 +466,7 @@ describe('MarkdownEditor', () => {
     await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'true')
     await screen.rerender(<MarkdownEditor handleRef={ref} caretGlide={false} />)
     await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'false')
-    const caret = page.locate('wg-cursor')
+    const caret = page.getByTestId('virtual-caret')
     await expect.element(caret).toBeVisible()
     const before = caret.element().getBoundingClientRect().left
     await userEvent.keyboard('{ArrowLeft}')

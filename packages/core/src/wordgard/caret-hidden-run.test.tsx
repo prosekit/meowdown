@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest'
+import { Slice } from 'wordgard/doc'
 
-import { findText } from '../testing/find-text.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
+import { findText, setupFixture, type Fixture } from './caret-fixture.ts'
 import {
   getCaretTail,
   getHiddenRunAfter,
   getHiddenRunBefore,
   getInnermostPackRangeAt,
-  getRestPosition,
   getUnitMarkerRuns,
   isHiddenChar,
   isHiddenRunInterior,
   type HiddenRun,
-} from './hidden-run.ts'
+} from './caret-hidden.ts'
+import { caretPosition } from './caret.ts'
 
+function getRestPosition(state: Fixture['state'], before: number, after: number, pointer: boolean) {
+  return caretPosition(state.doc, after, after >= before, pointer, { markMode: 'hide' })
+}
 function setup(text: string): Fixture {
   const fixture = setupFixture()
   const { n } = fixture
@@ -23,7 +25,7 @@ function setup(text: string): Fixture {
 }
 
 function runText(fixture: Fixture, run: HiddenRun | undefined): string | undefined {
-  return run && fixture.doc.textBetween(run.from, run.to)
+  return run && Slice.get(fixture.doc, run.from, run.to).textContent()
 }
 
 // `**foo**` sits alone in a paragraph, so its content starts at position 1:

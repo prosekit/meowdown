@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
+import { setupFixture, type Fixture } from './caret-fixture.ts'
 import { findNativeCaretRect } from './caret-rect.ts'
 
 const caret = page.getByTestId('virtual-caret')
-const pmRoot = page.locate('.ProseMirror')
-const codeBlock = pmRoot.locate('pre code')
+const editorRoot = page.locate('wg-content')
+const codeBlock = editorRoot.locate('pre')
 const codeToken = codeBlock.locate('span[style*="light-dark("]').first()
-const paragraph = pmRoot.locate('p').first()
+const paragraph = editorRoot.locate('p').first()
 
 const RUST = ['let y = {', '    let x = 3;', '    x + 1', '};'].join('\n')
 // `let a = 1;` ends in a punctuation token and `let b = 2;` opens with a

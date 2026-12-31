@@ -1,12 +1,11 @@
 import { noop } from '@ocavue/utils'
-import { isApple } from '@prosekit/core'
-import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { findText } from '../testing/find-text.ts'
 import {
+  isApple,
+  findText,
+  type MarkMode,
   formatSelectionSteps,
   setupFixture,
   traceKeySelection,
@@ -14,12 +13,11 @@ import {
   traceShiftWordKeySelection,
   traceWordKeySelection,
   type Fixture,
-} from '../testing/index.ts'
+} from './caret-fixture.ts'
+import { docToMarkdown } from './converters.ts'
+import type { ImageOptions } from './media.ts'
 
-import type { ImageOptions } from './image.ts'
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 const WORD_MODIFIER = isApple ? 'Alt' : 'Control'
 
@@ -52,22 +50,26 @@ function setup(mode: MarkMode, paragraphs: string[]): Fixture {
 // Drop the caret at `pos` through a dispatched transaction: what a host
 // command, an undo remap or, after `pressEditor`, the browser's own hit
 // testing does.
-function dropCaret(fixture: Fixture, pos: number): void {
-  fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
+function dropCaret(fixture: Fixture, pos: number, pointer = false): void {
+  fixture.view.dispatch({
+    selection: { anchor: pos },
+    userEvent: pointer ? 'select.pointer' : undefined,
+  })
 }
 
 // Drop a range selection the same way, from `anchor` to `head`. After
 // `pressEditor`, a drag arrives exactly like this.
-function dropRange(fixture: Fixture, anchor: number, head: number): void {
-  fixture.view.dispatch(
-    fixture.state.tr.setSelection(TextSelection.create(fixture.doc, anchor, head)),
-  )
+function dropRange(fixture: Fixture, anchor: number, head: number, pointer = false): void {
+  fixture.view.dispatch({
+    selection: { anchor, head },
+    userEvent: pointer ? 'select.pointer' : undefined,
+  })
 }
 
 // Press the pointer inside the editor, so the selections dropped next read as
 // pointer-made until a key is pressed.
 async function pressEditor(): Promise<void> {
-  await userEvent.click(pmRoot, { position: { x: 1, y: 1 } })
+  await userEvent.click(editorRoot, { position: { x: 1, y: 1 } })
 }
 
 async function walkKey(fixture: Fixture, key: string, times: number): Promise<string> {
@@ -514,10 +516,10 @@ describe('caret snapping out of hidden atom source', () => {
   it('focus: a pointer caret inside the source takes the edge it landed nearest', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
-    dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 1)
+    dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 1, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ┃[[Aaa]] here"`)
 
-    dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 6)
+    dropCaret(fixture, findText(fixture.doc, '[[Aaa]]') + 6, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see [[Aaa]]┃ here"`)
   })
 
@@ -823,14 +825,19 @@ describe('dragged selections growing to whole atom units', () => {
   it('focus: a drag ending inside the source swallows the unit whole', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
-    dropRange(fixture, 1, findText(fixture.doc, '[[Aaa]]') + 4)
+    dropRange(fixture, 1, findText(fixture.doc, '[[Aaa]]') + 4, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"❰see [[Aaa]]❱ here"`)
   })
 
   it('focus: a drag starting inside the source swallows the unit whole', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
-    dropRange(fixture, findText(fixture.doc, '[[Aaa]]') + 4, findText(fixture.doc, ' here') + 5)
+    dropRange(
+      fixture,
+      findText(fixture.doc, '[[Aaa]]') + 4,
+      findText(fixture.doc, ' here') + 5,
+      true,
+    )
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]] here❱"`)
   })
 
@@ -838,7 +845,7 @@ describe('dragged selections growing to whole atom units', () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
     const head = findText(fixture.doc, '[[Aaa]]') + 4
-    dropRange(fixture, findText(fixture.doc, ' here') + 5, head)
+    dropRange(fixture, findText(fixture.doc, ' here') + 5, head, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"see ❰[[Aaa]] here❱"`)
     expect(fixture.state.selection.head).toBe(findText(fixture.doc, '[[Aaa]]'))
   })
@@ -846,7 +853,7 @@ describe('dragged selections growing to whole atom units', () => {
   it('focus: typing over a drag that cut the source keeps the unit whole', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
-    dropRange(fixture, 1, findText(fixture.doc, '[[Aaa]]') + 4)
+    dropRange(fixture, 1, findText(fixture.doc, '[[Aaa]]') + 4, true)
     await userEvent.keyboard('X')
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -859,7 +866,7 @@ describe('dragged selections growing to whole atom units', () => {
   it('focus: a drag inside plain text is left alone', async () => {
     using fixture = setup('focus', ['see [[Aaa]] here'])
     await pressEditor()
-    dropRange(fixture, 1, 3)
+    dropRange(fixture, 1, 3, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"❰se❱e [[Aaa]] here"`)
   })
 
@@ -872,7 +879,7 @@ describe('dragged selections growing to whole atom units', () => {
   it('focus: a drag ending inside an image source swallows the image whole', async () => {
     using fixture = setup('focus', ['see ![a](one.png) here'])
     await pressEditor()
-    dropRange(fixture, 1, findText(fixture.doc, '![a](one.png)') + 5)
+    dropRange(fixture, 1, findText(fixture.doc, '![a](one.png)') + 5, true)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"❰see ![a](one.png)❱ here"`)
   })
 })

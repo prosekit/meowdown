@@ -1,21 +1,19 @@
 import { noop } from '@ocavue/utils'
-import { definePlugin } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
-import { Plugin } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
 import type {} from '@vitest/browser-playwright'
 import { describe, expect, it, vi } from 'vitest'
-import { cdp, page, server } from 'vitest/browser'
+import { cdp, page, server, userEvent } from 'vitest/browser'
+import { Mark, type Plot } from 'wordgard/doc'
+import { Decoration, Widget } from 'wordgard/editor'
 
-import { getSelectionSnapshot, setupFixture, type Fixture } from '../testing/index.ts'
+import type { EditorOptions } from '../wordgard.ts'
 
-import type { EditorExtensionOptions } from './extension.ts'
+import { getSelectionSnapshot, setupFixture, type Fixture } from './caret-fixture.ts'
 
-const pmRoot = page.locate('.ProseMirror')
-const wikilink = pmRoot.getByTestId('wikilink')
-const imagePreview = pmRoot.getByTestId('image-preview')
-const filePill = pmRoot.getByTestId('file-pill')
-const priorSeparator = pmRoot.locate('img.ProseMirror-separator:not([mark-placeholder])')
+const editorRoot = page.locate('wg-content')
+const wikilink = editorRoot.getByTestId('wikilink')
+const imagePreview = editorRoot.getByTestId('image-preview')
+const filePill = editorRoot.getByTestId('file-pill')
+const priorSeparator = editorRoot.locate('[data-prior]')
 
 // Only the Chrome DevTools Protocol can drive a real IME composition.
 const cannotCompose = server.browser !== 'chromium'
@@ -42,6 +40,7 @@ async function expectVisibleCaret(): Promise<void> {
 
 function createUneditableWidget(): HTMLElement {
   const span = document.createElement('span')
+  span.dataset.prior = ''
   span.contentEditable = 'false'
   span.textContent = 'w'
   return span
@@ -55,8 +54,8 @@ function setUserSelectText(element: Element | null): void {
 
 describe.skipIf(cannotCompose)('defineCompositionStart', () => {
   function setupComposition(
-    build: (n: Fixture['n']) => EditorNode,
-    extensionOptions?: EditorExtensionOptions,
+    build: (n: Fixture['n']) => Plot.Doc,
+    extensionOptions?: EditorOptions,
   ): Fixture {
     const fixture = setupFixture({ extensionOptions })
     fixture.set(build(fixture.n))
@@ -138,6 +137,8 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
       你┃[[Daily journal]]
       """
     `)
+    await userEvent.keyboard('x')
+    expect(getSelectionSnapshot(fixture.state)).toBe('a\n你x┃[[Daily journal]]')
   })
 
   it('keeps a wikilink visible after a soft break in a list item', async () => {
@@ -291,7 +292,7 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
 
   it('recovers selection when stored marks are already set', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('<a>[[Daily journal]]')))
-    fixture.view.dispatch(fixture.state.tr.setStoredMarks([]))
+    fixture.view.dispatch({ selection: { anchor: fixture.state.selection.head, marks: Mark.none } })
 
     await compose('n')
     await compose('ni')
@@ -307,18 +308,13 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
   it('recovers selection when an earlier paragraph has a separator', async () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
-    editor.use(
-      definePlugin(
-        new Plugin({
-          props: {
-            decorations: (state) => {
-              return DecorationSet.create(state.doc, [
-                Decoration.widget(2, createUneditableWidget, { side: 1 }),
-              ])
-            },
-          },
-        }),
-      ),
+    const widget = Widget.create({ render: createUneditableWidget })
+    editor.install(
+      Decoration.Point.source.of((state) => {
+        return Decoration.Point.set((add) => {
+          if (state.doc.length > 3) add(Decoration.Point.widget(widget, { side: 1 }), 2)
+        })
+      }),
     )
     fixture.set(n.doc(n.paragraph('x'), n.paragraph('<a>[[Daily journal]]')))
     fixture.view.focus()

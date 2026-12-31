@@ -1,15 +1,12 @@
-import { TextSelection } from '@prosekit/pm/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
 
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import { updateEditorConfig } from './editor-config.ts'
-import type { MarkMode } from './mark-mode.ts'
-import { defineVirtualCaret } from './virtual-caret.ts'
+import { setupFixture, type MarkMode, type Fixture } from './caret-fixture.ts'
 
 const caret = page.getByTestId('virtual-caret')
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 function setupMode(mode: MarkMode, text: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { markMode: mode } })
@@ -43,7 +40,7 @@ describe('virtual caret rendering', () => {
   it('hides the caret when the editor is blurred', async () => {
     using fixture = setupMode('hide', 'hello <a>world')
     await expect.element(caret).toBeVisible()
-    fixture.view.dom.blur()
+    fixture.view.contentDOM.blur()
     await expect.element(caret).not.toBeVisible()
   })
 
@@ -81,8 +78,9 @@ describe('virtual caret rendering', () => {
     const start = new DOMMatrixReadOnly(getCaretElement().style.transform).e
     await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
     await expect.element(caret).toBeVisible()
-    const moved = new DOMMatrixReadOnly(getCaretElement().style.transform).e
-    expect(moved).toBeGreaterThan(start)
+    await expect
+      .poll(() => new DOMMatrixReadOnly(getCaretElement().style.transform).e)
+      .toBeGreaterThan(start)
   })
 
   it('keeps typing working with the transparent native caret', async () => {
@@ -99,32 +97,35 @@ describe('virtual caret rendering', () => {
     fixture.set(n.doc(n.codeBlock('line1\nline2<a>')))
     await expect.element(caret).toBeVisible()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       line1
       line2┃
-      "
+      """
     `)
     const top1 = getCaretElement().getBoundingClientRect().top
 
     await userEvent.keyboard('{Enter}')
     await expect.element(caret).toBeVisible()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       line1
       line2
       ┃
-      "
+      """
     `)
+    await expect
+      .poll(() => getCaretElement().getBoundingClientRect().top - top1, { timeout: 250 })
+      .toBeGreaterThan(10)
     const top2 = getCaretElement().getBoundingClientRect().top
 
     await userEvent.keyboard('a')
     await expect.element(caret).toBeVisible()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       line1
       line2
       a┃
-      "
+      """
     `)
     const top3 = getCaretElement().getBoundingClientRect().top
 
@@ -298,9 +299,10 @@ describe('virtual caret at a line-wrapped wikilink', () => {
 
 describe('virtual caret when the editor reflows', () => {
   function caretToSelectionDistance(): number {
-    const selection = document.getSelection()
-    if (selection == null || selection.rangeCount === 0) return Infinity
-    const range = selection.getRangeAt(0).cloneRange()
+    const range = document.createRange()
+    const first = editorRoot.locate('p').first().element().firstChild
+    if (!first) return Infinity
+    range.setStart(first, 'short'.length)
     range.collapse(true)
     const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > 0)
     const selectionRect = rects[rects.length - 1]
@@ -426,7 +428,7 @@ describe('virtual caret under touch input', () => {
     using fixture = setupMode('hide', 'hello <a>world')
     void fixture
     await expect.element(caret).toBeVisible()
-    await expect.element(pmRoot).toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).toHaveAttribute('data-meowdown-virtual-caret')
   })
 
   it('hands a visible text position to the native caret', async () => {
@@ -434,7 +436,7 @@ describe('virtual caret under touch input', () => {
     void fixture
     touchTheScreen()
     await expect.element(caret).not.toBeVisible()
-    await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
 
   it('falls back to the virtual caret beside hidden syntax', async () => {
@@ -442,7 +444,7 @@ describe('virtual caret under touch input', () => {
     void fixture
     touchTheScreen()
     await expect.element(caret).toBeVisible()
-    await expect.element(pmRoot).toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).toHaveAttribute('data-meowdown-virtual-caret')
   })
 
   it('returns to the virtual caret on keyboard navigation', async () => {
@@ -452,10 +454,10 @@ describe('virtual caret under touch input', () => {
     await expect.element(caret).not.toBeVisible()
     await userEvent.keyboard('{ArrowRight}')
     await expect.element(caret).toBeVisible()
-    await expect.element(pmRoot).toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).toHaveAttribute('data-meowdown-virtual-caret')
     touchTheScreen()
     await expect.element(caret).not.toBeVisible()
-    await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
 
   it('leaves a range selection fully native', async () => {
@@ -464,7 +466,7 @@ describe('virtual caret under touch input', () => {
     fixture.set(n.doc(n.paragraph('he<a>llo wor<b>ld')))
     touchTheScreen()
     await expect.element(caret).not.toBeVisible()
-    await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+    await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
 })
 
@@ -519,7 +521,7 @@ describe('virtual caret glide animation', () => {
 
     const animateSpy = vi.spyOn(getCaretElement(), 'animate')
     const rect = fixture.dom.getBoundingClientRect()
-    await userEvent.click(pmRoot, { position: { x: rect.width - 4, y: rect.height / 2 } })
+    await userEvent.click(editorRoot, { position: { x: rect.width - 4, y: rect.height / 2 } })
     await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
     expect(animateSpy).not.toHaveBeenCalled()
   })
@@ -567,14 +569,14 @@ describe('virtual caret glide animation', () => {
     const afterTypeTransform = getCaretElement().style.transform
 
     // Move inside the second pack so it becomes the sole revealed pack.
-    const posInBar = view.state.doc.textContent.indexOf('bar') + 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posInBar)))
+    const posInBar = view.state.doc.textContent().indexOf('bar') + 1
+    view.dispatch({ selection: { anchor: posInBar } })
     await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
     await expect.poll(() => getCaretElement().style.transform).not.toBe(afterTypeTransform)
 
     const beforeTransform = getCaretElement().style.transform
     const animateSpy = vi.spyOn(getCaretElement(), 'animate')
-    editor.commands.undo()
+    Command.dispatch(editor.getEditor(), undo)
     await expect.poll(() => getCaretElement().style.transform).not.toBe(beforeTransform)
     expect(animateSpy).not.toHaveBeenCalled()
   })
@@ -607,12 +609,12 @@ describe('virtual caret glide animation', () => {
     await expect.poll(() => caretElement.style.transform).not.toBe(initialTransform)
     expect(animateSpy).not.toHaveBeenCalled()
 
-    updateEditorConfig(editor, { caretGlide: true })
+    editor.updateOptions({ markMode: 'hide', caretGlide: true })
     await userEvent.keyboard('{ArrowRight}')
     await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
 
     animateSpy.mockClear()
-    updateEditorConfig(editor, { caretGlide: false })
+    editor.updateOptions({ markMode: 'hide', caretGlide: false })
     const beforeDisabled = caretElement.style.transform
     await userEvent.keyboard('{ArrowRight}')
     await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
@@ -636,7 +638,6 @@ describe('virtual caret glide animation', () => {
 })
 
 function setupResizeLayout(initialWrapperWidth: number) {
-  const fixture = setupFixture({ mount: false })
   const wrapper = document.createElement('div')
   wrapper.style.width = `${initialWrapperWidth}px`
   const caretLayer = document.createElement('div')
@@ -644,8 +645,7 @@ function setupResizeLayout(initialWrapperWidth: number) {
   wrapper.append(caretLayer, editorElement)
   document.body.append(wrapper)
 
-  fixture.editor.mount(editorElement)
-  fixture.editor.use(defineVirtualCaret(caretLayer))
+  const fixture = setupFixture({ parent: editorElement })
 
   const { n, view } = fixture
   fixture.set(n.doc(n.paragraph('<a>Reflect Playground 4')))
@@ -655,7 +655,6 @@ function setupResizeLayout(initialWrapperWidth: number) {
     wrapper,
     view,
     [Symbol.dispose]() {
-      fixture.editor.unmount()
       wrapper.remove()
       fixture[Symbol.dispose]()
     },
@@ -666,10 +665,10 @@ describe('virtual caret layout resize', () => {
   it('repositions when fluid padding-inline changes at a fixed content-box', async () => {
     using layout = setupResizeLayout(700)
     const { wrapper, view } = layout
-    view.dom.style.boxSizing = 'border-box'
-    view.dom.style.width = '100%'
-    view.dom.style.height = '400px'
-    view.dom.style.paddingInline = 'max(32px, calc((100% - 300px) / 2))'
+    view.contentDOM.style.boxSizing = 'border-box'
+    view.contentDOM.style.width = '100%'
+    view.contentDOM.style.height = '400px'
+    view.contentDOM.style.paddingInline = 'max(32px, calc((100% - 300px) / 2))'
     await expect.element(caret).toBeVisible()
 
     // Let the initial layout settle before measuring.
@@ -690,9 +689,10 @@ describe('virtual caret layout resize', () => {
   it('repositions when a margin-centered editor shifts inside a wider parent', async () => {
     using layout = setupResizeLayout(600)
     const { wrapper, view } = layout
-    view.dom.style.width = '300px'
-    view.dom.style.height = '400px'
-    view.dom.style.marginInline = 'auto'
+    view.contentDOM.style.flex = 'none'
+    view.contentDOM.style.width = '300px'
+    view.contentDOM.style.height = '400px'
+    view.contentDOM.style.marginInline = 'auto'
     await expect.element(caret).toBeVisible()
 
     await expect

@@ -1,8 +1,17 @@
 import { noop } from '@ocavue/utils'
-import { Command, deleteUnit, insertText, moveByUnit } from 'wordgard/command'
+import {
+  Command,
+  deleteUnit,
+  deleteWord,
+  insertText,
+  moveByUnit,
+  moveByWord,
+} from 'wordgard/command'
 import type { Plot } from 'wordgard/doc'
+import { Wordgard, Decoration, Widget } from 'wordgard/editor'
 import { GardSelection, Transaction, GardState } from 'wordgard/state'
 
+import { virtualCaret } from './caret-virtual.ts'
 import {
   getInlineRuns,
   isAtom,
@@ -115,11 +124,17 @@ export function deleteInlineUnit(
   }
 }
 
-const composingRange = GardState.Field.define<Span | undefined>({
+const endComposition = Transaction.Effect.define<null>()
+const composingRange = GardState.Field.define<(Span & { ended?: boolean }) | undefined>({
   create: noop,
   update(previous, transaction) {
+    if (previous && transaction.effects.some((effect) => effect.is(endComposition)))
+      return { ...previous, ended: true }
     if (!transaction.isUserEvent('input.type.compose'))
-      return transaction.docChanged || transaction.selection ? undefined : previous
+      return transaction.docChanged ||
+        (transaction.selection && !transaction.newSelection.eq(transaction.startState.selection))
+        ? undefined
+        : previous
     let range: Span | undefined
     transaction.changes.iterChangedRanges((_from, _to, from, to) => {
       if (from < to) range = { from, to }
@@ -140,8 +155,123 @@ export function hasSelectedAtom(state: GardState, options: InlineOptions) {
   )
 }
 
+function emptyParagraphAfter(state: GardState, pos: number) {
+  const next = state.doc.resolve(pos + 1).textblockParent
+  if (next?.node.contentLength === 0) return next.start
+}
+
+function wordMotion(state: GardState, options: InlineOptions, forward: boolean) {
+  const { head } = state.selection
+  const block = state.doc.resolve(head).textblockParent
+  if (!block) return
+  const runs = getInlineRuns(block.node, options, state.doc)
+  if (!runs.some((run) => isAtom(run.mark))) return
+  const offset = head - block.start
+  if (forward && head === block.end && block.after < state.doc.length)
+    return emptyParagraphAfter(state, block.after)
+  const text = block.node.textContent()
+  const syntax = options.markMode === 'hide' ? syntaxSpans(runs) : []
+  let cursor = offset
+  while (cursor >= 0 && cursor <= text.length) {
+    const marker = syntax.find((run) => (forward ? run.from === cursor : run.to === cursor))
+    if (marker) {
+      cursor = forward ? marker.to : marker.from
+      continue
+    }
+    const atom = runs.find((run) => isAtom(run.mark) && (forward ? run.from : run.to) === cursor)
+    if (atom) return block.start + (forward ? atom.to : atom.from)
+    if (!/\s/.test(text[forward ? cursor : cursor - 1] ?? '')) break
+    cursor += forward ? 1 : -1
+  }
+  if (forward && /^\p{Extended_Pictographic}/u.test(text.slice(cursor))) {
+    const segment = new Intl.Segmenter().segment(text).containing(cursor)
+    if (segment) return block.start + cursor + segment.segment.length
+  }
+}
+
+function crossedHiddenContent(
+  state: GardState,
+  options: InlineOptions,
+  from: number,
+  input: number,
+) {
+  const block = state.doc.resolve(from).textblockParent
+  if (!block) return false
+  if (input === from - 1 && block.node.textContent()[from - block.start - 1] === '\n') return true
+  return getInlineRuns(block.node, options, state.doc).some((run) => {
+    return (
+      (isAtom(run.mark) || (options.markMode === 'hide' && isSyntax(run.mark))) &&
+      run.from + block.start >= Math.min(from, input) &&
+      run.to + block.start <= Math.max(from, input)
+    )
+  })
+}
+
+const ZERO_WIDTH_SPACE = '\u{200B}'
+const imeAnchor = Widget.create({
+  render: () => document.createTextNode(ZERO_WIDTH_SPACE),
+  editable: true,
+})
+function selectionUnchanged(transaction: Transaction) {
+  const { selection, doc } = transaction.startState
+  if (!selection.eq(transaction.newSelection)) return false
+  if (!transaction.docChanged) return true
+  function unchanged(pos: number) {
+    const before = doc.resolve(pos).textblockParent
+    const after = transaction.newDoc.resolve(pos).textblockParent
+    return before?.node === after?.node && before?.start === after?.start
+  }
+  return unchanged(selection.head) && (selection.empty || unchanged(selection.anchor))
+}
 export function defineInlineCaret(options: InlineOptions): GardState.Extension {
   return [
+    virtualCaret,
+    Decoration.Point.source.of((state) => {
+      return Decoration.Point.set((add) => {
+        const { head } = state.selection
+        const block = state.doc.resolve(head).textblockParent
+        if (
+          block &&
+          block.node.textContent()[head - block.start - 1] === '\n' &&
+          (head === block.end ||
+            getInlineRuns(block.node, options, state.doc).some(
+              (run) => isAtom(run.mark) && run.from + block.start === head,
+            ))
+        ) {
+          add(Decoration.Point.widget(imeAnchor, { side: -1 }), head)
+        }
+      })
+    }),
+    Wordgard.domEventHandler('keydown', (event, editor) => {
+      if (
+        options.markMode !== 'hide' ||
+        event.key !== 'Enter' ||
+        event.shiftKey ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        editor.compositionStarted
+      )
+        return false
+      const { state } = editor
+      if (state.readOnly || !state.selection.isCursor) return false
+      const { head } = state.selection
+      const next = caretPosition(state.doc, head, true, true, options)
+      if (next !== head) editor.dispatch({ selection: GardSelection.cursor(next) })
+      return false
+    }),
+    Command.handler(deleteWord, (editor, direction) => {
+      return deleteInlineUnit(editor.state, direction, options)
+    }),
+    Command.handler(moveByWord, ({ state }, motion) => {
+      const target = wordMotion(state, options, motion.dir === 'right')
+      return target == null
+        ? false
+        : {
+            selection: GardSelection.range(motion.extend ? state.selection.anchor : target, target),
+            scrollIntoView: true,
+          }
+    }),
     Transaction.extender.of((transaction) => {
       if (transaction.docChanged) updateReferences(transaction)
       const selection = transaction.newSelection
@@ -155,11 +285,21 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (
         !(selection instanceof GardSelection.Text) ||
         transaction.isUserEvent('input.type.compose') ||
-        (!transaction.docChanged && selection.eq(transaction.startState.selection)) ||
+        selectionUnchanged(transaction) ||
         transaction.isUserEvent('select.search')
       )
         return null
       const { anchor, head, empty } = selection
+      if (!empty && transaction.annotation(Transaction.userEvent) == null) {
+        const block = transaction.newDoc.resolve(head).textblockParent
+        if (
+          block &&
+          getInlineRuns(block.node, options, transaction.newDoc).some((run) => {
+            return isAtom(run.mark) && run.from + block.start < head && head < run.to + block.start
+          })
+        )
+          return null
+      }
       const pointer = empty && transaction.isUserEvent('select.pointer')
       const forward = empty ? head >= transaction.startState.selection.head : head > anchor
       const nextHead = caretPosition(transaction.newDoc, head, forward, pointer, options)
@@ -170,26 +310,38 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       return { sequential: true, selection: { anchor: nextAnchor, head: nextHead } }
     }),
     composingRange,
+    Wordgard.domEventHandler('compositionend', (_event, view) => {
+      if (view.state.field(composingRange)) view.dispatch({ effects: endComposition.of(null) })
+      return false
+    }),
     Command.handler(insertText, (editor, input) => {
       const { from, to } = editor.state.selection
+      const previous = editor.state.field(composingRange)
+      if (input.from !== input.to) return false
+      if (
+        previous &&
+        previous.to === to &&
+        (!previous.ended || input.from === previous.from) &&
+        input.userEvent?.startsWith('input.type')
+      ) {
+        return insertText(editor, { ...input, from: previous.from, to: previous.to })
+      }
+      if (
+        from === to &&
+        input.from !== from &&
+        (input.userEvent === 'input.type' || input.userEvent?.startsWith('input.type.compose'))
+      ) {
+        if (crossedHiddenContent(editor.state, options, from, input.from))
+          return insertText(editor, { ...input, from, to })
+      }
       if (
         input.userEvent === 'input.type' &&
-        input.from === input.to &&
         (input.from === from || input.from === to) &&
         hasSelectedAtom(editor.state, options)
       ) {
         return insertText(editor, { ...input, from, to })
       }
-      const range = editor.state.field(composingRange)
-      if (
-        !range ||
-        input.userEvent !== 'input.type' ||
-        input.from !== input.to ||
-        input.from !== range.from ||
-        editor.state.selection.head !== range.to
-      )
-        return false
-      return insertText(editor, { ...input, to: range.to })
+      return false
     }),
     Command.handler(moveByUnit, (editor, motion) => {
       const { state } = editor
