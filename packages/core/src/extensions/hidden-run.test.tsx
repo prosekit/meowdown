@@ -23,7 +23,7 @@ function setup(text: string): Fixture {
 }
 
 function runText(fixture: Fixture, run: HiddenRun | undefined): string | undefined {
-  return run && fixture.doc.textBetween(run.from, run.to)
+  return run && fixture.doc.textContent({ from: run.from, to: run.to })
 }
 
 // `**foo**` sits alone in a paragraph, so its content starts at position 1:

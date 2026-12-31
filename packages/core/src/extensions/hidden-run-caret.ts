@@ -1,146 +1,63 @@
-import {
-  defineKeymap,
-  definePlugin,
-  isTextSelection,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { Command } from '@prosekit/pm/state'
-import { Plugin, PluginKey, TextSelection } from '@prosekit/pm/state'
-
-import { getIsComposing } from '../utils/composition.ts'
-import { executeCommand } from '../utils/execute-command.ts'
-import { guardAppendTransaction } from '../utils/guard-plugin.ts'
-import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
+import { Command, deleteUnit, enter } from 'wordgard/command'
+import { GardState, type Transaction } from 'wordgard/state'
 
 import {
   getHiddenRunAfter,
-  getHiddenRunAround,
   getHiddenRunBefore,
   getRestPosition,
   getUnitMarkerRuns,
 } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 
-const snapKey = new PluginKey('meowdown-hidden-run-snap')
-const beforeInputKey = new PluginKey('meowdown-hidden-run-beforeinput')
-
-// Keeps the hide-mode caret on rest positions, whatever moved it: arrow keys,
-// clicks, vertical motion, Home/End, shift-extension, or programmatic
-// setSelection. Keyboard motion continues through a run interior in the travel
-// direction; a pointer caret snaps to the unit's outer edge; a range selection
-// expands outward so it never cuts a run in half.
-function createSnapPlugin(): Plugin {
-  return new Plugin({
-    key: snapKey,
-    appendTransaction: guardAppendTransaction((transactions, oldState, newState) => {
-      if (getIsComposing()) return null
-      if (getMarkMode(newState) !== 'hide') return null
-      const selection = newState.selection
-      if (!isTextSelection(selection)) return null
-      if (selection.empty) {
-        const isPointer = hasPointerSelectionTransaction(transactions)
-        const next = getRestPosition(newState, oldState.selection.head, selection.head, isPointer)
-        if (next === selection.head) return null
-        return newState.tr.setSelection(TextSelection.create(newState.doc, next))
-      }
-      const from = getHiddenRunAround(newState, selection.from)?.from ?? selection.from
-      const to = getHiddenRunAround(newState, selection.to)?.to ?? selection.to
-      if (from === selection.from && to === selection.to) return null
-      const anchor = selection.anchor === selection.from ? from : to
-      const head = selection.head === selection.from ? from : to
-      return newState.tr.setSelection(TextSelection.create(newState.doc, anchor, head))
-    }),
-  })
-}
-
-// Move the caret to the unit's outer edge and decline the key, so the regular
-// Enter chain (flat-list, base keymap) performs the split there. A split can
-// then never separate a unit from half of its markers.
-const relocateEnterSplit: Command = (state, dispatch) => {
-  if (getMarkMode(state) !== 'hide') return false
-  const selection = state.selection
-  if (!isTextSelection(selection) || !selection.empty) return false
+// Move the caret to the unit's outer edge and decline the command, so the
+// regular Enter chain performs the split there. A split can then never
+// separate a unit from half of its markers.
+const relocateEnterSplit: Command = (view) => {
+  const { state } = view
+  if (state.readOnly || getMarkMode(state) !== 'hide') return false
+  const { selection } = state
+  if (!selection.isCursor) return false
   const outer = getRestPosition(state, selection.head, selection.head, true)
   if (outer === selection.head) return false
-  dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, outer)))
+  view.dispatch({ selection: { anchor: outer }, userEvent: 'select' })
   return false
 }
 
 // Deleting into a hidden run dissolves the run's unit: both marker runs go,
 // the content stays. The adjacent marker character selects WHICH unit
-// dissolves when runs of adjacent units merge. `getUnitMarkerRuns` returns the
-// trailing run first, so the deletions never need remapping.
-function createUnformatCommand(direction: -1 | 1): Command {
-  return (state, dispatch) => {
-    if (getMarkMode(state) !== 'hide') return false
-    const selection = state.selection
-    if (!isTextSelection(selection) || !selection.empty) return false
-    const $head = selection.$head
-    if (!$head.parent.isTextblock || $head.parent.type.spec.code) return false
-    const run =
-      direction === -1
-        ? getHiddenRunBefore(state, selection.head)
-        : getHiddenRunAfter(state, selection.head)
-    if (run == null) return false
-    const markerChar = direction === -1 ? run.to - 1 : run.from
-    const markerRuns = getUnitMarkerRuns(state, markerChar)
-    const tr = state.tr
-    if (markerRuns.length === 0) {
-      tr.delete(run.from, run.to)
-    } else {
-      for (const markerRun of markerRuns) {
-        tr.delete(markerRun.from, markerRun.to)
-      }
-    }
-    dispatch?.(tr)
-    return true
+// dissolves when runs of adjacent units merge.
+function createUnformat(
+  state: GardState,
+  direction: 'forward' | 'backward',
+): Transaction.Spec | undefined {
+  if (state.readOnly || getMarkMode(state) !== 'hide') return
+  const { selection } = state
+  if (!selection.isCursor) return
+  const isBackward = direction === 'backward'
+  const run = isBackward
+    ? getHiddenRunBefore(state, selection.head)
+    : getHiddenRunAfter(state, selection.head)
+  if (run == null) return
+  const markerRuns = getUnitMarkerRuns(state, isBackward ? run.to - 1 : run.from)
+  const deletedRuns = markerRuns.length === 0 ? [run] : markerRuns.toReversed()
+  return {
+    changes: deletedRuns.map(({ from, to }) => ({ from, to })),
+    scrollIntoView: true,
+    userEvent: `delete.${direction}`,
   }
 }
 
-const backspaceUnformat = createUnformatCommand(-1)
-const deleteUnformat = createUnformatCommand(1)
-
-// Virtual keyboards deliver deletion as beforeinput without a matching
-// keydown, so the keymap never sees it. Chrome Android fires these
-// uncancelable; there the native per-char deletion proceeds and the reparse
-// plus the snap keep the result consistent.
-function createBeforeInputPlugin(): Plugin {
-  return new Plugin({
-    key: beforeInputKey,
-    props: {
-      handleDOMEvents: {
-        beforeinput: (view, event) => {
-          if (view.composing) return false
-          const command =
-            event.inputType === 'deleteContentBackward'
-              ? backspaceUnformat
-              : event.inputType === 'deleteContentForward'
-                ? deleteUnformat
-                : undefined
-          if (command == null) return false
-          if (!executeCommand(view, command)) return false
-          event.preventDefault()
-          return true
-        },
-      },
-    },
-  })
-}
-
-export function defineHiddenRunCaret(): PlainExtension {
-  return union(
-    definePlugin(createSnapPlugin()),
-    definePlugin(createBeforeInputPlugin()),
-    withPriority(
-      defineKeymap({
-        Enter: relocateEnterSplit,
-        Backspace: backspaceUnformat,
-        Delete: deleteUnformat,
-      }),
-      Priority.highest,
-    ),
-  )
+/**
+ * Hide mode editing next to hidden syntax: Backspace and Delete dissolve the
+ * unit instead of one invisible marker character, and Enter splits outside the
+ * unit. The handlers serve both the keymap and `beforeinput`, because Wordgard
+ * maps both to the same commands.
+ */
+export function defineHiddenRunCaret(): GardState.Extension {
+  return GardState.prec.highest([
+    Command.handler(enter, relocateEnterSplit),
+    Command.handler(deleteUnit, ({ state }, direction) => {
+      return createUnformat(state, direction) ?? false
+    }),
+  ])
 }

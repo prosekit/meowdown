@@ -1,5 +1,6 @@
-import { isApple } from '@prosekit/core'
 import { userEvent } from 'vitest/browser'
+
+import { isApple } from '../utils/is-mod-event.ts'
 
 import { getSelectionSnapshot } from './selection-snapshot.ts'
 

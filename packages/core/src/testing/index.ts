@@ -115,3 +115,12 @@ function getTestContainer(id: string): HTMLDivElement {
   document.body.appendChild(div)
   return div
 }
+
+export {
+  formatSelectionSteps,
+  traceKeyAt,
+  traceKeySelection,
+  traceShiftKeySelection,
+  traceShiftWordKeySelection,
+  traceWordKeySelection,
+} from './caret.ts'

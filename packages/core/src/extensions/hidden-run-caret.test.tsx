@@ -1,10 +1,13 @@
-import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { traceKeySelection } from '../testing/caret.ts'
 import { findText } from '../testing/find-text.ts'
-import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { isHiddenRunInterior } from './hidden-run.ts'
 import type { MarkMode } from './mark-mode.ts'
@@ -22,7 +25,7 @@ function setupMode(mode: MarkMode, text: string): Fixture {
 // Click the editor at the viewport point `(x, y)` (a real pointer click, so the
 // caret goes through the browser's hit testing and the pointer snap).
 async function clickAt(fixture: Fixture, x: number, y: number): Promise<void> {
-  const editorRect = fixture.view.dom.getBoundingClientRect()
+  const editorRect = fixture.dom.getBoundingClientRect()
   await userEvent.click(pmRoot, {
     position: { x: x - editorRect.left, y: y - editorRect.top },
   })
@@ -170,9 +173,7 @@ describe('hide mode caret invariants', () => {
   it('snaps a programmatic selection out of a run interior', () => {
     using fixture = setupMode('hide', 'foo **bold** <a>bar')
     const interior = findText(fixture.doc, 'bold') + 5
-    fixture.view.dispatch(
-      fixture.view.state.tr.setSelection(TextSelection.create(fixture.view.state.doc, interior)),
-    )
+    fixture.view.dispatch({ selection: GardSelection.cursor(interior) })
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo **bold⎦** bar"`)
   })
 })
@@ -258,7 +259,7 @@ describe('hide mode unformat deletion', () => {
     using fixture = setupMode('hide', 'foo [docs](https://a.io)<a> bar')
     await userEvent.keyboard('{Backspace}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo docs┃ bar"`)
-    fixture.editor.commands.undo()
+    Command.dispatch(fixture.view, undo)
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo [docs](https://a.io)⎣ bar"`)
   })
 

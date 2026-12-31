@@ -1,61 +1,40 @@
-import {
-  defineKeymap,
-  definePlugin,
-  isApple,
-  isNodeSelection,
-  isTextSelection,
-  Priority,
-  union,
-  withPriority,
-  type MarkRange,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { ProseMirrorNode, ResolvedPos } from '@prosekit/pm/model'
-import type { Command, EditorState } from '@prosekit/pm/state'
-import { Plugin, PluginKey, Selection, TextSelection } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
+import { Command, deleteUnit, deleteWord, moveByUnit, moveByWord } from 'wordgard/command'
+import type { Plot } from 'wordgard/doc'
+import { Decoration } from 'wordgard/editor'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
 import { ATOM_SELECTED_CLASS } from '../class-names.ts'
-import { getIsComposing } from '../utils/composition.ts'
-import { guardAppendTransaction, guardDecorations } from '../utils/guard-plugin.ts'
-import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
+import type { PositionRange } from '../utils/range.ts'
 
+import { getMarkTextblockRange } from './hidden-run.ts'
+import { forEachChunk } from './inline-query.ts'
 import { hasSyntaxMark } from './inline-runs.ts'
 import { getMarkMode } from './mark-mode-config.ts'
-import { ATOM_SOURCE_MARK_NAMES, isMarkOfTypes, type MarkName } from './mark-names.ts'
+import { ATOM_SOURCE_MARK_NAMES, isMarkOfTypes } from './mark-names.ts'
 import {
   getMarkRangeAfter,
   getMarkRangeAt,
   getMarkRangeBefore,
-  getMarkRangeStrictlyAround,
+  type MarkRange,
 } from './mark-range.ts'
-
-const UNIT_MARK_NAMES: readonly MarkName[] = [...ATOM_SOURCE_MARK_NAMES, 'mdPack']
 
 type Direction = -1 | 1
 
-type Granularity = 'grapheme' | 'word'
+type MotionName = 'left' | 'right' | 'forward' | 'backward'
 
 // Stands for one whole atom unit in projected text. A line separator is a
-// segment of its own for both segmenters.
+// segment of its own for the word segmenter.
 const OBJECT = '\u{2028}'
 
-const graphemeSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, {
-  granularity: 'grapheme',
-})
 // The word segmenter reports an emoji as not word-like.
 const EMOJI_PATTERN = /\p{Extended_Pictographic}/u
 
 const wordSegmenter = /* @__PURE__ */ new Intl.Segmenter(undefined, { granularity: 'word' })
 
-function hasAtomMark(node: ProseMirrorNode): boolean {
-  return node.marks.some((mark) => isMarkOfTypes(mark, ATOM_SOURCE_MARK_NAMES))
-}
-
 /**
  * The atom source unit the selection exactly spans, or undefined.
  */
-export function getSelectedAtomRange(state: EditorState): MarkRange | undefined {
+export function getSelectedAtomRange(state: GardState): MarkRange | undefined {
   const { from, to, empty } = state.selection
   if (empty) return
   for (const name of ATOM_SOURCE_MARK_NAMES) {
@@ -65,58 +44,71 @@ export function getSelectedAtomRange(state: EditorState): MarkRange | undefined 
   return
 }
 
+function getAdjacentAtomRange(
+  state: GardState,
+  pos: number,
+  direction: Direction,
+): MarkRange | undefined {
+  const getUnit = direction === 1 ? getMarkRangeAfter : getMarkRangeBefore
+  return getUnit(state, pos, ATOM_SOURCE_MARK_NAMES)
+}
+
+// The far edge of the atom unit next to the head, or undefined.
+function findAdjacentAtomEdge(
+  state: GardState,
+  head: number,
+  direction: Direction,
+): number | undefined {
+  const unit = getAdjacentAtomRange(state, head, direction)
+  return unit && (direction === 1 ? unit.to : unit.from)
+}
+
+interface ProjectedText {
+  readonly text: string
+  /**
+   * The document position before each code unit, then the textblock end.
+   */
+  readonly positions: readonly number[]
+}
+
 // The textblock's text with every atom unit collapsed to one OBJECT and, in
-// hide mode, hidden syntax blanked so it holds no word. `positions` has the
-// document position before each code unit, then the textblock end.
-function projectTextblock(
-  state: EditorState,
-  $pos: ResolvedPos,
-): { text: string; positions: number[] } {
-  const start = $pos.start()
+// hide mode, hidden syntax blanked so it holds no word.
+function projectTextblock(state: GardState, textblock: PositionRange): ProjectedText {
   const hidesSyntax = getMarkMode(state) === 'hide'
   const positions: number[] = []
   let text = ''
-  let unitEnd = start
-  $pos.parent.forEach((node, offset) => {
-    const pos = start + offset
-    if (pos < unitEnd) return
-    const unit = hasAtomMark(node)
-      ? getMarkRangeAfter(state, pos, ATOM_SOURCE_MARK_NAMES)
+  let end = textblock.from
+  const addText = (to: number, isHidden: boolean): void => {
+    if (to <= end) return
+    text += isHidden ? ' '.repeat(to - end) : state.doc.textContent({ from: end, to })
+    for (let pos = end; pos < to; pos++) positions.push(pos)
+    end = to
+  }
+  forEachChunk(state, textblock.from, textblock.to, (from, to, marks) => {
+    if (from < end) return
+    addText(from, false)
+    const unit = marks.some((mark) => isMarkOfTypes(mark, ATOM_SOURCE_MARK_NAMES))
+      ? getAdjacentAtomRange(state, from, 1)
       : undefined
     if (unit) {
-      unitEnd = unit.to
       text += OBJECT
-      positions.push(pos)
+      positions.push(from)
+      end = unit.to
       return
     }
-    text += hidesSyntax && hasSyntaxMark(node.marks) ? ' '.repeat(node.nodeSize) : node.textContent
-    for (let i = 0; i < node.nodeSize; i++) {
-      positions.push(pos + i)
-    }
+    addText(to, hidesSyntax && hasSyntaxMark(marks))
   })
-  positions.push($pos.end())
+  addText(textblock.to, false)
+  positions.push(textblock.to)
   return { text, positions }
 }
 
-// The index in projected `text` one step from `index`. A word step ends at
-// the far side of the next word, and an atom unit is a word.
-function findBoundary(
-  text: string,
-  index: number,
-  direction: Direction,
-  granularity: Granularity,
-): number {
-  const segmenter = granularity === 'word' ? wordSegmenter : graphemeSegmenter
+// The index in projected `text` one word from `index`. A step ends at the far
+// side of the next word, and an atom unit is a word.
+function findWordBoundary(text: string, index: number, direction: Direction): number {
   let boundary = direction === 1 ? text.length : 0
-  for (const { segment, index: start, isWordLike } of segmenter.segment(text)) {
-    if (
-      granularity === 'word' &&
-      !isWordLike &&
-      segment !== OBJECT &&
-      !EMOJI_PATTERN.test(segment)
-    ) {
-      continue
-    }
+  for (const { segment, index: start, isWordLike } of wordSegmenter.segment(text)) {
+    if (!isWordLike && segment !== OBJECT && !EMOJI_PATTERN.test(segment)) continue
     const end = start + segment.length
     if (direction === 1 && end > index) return end
     if (direction === -1 && start >= index) break
@@ -125,248 +117,128 @@ function findBoundary(
   return boundary
 }
 
-// The blockwise step out of `$pos`'s textblock in `direction`, or undefined when
-// the step is not this keymap's to take. Chromium and WebKit cannot move the
-// native caret across the contenteditable=false preview at a textblock edge,
-// and prosemirror-view's own blockwise handling only covers vertical arrows.
-// The probes look past the atom marks to every inline unit: WebKit's native
-// entry into a block skips all caret stops inside a `display: contents`
-// subtree (the mdPack wrapper), so a unit touching the boundary from either
-// side takes the owned step.
-function findSelectionAcrossBlockBoundary(
-  state: EditorState,
-  $pos: ResolvedPos,
-  direction: Direction,
-): Selection | undefined {
-  // The unit being left behind: one starting (going left) or ending (going
-  // right) exactly at the caret. Chromium/WebKit cannot walk out past an
-  // atom's preview; a plain unit exits natively, but owning its step too
-  // keeps the walk deterministic.
-  const nearUnit =
-    direction === -1
-      ? getMarkRangeAfter(state, $pos.pos, UNIT_MARK_NAMES)
-      : getMarkRangeBefore(state, $pos.pos, UNIT_MARK_NAMES)
-  // The nearest selection past the boundary: the adjacent textblock's near
-  // edge, or a NodeSelection for a selectable block such as a horizontal rule
-  // (the same landing prosemirror-view's moveSelectionBlock would pick).
-  const boundary = direction === -1 ? $pos.before() : $pos.after()
-  const target = Selection.findFrom(state.doc.resolve(boundary), direction)
-  if (!target) return
-  // The unit being entered: one touching the landing position from the far
-  // side. WebKit skips caret stops when walking into such a block.
-  const farUnit = isTextSelection(target)
-    ? direction === -1
-      ? getMarkRangeBefore(state, target.head, UNIT_MARK_NAMES)
-      : getMarkRangeAfter(state, target.head, UNIT_MARK_NAMES)
-    : undefined
-  // No unit on either side of the boundary: stay out of the browser's way
-  // (native handles bidi/RTL horizontal motion better than we can).
-  if (nearUnit == null && farUnit == null) return
-  return target
-}
-
-// Where one step from `$pos` lands, or undefined when the step is the
-// browser's to take.
-function findMotionTarget(
-  state: EditorState,
-  $pos: ResolvedPos,
-  direction: Direction,
-  granularity: Granularity,
-): Selection | undefined {
-  const { text, positions } = projectTextblock(state, $pos)
-  const index = positions.indexOf($pos.pos)
+// Where one word step from the head lands, or undefined when no atom unit is
+// in the text and the regular word motion applies.
+function findWordTarget(state: GardState, direction: Direction): number | undefined {
+  const { selection } = state
+  const textblock = getMarkTextblockRange(state, selection.head)
+  if (!textblock) return
+  const { text, positions } = projectTextblock(state, textblock)
+  const index = positions.indexOf(selection.head)
   if (index < 0) return
-  if (index === (direction === 1 ? text.length : 0)) {
-    const target = findSelectionAcrossBlockBoundary(state, $pos, direction)
-    if (granularity === 'grapheme' || !target || !isTextSelection(target)) return target
-    const next = projectTextblock(state, target.$head)
-    if (!next.text) return target
-    const edge = direction === 1 ? 0 : next.text.length
-    return TextSelection.create(
-      state.doc,
-      next.positions[findBoundary(next.text, edge, direction, granularity)],
-    )
+  if (index !== (direction === 1 ? text.length : 0)) {
+    if (!text.includes(OBJECT)) return
+    return positions[findWordBoundary(text, index, direction)]
   }
-  const touchesUnit =
-    granularity === 'word'
-      ? text.includes(OBJECT)
-      : text[index] === OBJECT || text[index - 1] === OBJECT
-  if (!touchesUnit) return
-  const boundary = findBoundary(text, index, direction, granularity)
-  return TextSelection.create(state.doc, positions[boundary])
+
+  const landing = selection.nextNormalCursor(state, direction === 1)?.head
+  if (landing == null) return
+  const nextTextblock = getMarkTextblockRange(state, landing)
+  if (!nextTextblock) return
+  const next = projectTextblock(state, nextTextblock)
+  if (!text.includes(OBJECT) && !next.text.includes(OBJECT)) return
+  const edge = direction === 1 ? 0 : next.text.length
+  return next.positions[findWordBoundary(next.text, edge, direction)]
 }
 
-function createMove(direction: Direction, granularity: Granularity): Command {
-  return (state, dispatch) => {
-    const selection = state.selection
-    if (!isTextSelection(selection)) return false
-    let target: Selection | undefined
-    if (granularity === 'grapheme') {
-      const selected = getSelectedAtomRange(state)
-      if (selected) {
-        target = TextSelection.create(state.doc, direction === 1 ? selected.to : selected.from)
-      } else if (!selection.empty) {
-        return false
-      } else {
-        const getUnit = direction === 1 ? getMarkRangeAfter : getMarkRangeBefore
-        const unit = getUnit(state, selection.head, ATOM_SOURCE_MARK_NAMES)
-        target =
-          unit &&
-          TextSelection.create(state.doc, selection.head, direction === 1 ? unit.to : unit.from)
-      }
+function getMotionDirection(state: GardState, name: MotionName): Direction {
+  if (name === 'forward') return 1
+  if (name === 'backward') return -1
+  const textblock: Plot | undefined = state.sel.head.textblockParent?.node
+  const isLTR = textblock ? state.textblockLTR(textblock) : state.textLTR
+  return (name === 'right') === isLTR ? 1 : -1
+}
+
+function createSelect(anchor: number, head: number): Transaction.Spec {
+  return { selection: { anchor, head }, scrollIntoView: true, userEvent: 'select' }
+}
+
+const moveOverAtom: Command.Pure<{ dir: MotionName; extend?: boolean }> = (
+  { state },
+  { dir, extend = false },
+) => {
+  const { selection } = state
+  if (!(selection instanceof GardSelection.Text)) return false
+  if (!extend && !selection.empty) return false
+  const edge = findAdjacentAtomEdge(state, selection.head, getMotionDirection(state, dir))
+  return edge == null ? false : createSelect(selection.anchor, edge)
+}
+
+const moveByWordOverAtom: Command.Pure<{ dir: 'left' | 'right'; extend?: boolean }> = (
+  { state },
+  { dir, extend = false },
+) => {
+  const { selection } = state
+  if (!(selection instanceof GardSelection.Text)) return false
+  const target = findWordTarget(state, getMotionDirection(state, dir))
+  return target == null ? false : createSelect(extend ? selection.anchor : target, target)
+}
+
+function createDelete(
+  findTarget: (state: GardState, direction: Direction) => number | undefined,
+): Command.Pure<'forward' | 'backward'> {
+  return ({ state }, dir) => {
+    const { selection } = state
+    if (state.readOnly || !selection.isCursor) return false
+    const { head } = selection
+    const target = findTarget(state, dir === 'forward' ? 1 : -1)
+    if (target == null) return false
+    // A step out of the textblock belongs to the regular block joins.
+    const textblock = getMarkTextblockRange(state, head)
+    if (!textblock || target < textblock.from || target > textblock.to) return false
+    return {
+      changes: { from: Math.min(head, target), to: Math.max(head, target) },
+      scrollIntoView: true,
+      userEvent: `delete.${dir}`,
     }
-    target ??= findMotionTarget(state, selection.$head, direction, granularity)
-    if (!target) return false
-    dispatch?.(state.tr.setSelection(target).scrollIntoView())
-    return true
   }
 }
 
-// Only a textblock landing can extend a text selection.
-function createExtend(direction: Direction, granularity: Granularity): Command {
-  return (state, dispatch) => {
-    const selection = state.selection
-    if (!isTextSelection(selection)) return false
-    const target = findMotionTarget(state, selection.$head, direction, granularity)
-    if (!target || !isTextSelection(target)) return false
-    dispatch?.(
-      state.tr
-        .setSelection(TextSelection.create(state.doc, selection.anchor, target.head))
-        .scrollIntoView(),
-    )
-    return true
-  }
-}
+const deleteAtom = /* @__PURE__ */ createDelete((state, direction) => {
+  return findAdjacentAtomEdge(state, state.selection.head, direction)
+})
 
-// A selection falls through to the base `deleteSelection`, and a step out of
-// the textblock to the base block joins.
-function createDelete(direction: Direction, granularity: Granularity): Command {
-  return (state, dispatch) => {
-    const selection = state.selection
-    if (!isTextSelection(selection) || !selection.empty) return false
-    const target = findMotionTarget(state, selection.$head, direction, granularity)
-    if (!target?.$head.sameParent(selection.$head)) return false
-    dispatch?.(
-      state.tr.delete(Math.min(selection.head, target.head), Math.max(selection.head, target.head)),
-    )
-    return true
-  }
-}
+const deleteWordOverAtom = /* @__PURE__ */ createDelete(findWordTarget)
 
-function createKeymap(): Record<string, Command> {
-  const word = isApple ? 'Alt' : 'Mod'
-  const keymap: Record<string, Command> = {
-    ArrowRight: createMove(1, 'grapheme'),
-    ArrowLeft: createMove(-1, 'grapheme'),
-    'Shift-ArrowRight': createExtend(1, 'grapheme'),
-    'Shift-ArrowLeft': createExtend(-1, 'grapheme'),
-    Backspace: createDelete(-1, 'grapheme'),
-    Delete: createDelete(1, 'grapheme'),
-    [`${word}-ArrowRight`]: createMove(1, 'word'),
-    [`${word}-ArrowLeft`]: createMove(-1, 'word'),
-    [`${word}-Shift-ArrowRight`]: createExtend(1, 'word'),
-    [`${word}-Shift-ArrowLeft`]: createExtend(-1, 'word'),
-    [`${word}-Backspace`]: createDelete(-1, 'word'),
-    [`${word}-Delete`]: createDelete(1, 'word'),
-  }
-  if (isApple) {
-    keymap['Ctrl-f'] = keymap['ArrowRight']
-    keymap['Ctrl-b'] = keymap['ArrowLeft']
-    keymap['Ctrl-h'] = keymap['Backspace']
-    keymap['Ctrl-d'] = keymap['Delete']
-  }
-  return keymap
-}
-
-// The edge a caret found inside `range` belongs on. Keyboard motion and
-// programmatic jumps leave in the travel direction; a pointer takes the edge it
-// landed nearest, the same split `getRestPosition` makes for hidden runs.
-function getUnitEdge(range: MarkRange, oldPos: number, newPos: number, isPointer: boolean): number {
-  if (isPointer) return newPos - range.from <= range.to - newPos ? range.from : range.to
-  return newPos >= oldPos ? range.to : range.from
-}
-
-// Keep the selection out of a unit's hidden source, whatever put it there: a
-// pointer, a programmatic setSelection, a position remapped by undo or paste.
-// Every write from inside dissolves the unit, and the keymap commands that
-// would prevent it only cover the keys they bind.
-function createCaretSnapPlugin(): Plugin {
-  return new Plugin({
-    key: new PluginKey('atom-mark-caret-snap'),
-    appendTransaction: guardAppendTransaction((transactions, oldState, newState) => {
-      if (getIsComposing()) return null
-      const selection = newState.selection
-      if (!isTextSelection(selection)) return null
-      if (!selection.empty) {
-        // Only a dragged range grows to whole units. Find deliberately selects
-        // text inside a unit's source so it can highlight and replace it.
-        if (!hasPointerSelectionTransaction(transactions)) return null
-        const from =
-          getMarkRangeStrictlyAround(newState, selection.from, ATOM_SOURCE_MARK_NAMES)?.from ??
-          selection.from
-        const to =
-          getMarkRangeStrictlyAround(newState, selection.to, ATOM_SOURCE_MARK_NAMES)?.to ??
-          selection.to
-        if (from === selection.from && to === selection.to) return null
-        const anchor = selection.anchor === selection.from ? from : to
-        const head = selection.head === selection.from ? from : to
-        return newState.tr.setSelection(TextSelection.create(newState.doc, anchor, head))
-      }
-      const range = getMarkRangeStrictlyAround(newState, selection.head, ATOM_SOURCE_MARK_NAMES)
-      if (!range) return null
-      const isPointer = hasPointerSelectionTransaction(transactions)
-      const head = getUnitEdge(range, oldState.selection.head, selection.head, isPointer)
-      return newState.tr.setSelection(TextSelection.create(newState.doc, head))
-    }),
-  })
-}
+const selectedDecoration = /* @__PURE__ */ Decoration.Range.wrapper('span', {
+  attributes: { class: ATOM_SELECTED_CLASS },
+  // Inside every mark wrapper, so the wrapper of the unit contains it.
+  rank: 100,
+  scope: 'all',
+})
 
 // Decorate each selected atom's source range with `md-atom-selected`, so its
-// mark view can ring the rendered preview/label.
-function createSelectionPlugin(): Plugin {
-  return new Plugin({
-    key: new PluginKey('atom-mark-selection'),
-    props: {
-      decorations: guardDecorations((state) => {
-        // A node selection already outlines the whole block; atom rings inside
-        // it would read as a second, nested selection.
-        if (isNodeSelection(state.selection)) return
-        const range = getSelectedAtomRange(state)
-        if (range) {
-          return DecorationSet.create(state.doc, [
-            Decoration.inline(range.from, range.to, { class: ATOM_SELECTED_CLASS }),
-          ])
-        }
+// wrapper can ring the rendered preview/label.
+function createSelectionDecorations(state: GardState): Decoration.Range.Set {
+  const { selection } = state
+  // A node selection already outlines the whole block; atom rings inside
+  // it would read as a second, nested selection.
+  if (selection.empty || selection instanceof GardSelection.Node) return Decoration.Range.none
 
-        const { from, to, empty } = state.selection
-        if (empty) return null
-
-        const decorations: Decoration[] = []
-        state.doc.nodesBetween(from, to, (node, pos) => {
-          if (hasAtomMark(node)) {
-            decorations.push(
-              Decoration.inline(pos, pos + node.nodeSize, { class: ATOM_SELECTED_CLASS }),
-            )
-          }
-        })
-        return DecorationSet.create(state.doc, decorations)
-      }),
-    },
+  const units: PositionRange[] = []
+  forEachChunk(state, selection.from, selection.to, (from, _to, marks) => {
+    if (from < (units.at(-1)?.to ?? 0)) return
+    if (!marks.some((mark) => isMarkOfTypes(mark, ATOM_SOURCE_MARK_NAMES))) return
+    const unit = getAdjacentAtomRange(state, from, 1)
+    if (unit) units.push(unit)
   })
+  if (units.length === 0) return Decoration.Range.none
+  return Decoration.Range.set(units.map(({ from, to }) => [selectedDecoration, from, to]))
 }
 
 /**
  * Make a text-backed source unit a single caret stop: arrowing onto it selects
- * the whole source, Shift-arrowing extends over it whole, arrows cross
- * textblock boundaries it touches (which the browser's native caret cannot),
- * Backspace/Delete remove it as a unit, word motion and word deletion count it
- * as one word, and a caret that lands inside the source moves back out to a
- * unit edge.
+ * the whole source, Shift-arrowing extends over it whole, Backspace/Delete
+ * remove it as a unit, and word motion and word deletion count it as one word.
  */
-export function defineAtomMarkNavigation(): PlainExtension {
-  return union(
-    withPriority(defineKeymap(createKeymap()), Priority.high),
-    definePlugin(createCaretSnapPlugin()),
-    definePlugin(createSelectionPlugin()),
-  )
+export function defineAtomMarkNavigation(): GardState.Extension {
+  return [
+    GardState.prec.high([
+      Command.handler(moveByUnit, moveOverAtom),
+      Command.handler(moveByWord, moveByWordOverAtom),
+      Command.handler(deleteUnit, deleteAtom),
+      Command.handler(deleteWord, deleteWordOverAtom),
+    ]),
+    Decoration.Range.source.of(createSelectionDecorations),
+  ]
 }

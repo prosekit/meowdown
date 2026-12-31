@@ -1,11 +1,10 @@
 import { noop } from '@ocavue/utils'
-import { definePlugin } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
-import { Plugin } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
 import type {} from '@vitest/browser-playwright'
 import { describe, expect, it, vi } from 'vitest'
 import { cdp, page, server } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { Decoration, Widget } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
 import { getSelectionSnapshot, setupFixture, type Fixture } from '../testing/index.ts'
 
@@ -15,7 +14,7 @@ const pmRoot = page.locate('.ProseMirror')
 const wikilink = pmRoot.getByTestId('wikilink')
 const imagePreview = pmRoot.getByTestId('image-preview')
 const filePill = pmRoot.getByTestId('file-pill')
-const priorSeparator = pmRoot.locate('img.ProseMirror-separator:not([mark-placeholder])')
+const priorWidget = pmRoot.getByTestId('uneditable-widget')
 
 // Only the Chrome DevTools Protocol can drive a real IME composition.
 const cannotCompose = server.browser !== 'chromium'
@@ -40,12 +39,14 @@ async function expectVisibleCaret(): Promise<void> {
   })
 }
 
-function createUneditableWidget(): HTMLElement {
-  const span = document.createElement('span')
-  span.contentEditable = 'false'
-  span.textContent = 'w'
-  return span
-}
+const uneditableWidget = Widget.define<string>({
+  render: (text) => {
+    const span = document.createElement('span')
+    span.dataset.testid = 'uneditable-widget'
+    span.textContent = text
+    return span
+  },
+})
 
 function setUserSelectText(element: Element | null): void {
   if (!(element instanceof HTMLElement)) return
@@ -55,7 +56,7 @@ function setUserSelectText(element: Element | null): void {
 
 describe.skipIf(cannotCompose)('defineCompositionStart', () => {
   function setupComposition(
-    build: (n: Fixture['n']) => EditorNode,
+    build: (n: Fixture['n']) => Plot.Doc,
     extensionOptions?: EditorExtensionOptions,
   ): Fixture {
     const fixture = setupFixture({ extensionOptions })
@@ -291,7 +292,8 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
 
   it('recovers selection when stored marks are already set', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('<a>[[Daily journal]]')))
-    fixture.view.dispatch(fixture.state.tr.setStoredMarks([]))
+    const { head } = fixture.state.selection
+    fixture.view.dispatch({ selection: GardSelection.Text.create({ anchor: head, marks: [] }) })
 
     await compose('n')
     await compose('ni')
@@ -304,26 +306,20 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"你┃[[Daily journal]]"`)
   })
 
-  it('recovers selection when an earlier paragraph has a separator', async () => {
+  it('keeps the selection when an earlier paragraph ends with an uneditable widget', async () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
     editor.use(
-      definePlugin(
-        new Plugin({
-          props: {
-            decorations: (state) => {
-              return DecorationSet.create(state.doc, [
-                Decoration.widget(2, createUneditableWidget, { side: 1 }),
-              ])
-            },
-          },
-        }),
-      ),
+      Decoration.Point.source.of(() => {
+        return Decoration.Point.set([
+          [Decoration.Point.widget(uneditableWidget.of('w'), { side: 1 }), 2],
+        ])
+      }),
     )
     fixture.set(n.doc(n.paragraph('x'), n.paragraph('<a>[[Daily journal]]')))
     fixture.view.focus()
 
-    await expect.element(priorSeparator).toBeInTheDocument()
+    await expect.element(priorWidget).toBeInTheDocument()
 
     await compose('n')
     await compose('ni')
@@ -361,5 +357,64 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     await commit('你')
     await expect.element(wikilink).toBeVisible()
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"你┃[[Daily journal]]"`)
+  })
+
+  it('composes inside a hidden bold unit at its content edges', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bold<a>** bar')), {
+      markMode: 'hide',
+    })
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **boldni⎦** bar"`)
+
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bold你⎦** bar"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold你**')
+  })
+
+  it('composes after a hidden bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bold**<a> bar')), {
+      markMode: 'hide',
+    })
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bold**你┃ bar"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold**')
+  })
+
+  it('composes in the middle of a revealed bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('**bo<a>ld**')))
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"**boni┃ld**"`)
+
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"**bo你┃ld**"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bo你ld**')
+  })
+
+  it('replaces a selection that ends inside a bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **b<a>ol<b>d**')))
+
+    await compose('n')
+    await compose('ni')
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **b你┃d**"`)
+  })
+
+  it('restores the text when a composition is canceled', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bo<a>ld**')))
+
+    await compose('n')
+    await compose('')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bo┃ld**"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold**')
   })
 })

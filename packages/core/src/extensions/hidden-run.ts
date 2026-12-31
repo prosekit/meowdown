@@ -1,68 +1,70 @@
-import { getMarkType } from '@prosekit/core'
-import type { Mark } from '@prosekit/pm/model'
-import type { EditorState } from '@prosekit/pm/state'
+import type { GardState } from 'wordgard/state'
 
-import { isMarkOfTypes, SYNTAX_MARK_NAMES, type MarkName } from './mark-names.ts'
+import type { PositionRange } from '../utils/range.ts'
 
-export interface HiddenRun {
-  from: number
-  to: number
-}
+import type { InlineMark } from './inline-mark.ts'
+import { isInlineMarkTextblock } from './inline-mark-plugin.ts'
+import { getMarkRange, getMarksAfter } from './inline-query.ts'
+import { isMarkOfType, isMarkOfTypes, SYNTAX_MARK_NAMES } from './mark-names.ts'
+
+export type HiddenRun = PositionRange
 
 // Marks of the character occupying [pos, pos + 1), or undefined when that slot
-// is not a text character (block boundary, inline atom node, end of block).
-function getCharMarks(state: EditorState, pos: number): readonly Mark[] | undefined {
-  if (pos < 0 || pos + 1 > state.doc.content.size) return
-  const $pos = state.doc.resolve(pos)
-  const child = $pos.parent.maybeChild($pos.index())
-  if (child == null || !child.isText) return
-  return child.marks
+// is outside the text of a textblock.
+function getCharMarks(state: GardState, pos: number): readonly InlineMark[] | undefined {
+  if (pos < 0 || pos + 1 > state.doc.contentLength) return
+  return getMarksAfter(state, pos)
 }
 
-export function isHiddenChar(state: EditorState, pos: number): boolean {
+export function isHiddenChar(state: GardState, pos: number): boolean {
   const marks = getCharMarks(state, pos)
   if (marks == null) return false
   return marks.some((mark) => isMarkOfTypes(mark, SYNTAX_MARK_NAMES))
 }
 
-function isInsideNonCodeTextblock(state: EditorState, pos: number): boolean {
-  if (pos < 0 || pos > state.doc.content.size) return false
-  const $pos = state.doc.resolve(pos)
-  return $pos.parent.isTextblock && !$pos.parent.type.spec.code
+/**
+ * The content range of the textblock around `pos` when inline marks apply to
+ * it, or undefined.
+ */
+export function getMarkTextblockRange(state: GardState, pos: number): PositionRange | undefined {
+  if (pos < 0 || pos > state.doc.contentLength) return
+  const textblock = state.doc.resolve(pos).textblockParent
+  if (!textblock || !isInlineMarkTextblock(textblock.node)) return
+  return { from: textblock.start, to: textblock.end }
 }
 
 /**
  * The maximal contiguous hidden run ending exactly at `pos`, or undefined.
  */
-export function getHiddenRunBefore(state: EditorState, pos: number): HiddenRun | undefined {
-  if (!isInsideNonCodeTextblock(state, pos)) return
-  const blockStart = state.doc.resolve(pos).start()
+export function getHiddenRunBefore(state: GardState, pos: number): HiddenRun | undefined {
+  const textblock = getMarkTextblockRange(state, pos)
+  if (!textblock) return
   let from = pos
-  while (from > blockStart && isHiddenChar(state, from - 1)) from--
+  while (from > textblock.from && isHiddenChar(state, from - 1)) from--
   return from < pos ? { from, to: pos } : undefined
 }
 
 /**
  * The maximal contiguous hidden run starting exactly at `pos`, or undefined.
  */
-export function getHiddenRunAfter(state: EditorState, pos: number): HiddenRun | undefined {
-  if (!isInsideNonCodeTextblock(state, pos)) return
-  const blockEnd = state.doc.resolve(pos).end()
+export function getHiddenRunAfter(state: GardState, pos: number): HiddenRun | undefined {
+  const textblock = getMarkTextblockRange(state, pos)
+  if (!textblock) return
   let to = pos
-  while (to < blockEnd && isHiddenChar(state, to)) to++
+  while (to < textblock.to && isHiddenChar(state, to)) to++
   return to > pos ? { from: pos, to } : undefined
 }
 
 // A position is a hidden-run interior (never a caret rest position in hide
 // mode) when the characters on both sides are hidden.
-export function isHiddenRunInterior(state: EditorState, pos: number): boolean {
+export function isHiddenRunInterior(state: GardState, pos: number): boolean {
   return isHiddenChar(state, pos - 1) && isHiddenChar(state, pos)
 }
 
 /**
  * The full run around an interior position, or undefined for rest positions.
  */
-export function getHiddenRunAround(state: EditorState, pos: number): HiddenRun | undefined {
+export function getHiddenRunAround(state: GardState, pos: number): HiddenRun | undefined {
   if (!isHiddenRunInterior(state, pos)) return
   const before = getHiddenRunBefore(state, pos)
   if (!before) return
@@ -71,40 +73,24 @@ export function getHiddenRunAround(state: EditorState, pos: number): HiddenRun |
   return { from: before.from, to: after.to }
 }
 
-function charHasMark(state: EditorState, pos: number, mark: Mark): boolean {
-  const marks = getCharMarks(state, pos)
-  return marks != null && mark.isInSet(marks)
-}
-
 // The range of the smallest mdPack unit containing the character at `charPos`.
-// mdPack uses `excludes: ''`, so a nested unit's character carries up to two
-// pack marks; expand each instance separately and keep the smallest.
-export function getInnermostPackRangeAt(
-  state: EditorState,
-  charPos: number,
-): HiddenRun | undefined {
+// A nested unit's character carries one pack mark per level.
+export function getInnermostPackRangeAt(state: GardState, charPos: number): HiddenRun | undefined {
   const marks = getCharMarks(state, charPos)
   if (marks == null) return
-  const packType = getMarkType(state.schema, 'mdPack' satisfies MarkName)
-  const packs = marks.filter((mark) => mark.type === packType)
-  if (packs.length === 0) return
-  const $pos = state.doc.resolve(charPos)
-  const blockStart = $pos.start()
-  const blockEnd = $pos.end()
   let innermost: HiddenRun | undefined
-  for (const pack of packs) {
-    let from = charPos
-    while (from > blockStart && charHasMark(state, from - 1, pack)) from--
-    let to = charPos + 1
-    while (to < blockEnd && charHasMark(state, to, pack)) to++
-    if (innermost == null || to - from < innermost.to - innermost.from) {
-      innermost = { from, to }
+  for (const mark of marks) {
+    if (!isMarkOfType(mark, 'mdPack')) continue
+    const range = getMarkRange(state, charPos, mark)
+    if (range == null) continue
+    if (innermost == null || range.to - range.from < innermost.to - innermost.from) {
+      innermost = range
     }
   }
   return innermost
 }
 
-function isPackOuterEdge(state: EditorState, run: HiddenRun, edge: 'from' | 'to'): boolean {
+function isPackOuterEdge(state: GardState, run: HiddenRun, edge: 'from' | 'to'): boolean {
   const charPos = edge === 'from' ? run.from : run.to - 1
   const pack = getInnermostPackRangeAt(state, charPos)
   if (pack == null) return false
@@ -114,7 +100,7 @@ function isPackOuterEdge(state: EditorState, run: HiddenRun, edge: 'from' | 'to'
 // A pointer caret inside a run lands on the unit's outer edge (a click at a
 // word's visible edge means "outside the unit"). A merged run between two
 // adjacent units has no outer edge and falls back to the nearest end.
-function getPointerEdge(state: EditorState, run: HiddenRun, pos: number): number {
+function getPointerEdge(state: GardState, run: HiddenRun, pos: number): number {
   const fromIsOuter = isPackOuterEdge(state, run, 'from')
   const toIsOuter = isPackOuterEdge(state, run, 'to')
   if (fromIsOuter && !toIsOuter) return run.from
@@ -127,12 +113,12 @@ function getPointerEdge(state: EditorState, run: HiddenRun, pos: number): number
  * travel direction for keyboard motion; `isPointer` selects the click rules.
  */
 export function getRestPosition(
-  state: EditorState,
+  state: GardState,
   oldPos: number,
   newPos: number,
   isPointer: boolean,
 ): number {
-  if (!isInsideNonCodeTextblock(state, newPos)) return newPos
+  if (!getMarkTextblockRange(state, newPos)) return newPos
   const run = getHiddenRunAround(state, newPos)
   if (run != null) {
     if (!isPointer) return newPos >= oldPos ? run.to : run.from
@@ -150,8 +136,8 @@ export type CaretTail = 'left' | 'right'
 
 // Typing affinity: the tail points to the side whose formatting a typed
 // character would adopt, which is the opposite side of the hidden run.
-export function getCaretTail(state: EditorState, pos: number): CaretTail | undefined {
-  if (!isInsideNonCodeTextblock(state, pos)) return
+export function getCaretTail(state: GardState, pos: number): CaretTail | undefined {
+  if (!getMarkTextblockRange(state, pos)) return
   const hiddenBefore = isHiddenChar(state, pos - 1)
   const hiddenAfter = isHiddenChar(state, pos)
   if (hiddenBefore === hiddenAfter) return
@@ -163,7 +149,7 @@ export function getCaretTail(state: EditorState, pos: number): CaretTail | undef
  * character sits at `charPos`, trailing first so callers can delete them in
  * order without remapping. A fully hidden unit yields one run.
  */
-export function getUnitMarkerRuns(state: EditorState, charPos: number): HiddenRun[] {
+export function getUnitMarkerRuns(state: GardState, charPos: number): HiddenRun[] {
   const pack = getInnermostPackRangeAt(state, charPos)
   if (pack == null) return []
   const leading = getHiddenRunAfter(state, pack.from)

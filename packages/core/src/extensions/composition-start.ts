@@ -1,69 +1,100 @@
-import { defineDOMEventHandler, definePlugin, union, type PlainExtension } from '@prosekit/core'
-import type { ResolvedPos } from '@prosekit/pm/model'
-import { Plugin } from '@prosekit/pm/state'
+import { deleteUnit } from 'wordgard/command'
+import type { Mark } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, type GardState } from 'wordgard/state'
 
-import { isAfterLineBreak } from '../utils/line-break.ts'
+import { getMarkTextblockRange } from './hidden-run.ts'
+import { getMarksAfter, getMarksBefore } from './inline-query.ts'
 
-function isAtLineStart($pos: ResolvedPos): boolean {
-  return $pos.parentOffset === 0 || isAfterLineBreak($pos)
+interface CompositionState {
+  changes: number
+  target: Text | null
 }
 
-function isSelectionLostOrUneditable(selection: Selection): boolean {
-  if (selection.rangeCount === 0) return true
-  const { focusNode } = selection
-  if (focusNode == null) return true
-  const element = focusNode instanceof HTMLElement ? focusNode : focusNode.parentElement
-  return !element?.isContentEditable
+// The internals of `Wordgard` 0.8.0 that it uses itself to start a composition
+// next to an inline node.
+interface ViewInternals {
+  readonly inputState?: {
+    composing: CompositionState | null
+    wrappingComposition: Mark.Set | null
+  }
+  readonly observer?: {
+    addDirtyRange: (from: number, to: number) => void
+  }
+}
+
+function getViewInternals(view: Wordgard): ViewInternals {
+  return view as unknown as ViewInternals
+}
+
+function redrawTextblock(view: Wordgard, pos: number): void {
+  const textblock = getMarkTextblockRange(view.state, pos)
+  if (textblock) getViewInternals(view).observer?.addDirtyRange(textblock.from, textblock.to)
+}
+
+function startIsolatedComposition(view: Wordgard): void {
+  const { inputState } = getViewInternals(view)
+  if (!inputState || inputState.composing) return
+  inputState.composing = { changes: 0, target: null }
+  inputState.wrappingComposition = []
+  try {
+    view.flush()
+  } finally {
+    inputState.wrappingComposition = null
+  }
+  // The flush above drops the wrapper elements of the text after the caret.
+  // The first input of the composition draws them again.
+  redrawTextblock(view, view.state.selection.head)
+}
+
+function handleCompositionStart(event: CompositionEvent, view: Wordgard): void {
+  if (view.state.readOnly) return
+  const { selection } = view.state
+  if (!(selection instanceof GardSelection.Text)) return
+  // The browser composes over text that is not selected, as Android does with
+  // the word at the caret, so it keeps the text node.
+  if (selection.empty && event.data) return
+  if (!getMarkTextblockRange(view.state, selection.from)) return
+  if (!selection.empty) {
+    const deletion = deleteUnit({ state: view.state }, 'backward')
+    if (!deletion) return
+    view.dispatch(deletion)
+    view.flush()
+  }
+  const { state } = view
+  const { head } = state.selection
+  if (getMarksBefore(state, head).length === 0 && getMarksAfter(state, head).length === 0) return
+  startIsolatedComposition(view)
 }
 
 /**
- * At the start of a line whose first text has marks, the browser puts
- * composition text inside the DOM of those marks, where it can be hidden.
- * When this extension is applied, a composition that starts there gets
- * explicit stored marks, so the view draws it before the marked text.
+ * Next to marked text, the browser puts composition text inside the elements
+ * of those marks. There the text can be hidden, and Wordgard redraws it
+ * outside of its wrapper elements, so the browser writes the next input of the
+ * composition to a wrong position.
+ *
+ * With this extension, a composition next to marked text starts in a text node
+ * of its own, outside every mark element. The marks apply when the composition
+ * ends.
  */
-export function defineCompositionStart(): PlainExtension {
-  let active = false
+export function defineCompositionStart(): GardState.Extension {
+  let isolated = false
 
-  return union(
-    defineDOMEventHandler('compositionstart', (view) => {
-      const { selection, storedMarks } = view.state
-      const { $from, empty } = selection
-      if (empty && isAtLineStart($from) && $from.nodeAfter?.marks.length) {
-        active = true
-        if (!storedMarks) {
-          const marks = $from.parentOffset === 0 ? [] : $from.marks()
-          view.dispatch(view.state.tr.setStoredMarks(marks))
-        }
-      }
-      return false
+  // Wordgard calls these observers before its own.
+  // TODO: Remove when Wordgard keeps the wrappers around a composition. In 0.8.0
+  // `ContentUpdate.composition` drops the result of `enterSpanning`.
+  return [
+    Wordgard.domEventObserver('compositionstart', (event, view) => {
+      handleCompositionStart(event, view)
+      isolated = !!getViewInternals(view).inputState?.composing
     }),
-    defineDOMEventHandler('compositionend', () => {
-      active = false
-      return false
+    Wordgard.domEventObserver('compositionend', (_event, view) => {
+      if (!isolated) return
+      isolated = false
+      redrawTextblock(view, view.state.selection.head)
+      queueMicrotask(() => {
+        if (view.dom.isConnected) view.flush()
+      })
     }),
-    definePlugin(
-      new Plugin({
-        props: {
-          handleTextInput: (view, from, to, text) => {
-            if (!active) return false
-
-            // Safari commits a composition as a deletion and an insertion. The
-            // deletion can leave a placeholder line break in the DOM.
-            if (text === '\n') {
-              view.dispatch(view.state.tr.delete(from, to))
-              return true
-            }
-
-            // Chrome can drop the DOM selection or place it inside uneditable
-            // content after the first composition input. The view finds the
-            // composition text through the DOM selection it wrote last.
-            const selection = view.dom.ownerDocument.getSelection()
-            if (selection && isSelectionLostOrUneditable(selection)) view.focus()
-            return false
-          },
-        },
-      }),
-    ),
-  )
+  ]
 }

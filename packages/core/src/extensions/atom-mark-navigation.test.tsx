@@ -1,22 +1,21 @@
 import { noop } from '@ocavue/utils'
-import { isApple } from '@prosekit/core'
-import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { findText } from '../testing/find-text.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import {
   formatSelectionSteps,
-  setupFixture,
   traceKeySelection,
   traceShiftKeySelection,
   traceShiftWordKeySelection,
   traceWordKeySelection,
-  type Fixture,
-} from '../testing/index.ts'
+} from '../testing/caret.ts'
+import { findText } from '../testing/find-text.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
+import { isApple } from '../utils/is-mod-event.ts'
 
-import type { ImageOptions } from './image.ts'
+import type { EditorExtensionOptions } from './extension.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
@@ -36,7 +35,7 @@ function getSVGImageURL(width: number, height: number): string {
 
 // An editor with one paragraph per entry in `paragraphs`.
 function setup(mode: MarkMode, paragraphs: string[]): Fixture {
-  const imageOptions: ImageOptions = {
+  const imageOptions: EditorExtensionOptions = {
     resolveImageUrl: () => getSVGImageURL(24, 24),
     // Keep the card unavailable while tracing navigation selections.
     resolveXPost: noop,
@@ -53,15 +52,13 @@ function setup(mode: MarkMode, paragraphs: string[]): Fixture {
 // command, an undo remap or, after `pressEditor`, the browser's own hit
 // testing does.
 function dropCaret(fixture: Fixture, pos: number): void {
-  fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
+  fixture.view.dispatch({ selection: GardSelection.cursor(pos) })
 }
 
 // Drop a range selection the same way, from `anchor` to `head`. After
 // `pressEditor`, a drag arrives exactly like this.
 function dropRange(fixture: Fixture, anchor: number, head: number): void {
-  fixture.view.dispatch(
-    fixture.state.tr.setSelection(TextSelection.create(fixture.doc, anchor, head)),
-  )
+  fixture.view.dispatch({ selection: GardSelection.range(anchor, head) })
 }
 
 // Press the pointer inside the editor, so the selections dropped next read as
