@@ -17,7 +17,6 @@
   "devDependencies": {
     "@ocavue/tsconfig": "catalog:",
     "@ocavue/utils": "catalog:",
-    "@prosekit/pm": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "playwright": "catalog:",
     "pure-rand": "catalog:",
