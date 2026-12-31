@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 import {
   formatSelectionSteps,
   getSelectionSnapshot,
-  resolveWikilinkAlias,
   setupFixture,
-  traceKeyAt,
   traceKeySelection,
   type Fixture,
-} from '../testing/index.ts'
+} from './caret-fixture.ts'
+import type { MarkMode } from './caret-fixture.ts'
+import { resolveWikilinkAlias } from './marks-fixture.ts'
 
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-const label = pmRoot.getByTestId('wikilink')
+const editorRoot = page.locate('wg-content')
+const label = editorRoot.getByTestId('wikilink')
 
 // A factory for an editor in `mode` showing the wikilink `[[Note]]`, one atom
 // caret stop in every mark mode. `text` places the caret with a `<a>` tag.
@@ -71,7 +68,8 @@ describe.each(ALL_MODES)('wikilink rendering in %s mode', (mode) => {
     using fixture = setup(`before [[${longTarget}]]<a>`)
     await expect.element(label).toBeVisible()
 
-    const preview = fixture.dom.querySelector(`.${WIKILINK_VIEW_PREVIEW_CLASS}`)!
+    void fixture
+    const preview = label.element()
     expect(getComputedStyle(preview).display).toBe('inline')
   })
 })
@@ -265,3 +263,14 @@ describe('wikilink vertical caret navigation', () => {
     `)
   })
 })
+
+async function traceKeyAt(
+  setup: (text: string) => Fixture,
+  text: string,
+  key: string,
+): Promise<string> {
+  using fixture = setup(text)
+  const before = getSelectionSnapshot(fixture.state)
+  await userEvent.keyboard(`{${key}}`)
+  return `${before}  ->  ${getSelectionSnapshot(fixture.state)}`
+}

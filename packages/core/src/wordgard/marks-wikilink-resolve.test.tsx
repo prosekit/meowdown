@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
-import { getTextblockDisplayText } from '../utils/display-text.ts'
+import type { EditorOptions } from '../wordgard.ts'
 
-import { updateEditorConfig } from './editor-config.ts'
-import type { WikilinkClickHandler } from './wikilink-click.ts'
-import type { WikilinkResolver } from './wikilink.ts'
+import { setupFixture, type Fixture } from './caret-fixture.ts'
+import { docToMarkdown } from './converters.ts'
+import { getTextblockDisplayText } from './inline-runs.ts'
+import { resolveWikilinkAlias } from './marks-fixture.ts'
+type WikilinkClickHandler = NonNullable<EditorOptions['onWikilinkClick']>
+import type { WikilinkResolver } from './inline-parser.ts'
 
-const pmRoot = page.locate('.ProseMirror')
-const label = pmRoot.getByTestId('wikilink')
+const editorRoot = page.locate('wg-content')
+const label = editorRoot.getByTestId('wikilink')
 
 // Splits `|` like a host would, then shows only the first ` // ` segment of a
 // target that has no alias.
@@ -35,7 +36,7 @@ describe('wikilink resolver', () => {
   it('uses the bracketed text as the label and the target without a resolver', async () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setup('[[Note|My Note]]', {})
-    updateEditorConfig(fixture.editor, { onWikilinkClick })
+    fixture.editor.updateOptions({ markMode: 'hide', onWikilinkClick })
     await expect.element(label).toHaveTextContent('Note|My Note')
     await userEvent.click(label)
     expect(onWikilinkClick).toHaveBeenCalledWith(
@@ -52,7 +53,11 @@ describe('wikilink resolver', () => {
   it('reports the resolved target on click', async () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setup('[[Tim MacCaw // Dad|Dad]]')
-    updateEditorConfig(fixture.editor, { onWikilinkClick })
+    fixture.editor.updateOptions({
+      markMode: 'hide',
+      resolveWikilink: resolveSubject,
+      onWikilinkClick,
+    })
     await expect.element(label).toHaveTextContent('Dad')
     await userEvent.click(label)
     expect(onWikilinkClick).toHaveBeenCalledWith(
@@ -62,12 +67,16 @@ describe('wikilink resolver', () => {
 
   it('feeds the resolved display into the display text', () => {
     using fixture = setup('see [[Tim MacCaw // Dad]] and [[Note|My Note]]')
-    expect(getTextblockDisplayText(fixture.doc.child(0))).toBe('see Tim MacCaw and My Note')
+    const paragraph = fixture.doc.content[0]
+    if (!paragraph?.isPlot) throw new Error('Missing paragraph')
+    expect(getTextblockDisplayText(paragraph, { resolveWikilink: resolveSubject })).toBe(
+      'see Tim MacCaw and My Note',
+    )
   })
 
   it('leaves the Markdown source untouched', () => {
     using fixture = setup('see [[Tim MacCaw // Dad|Dad]] here')
-    expect(fixture.doc.textContent).toBe('see [[Tim MacCaw // Dad|Dad]] here')
+    expect(fixture.doc.textContent()).toBe('see [[Tim MacCaw // Dad|Dad]] here')
     expect(docToMarkdown(fixture.doc)).toBe('see [[Tim MacCaw // Dad|Dad]] here\n')
   })
 })

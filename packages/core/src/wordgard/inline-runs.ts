@@ -6,6 +6,7 @@ import {
   parseReferenceDefinition,
   type InlineMark,
   type InlineMarkOptions,
+  type ReferenceDefinition,
 } from './inline-parser.ts'
 import type { MediaOptions } from './media.ts'
 import { references } from './references.ts'
@@ -23,44 +24,45 @@ export interface InlineRun {
 const defaults: InlineOptions = {}
 const cache = new WeakMap<InlineOptions, WeakMap<Plot, readonly InlineRun[]>>()
 
-const independent = new WeakSet<Plot>()
-const resolved = new WeakMap<InlineOptions, WeakMap<ReturnType<typeof references>, InlineOptions>>()
+const dependencies = new WeakMap<
+  readonly InlineRun[],
+  Map<string, ReferenceDefinition | undefined>
+>()
+
+function referencesMatch(runs: readonly InlineRun[], options: InlineOptions, doc?: Plot.Doc) {
+  const keys = dependencies.get(runs)
+  if (!keys) return true
+  const definitions = doc ? references(doc) : undefined
+  for (const [key, previous] of keys) {
+    if ((definitions?.get(key) ?? options.referenceDefinitions?.get(key)) !== previous) return false
+  }
+  return true
+}
+
 export function getInlineRuns(
   plot: Plot,
   options: InlineOptions = defaults,
   doc?: Plot.Doc,
 ): readonly InlineRun[] {
   if (plot.type !== Paragraph.type && plot.type !== Heading) return []
-  if (doc && !independent.has(plot)) {
-    if (!plot.textContent().includes('[')) independent.add(plot)
-  }
-  if (doc && !independent.has(plot)) {
-    const definitions = references(doc)
-    if (definitions.size > 0) {
-      let contexts = resolved.get(options)
-      if (!contexts) resolved.set(options, (contexts = new WeakMap()))
-      let local = contexts.get(definitions)
-      if (!local) {
-        local = {
-          ...options,
-          referenceDefinitions: options.referenceDefinitions
-            ? new Map([...options.referenceDefinitions, ...definitions])
-            : definitions,
-        }
-        contexts.set(definitions, local)
-      }
-      options = local
-    }
-  }
-
   let blocks = cache.get(options)
   if (!blocks) cache.set(options, (blocks = new WeakMap()))
   const cached = blocks.get(plot)
-  if (cached) return cached
+  if (cached && referencesMatch(cached, options, doc)) return cached
   const text = plot.textContent()
+  const referencedKeys = text.includes('[') ? new Set<string>() : undefined
+  let referenceDefinitions = options.referenceDefinitions
+  if (doc && referencedKeys) {
+    const local = references(doc)
+    if (local.size > 0)
+      referenceDefinitions = referenceDefinitions
+        ? new Map([...referenceDefinitions, ...local])
+        : local
+  }
   const chunks = parseInlineRuns(text, options, {
     isReferenceDefinition: !!parseReferenceDefinition(text),
-    referenceDefinitions: options.referenceDefinitions,
+    referenceDefinitions,
+    referencedKeys,
   })
   const ranges: InlineRun[] = []
   const previous = new Map<InlineMark, InlineRun>()
@@ -75,6 +77,11 @@ export function getInlineRuns(
         ranges.push(range)
       }
     }
+  }
+  if (referencedKeys?.size) {
+    const used = new Map<string, ReferenceDefinition | undefined>()
+    for (const key of referencedKeys) used.set(key, referenceDefinitions?.get(key))
+    dependencies.set(ranges, used)
   }
   blocks.set(plot, ranges)
   return ranges

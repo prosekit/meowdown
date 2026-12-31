@@ -234,6 +234,13 @@ export const splitList: Command.Pure = ({ state }) => {
   }
 }
 
+function collapsedSibling(item: Pos.Plot) {
+  const previous = item.previousSibling
+  return previous?.isPlot && previous.tag.is(ListItem) && previous.tag.param.collapsed
+    ? item.before - previous.length
+    : undefined
+}
+
 export const joinListUp: Command.Pure = ({ state }) => {
   const block = state.sel.from.textblockParent
   const item = block?.parent
@@ -245,12 +252,14 @@ export const joinListUp: Command.Pure = ({ state }) => {
     item?.type !== ListItem
   )
     return false
-  const previous = item.previousSibling
-  if (!previous?.isPlot || !previous.tag.is(ListItem)) return dedentList({ state }, null)
-  if (previous.tag.param.collapsed) {
-    const before = state.doc.resolvePlot(item.before - previous.length)
+  const collapsed = collapsedSibling(item)
+  if (collapsed !== undefined) {
+    const before = state.doc.resolvePlot(collapsed)
     return before ? toggleMarker(before, 'bullet') : false
   }
+  if (item.parent?.type === ListItem) return { changes: unwrap(item), scrollIntoView: true }
+  const previous = item.previousSibling
+  if (!previous?.isPlot || !previous.tag.is(ListItem)) return dedentList({ state }, null)
   if (!previous.lastChild?.isPlot || !previous.lastChild.isTextblock) return false
   return {
     changes: { from: item.before - 2, to: block.start },

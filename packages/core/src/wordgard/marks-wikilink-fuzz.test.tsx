@@ -1,30 +1,17 @@
-import type { EditorNode } from '@prosekit/pm/model'
-import { Selection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
 
-import { markdownToDoc } from '../converters/md-to-pm.ts'
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
+import { getSelectionSnapshot, setupFixture, type MarkMode } from './caret-fixture.ts'
+import { markdownToDoc, docToMarkdown } from './converters.ts'
 
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-
+const editorRoot = page.locate('wg-content')
 vi.setConfig({ testTimeout: 300_000 })
 
-// A position is a caret stop when `Selection.near` settles exactly on it and
-// stays an empty text selection. Positions inside a wikilink's hidden `[[` /
-// `]]` source qualify: the editor should keep the caret out of them, but
-// nothing in the schema forbids it.
-function findCaretPositions(doc: EditorNode): number[] {
+function findCaretPositions(doc: Plot.Doc) {
   const positions: number[] = []
-  for (let pos = 0; pos <= doc.content.size; pos++) {
-    const selection = Selection.near(doc.resolve(pos))
-    if (selection instanceof TextSelection && selection.empty && selection.from === pos) {
-      positions.push(pos)
-    }
-  }
+  for (let pos = 0; pos <= doc.length; pos++)
+    if (doc.resolve(pos).textblockParent) positions.push(pos)
   return positions
 }
 
@@ -44,11 +31,11 @@ async function run(mode: MarkMode, markdown: string, key: string): Promise<strin
   const cases: string[] = []
   for (const pos of findCaretPositions(markdownToDoc(markdown))) {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    fixture.set(markdownToDoc(markdown, { nodes: fixture.editor.nodes }))
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
+    fixture.set(markdownToDoc(markdown))
+    fixture.view.dispatch({ selection: { anchor: pos } })
     fixture.view.focus()
 
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(editorRoot).toBeVisible()
 
     const markdownBefore = revealTrailingSpaces(docToMarkdown(fixture.doc)).replace(/\n$/, '')
     const selectionBefore = revealTrailingSpaces(getSelectionSnapshot(fixture.state))
