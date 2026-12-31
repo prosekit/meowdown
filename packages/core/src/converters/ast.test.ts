@@ -4,17 +4,22 @@ import {
   walkMarkdownAst,
   type MarkdownDocument,
 } from '@meowdown/markdown'
-import { Schema } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { Schema, Leaf, Node, Plot, Elt } from 'wordgard/doc'
+import { Strong } from 'wordgard/types'
 
-import { getNodeBuilders, getNodeBuildersForSchema } from '../extensions/schema.ts'
-
-import { astToDoc } from './ast-to-pm.ts'
-import { markdownToDoc } from './md-to-pm.ts'
-import { docToAst } from './pm-to-ast.ts'
-import { docToMarkdown } from './pm-to-md.ts'
-
-const shared = getNodeBuilders().doc().type.schema
+import { astToDoc, docToAst, docToMarkdown, markdownToDoc } from '../wordgard/converters.ts'
+import {
+  documentSchema,
+  Paragraph,
+  Blockquote,
+  ListItem,
+  Table,
+  TableRow,
+  BlockHeaderCell,
+  Heading,
+  HeadingSyntax,
+} from '../wordgard/schema.ts'
 
 function withoutPositions(document: MarkdownDocument): MarkdownDocument {
   for (const { node } of walkMarkdownAst(document)) {
@@ -25,12 +30,11 @@ function withoutPositions(document: MarkdownDocument): MarkdownDocument {
 
 describe('Markdown AST adapters', () => {
   it('uses the supplied schema for every node', () => {
-    const schema = new Schema({ nodes: shared.spec.nodes, marks: shared.spec.marks })
-    const nodes = getNodeBuildersForSchema(schema)
-    const doc = markdownToDoc('+ [X] **raw**\n\n  > quote\n', { nodes })
-    expect(doc.type.schema).toBe(schema)
-    doc.descendants((node) => {
-      expect(node.type.schema).toBe(schema)
+    const schema = Schema.define(documentSchema.elements)
+    const doc = markdownToDoc('+ [X] **raw**\n\n  > quote\n', { schema })
+    expect(doc.schema).toBe(schema)
+    doc.iterate((node) => {
+      schema.validate(node)
     })
     expect(docToMarkdown(doc)).toBe('+ [X] **raw**\n\n  > quote\n')
   })
@@ -43,9 +47,9 @@ describe('Markdown AST adapters', () => {
     expect(docToMarkdown(doc, { frontmatter: true })).toBe(
       serializeMarkdownAst(ast, { frontmatter: true }),
     )
-    expect(doc.child(0).attrs).toMatchObject({
+    expect(doc.content[1].isPlot && doc.content[1].tag.param).toMatchObject({
       kind: 'task',
-      order: null,
+      order: undefined,
       checked: true,
       collapsed: false,
       marker: '-',
@@ -55,63 +59,55 @@ describe('Markdown AST adapters', () => {
   })
 
   it('retains text boundaries across marks without adding delimiters', () => {
-    const schema = new Schema({ nodes: shared.spec.nodes, marks: { strong: {} } })
-    const nodes = getNodeBuildersForSchema(schema)
-    const first = schema.text('<di', [schema.mark('strong')])
-    const second = schema.text('v>\n---')
-    const doc = nodes.doc(nodes.blockquote(nodes.paragraph(first, second)))
+    const schema = Schema.define([...documentSchema.elements, Strong])
+    const doc = schema.doc([
+      Blockquote.create([Paragraph.create([Leaf.text('<di', [Strong]), Leaf.text('v>\n---')])]),
+    ])
     expect(docToMarkdown(doc)).toBe('> <div>\n---\n')
-    const ast = docToAst(doc)
-    expect(serializeMarkdownAst(ast)).toBe('> <div>\n---\n')
+    expect(serializeMarkdownAst(docToAst(doc))).toBe('> <div>\n---\n')
   })
 
   it('ignores inline atoms in paragraphs but retains their descendant text in tables', () => {
-    const schema = new Schema({
-      nodes: shared.spec.nodes.addBefore('text', 'mention', {
-        inline: true,
-        group: 'inline',
-        content: 'text*',
-        atom: true,
-      }),
+    const mention = Plot.define('Mention', {
+      inline: true,
+      inlineContent: true,
+      shape: { element: 'span', atom: true },
     })
-    const nodes = getNodeBuildersForSchema(schema)
-    const atom = schema.node('mention', undefined, schema.text('inside'))
-    const paragraph = nodes.paragraph(atom)
-    expect(docToMarkdown(nodes.doc(paragraph))).toBe('\n')
-    const table = nodes.table(nodes.tableRow(nodes.tableHeaderCell(paragraph)))
-    expect(docToMarkdown(nodes.doc(table))).toBe('| inside |\n| --- |\n')
+    const schema = Schema.define([...documentSchema.elements, mention])
+    const paragraph = Paragraph.create([mention.create([Leaf.text('inside')])])
+    expect(docToMarkdown(schema.doc([paragraph]))).toBe('\n')
+    const table = Table.create([TableRow.create([BlockHeaderCell.create([paragraph])])])
+    expect(docToMarkdown(schema.doc([table]))).toBe('| inside |\n| --- |\n')
   })
 
   it('keeps unsupported blocks as boundaries between list runs', () => {
-    const schema = new Schema({
-      nodes: shared.spec.nodes.addBefore('text', 'widget', { group: 'block', atom: true }),
+    const widget = Leaf.define('Widget', {
+      group: Node.Group.Content,
+      shape: { structure: Elt.mk('div') },
     })
-    const nodes = getNodeBuildersForSchema(schema)
-    const doc = nodes.doc(
-      nodes.list(nodes.paragraph('one')),
-      schema.node('widget'),
-      nodes.list(nodes.paragraph('two')),
-    )
-    expect(docToMarkdown(doc)).toBe('- one\n\n- two\n')
+    const schema = Schema.define([...documentSchema.elements, widget])
+    const item = (text: string) => {
+      return ListItem.of({ kind: 'bullet', checked: false, collapsed: false }).create([
+        Paragraph.create([Leaf.text(text)]),
+      ])
+    }
+    expect(docToMarkdown(schema.doc([item('one'), widget, item('two')]))).toBe('- one\n\n- two\n')
   })
   it('retains empty headings and containers created by the editor', () => {
-    const nodes = getNodeBuilders()
-    expect(docToMarkdown(nodes.doc(nodes.heading({ level: 2, setextUnderline: 3 })))).toBe('##\n')
-    expect(docToMarkdown(nodes.doc(nodes.list()))).toBe('-\n')
-    expect(docToMarkdown(nodes.doc(nodes.table()))).toBe('\n')
-    expect(docToMarkdown(nodes.doc(nodes.table(nodes.tableRow())))).toBe('\n')
+    const heading = Heading.of(2, [HeadingSyntax.of({ setextUnderline: 3 })]).create([])
+    expect(docToMarkdown(documentSchema.doc([heading]))).toBe('##\n')
+    const list = ListItem.of({ kind: 'bullet', checked: false, collapsed: false }).create([
+      Paragraph.create([]),
+    ])
+    expect(docToMarkdown(documentSchema.doc([list]))).toBe('-\n')
+    expect(docToMarkdown(Table.create([]))).toBe('\n')
+    expect(docToMarkdown(Table.create([TableRow.create([])]))).toBe('\n')
   })
 
   it('keeps the heading prefix when an inline atom emits no text', () => {
-    const schema = new Schema({
-      nodes: shared.spec.nodes.addBefore('text', 'mention', {
-        inline: true,
-        group: 'inline',
-        atom: true,
-      }),
-    })
-    const nodes = getNodeBuildersForSchema(schema)
-    const heading = nodes.heading({ level: 2, setextUnderline: 3 }, schema.node('mention'))
-    expect(docToMarkdown(nodes.doc(heading))).toBe('\n---\n')
+    const mention = Leaf.define('Mention', { inline: true, shape: { structure: Elt.mk('span') } })
+    const schema = Schema.define([...documentSchema.elements, mention])
+    const heading = Heading.of(2, [HeadingSyntax.of({ setextUnderline: 3 })]).create([mention])
+    expect(docToMarkdown(schema.doc([heading]))).toBe('\n---\n')
   })
 })
