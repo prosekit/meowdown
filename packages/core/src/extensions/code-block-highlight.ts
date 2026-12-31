@@ -1,22 +1,24 @@
-import type { Extension } from '@prosekit/core'
-import { defineCodeBlockHighlight, type HighlightParser } from '@prosekit/extensions/code-block'
-import { createParser } from 'prosemirror-highlight/pierre-highlights'
+import type { Plot } from 'wordgard/doc'
+import { Decoration, decoratePlots, Wordgard } from 'wordgard/editor'
+import { GardState, Transaction } from 'wordgard/state'
 
 import type { ThemedToken } from '../import-chunks/pierre-highlights-chunk.ts'
 
 import { resolveCodeBlockLanguage } from './code-block-languages.ts'
-import type { NodeName } from './node-names.ts'
+import { getCodeBlockAttrs } from './code-block-tag.ts'
+import { CodeBlock } from './schema.ts'
 
 interface CodeHighlighter {
   languages: ReadonlySet<string>
-  parser: HighlightParser
-  tokenize: (code: string, language: string) => CodeToken[]
+  tokenize: (code: string, language: string) => ThemedToken[]
 }
 
 // `undefined` until the first load settles, `null` when it failed. Shared by
 // the editor highlight plugin and the static `getCodeTokens` renderer.
 let highlighter: CodeHighlighter | null | undefined
 let loading: Promise<void> | undefined
+
+const loadListeners = new Set<VoidFunction>()
 
 async function createCodeHighlighter(): Promise<CodeHighlighter> {
   const { createHighlighter, langs, light, dark } =
@@ -26,12 +28,8 @@ async function createCodeHighlighter(): Promise<CodeHighlighter> {
   const registered = await createHighlighter({ langs, themes: [light, dark] })
   return {
     languages: new Set(registered.getLoadedLanguages()),
-    parser: createParser(registered, options),
     tokenize: (code, language) => {
-      const { tokens } = registered.codeToTokens(code, { ...options, lang: language })
-      return tokens
-        .flat()
-        .map((token) => [token.offset, token.offset + token.content.length, getTokenStyle(token)])
+      return registered.codeToTokens(code, { ...options, lang: language }).tokens.flat()
     },
   }
 }
@@ -43,6 +41,7 @@ async function loadHighlighter(): Promise<void> {
     console.error('[meowdown] Failed to load the syntax highlighter:', error)
     highlighter = null
   }
+  for (const listener of loadListeners) listener()
 }
 
 function ensureHighlighter(): Promise<void> {
@@ -50,22 +49,114 @@ function ensureHighlighter(): Promise<void> {
   return loading
 }
 
-const lazyParser: HighlightParser = (options) => {
-  const language = resolveCodeBlockLanguage(options.language ?? '')
-  if (!language || highlighter === null) return []
-
-  // Not loaded yet: trigger the load and let the plugin re-run once it resolves.
-  if (!highlighter) return ensureHighlighter()
-
-  if (!highlighter.languages.has(language)) return []
-  return highlighter.parser({ ...options, language })
+interface DecoratedRange {
+  readonly from: number
+  readonly to: number
+  readonly decoration: Decoration.Range
 }
 
-export function defineCodeBlockSyntaxHighlight(): Extension {
-  return defineCodeBlockHighlight({
-    parser: lazyParser,
-    nodeTypes: ['codeBlock' satisfies NodeName],
-  })
+const emptyRanges: readonly DecoratedRange[] = []
+
+const rangeCache = new WeakMap<Plot, readonly DecoratedRange[]>()
+const decorationCache = new Map<string, Decoration.Range>()
+
+function getTokenDecoration(token: ThemedToken): Decoration.Range {
+  const style = Object.entries(token.htmlStyle ?? {})
+    .map(([key, value]) => `${key}:${value}`)
+    .join(';')
+  let decoration = decorationCache.get(style)
+  if (!decoration) {
+    decoration = Decoration.Range.wrapper('span', {
+      attributes: { class: 'pierre-highlights', style },
+      scope: 'all',
+    })
+    decorationCache.set(style, decoration)
+  }
+  return decoration
+}
+
+function highlightCodeBlock(codeBlock: Plot): readonly DecoratedRange[] {
+  const language = resolveCodeBlockLanguage(getCodeBlockAttrs(codeBlock)?.language ?? '')
+  if (!language || highlighter === null || codeBlock.contentLength === 0) return emptyRanges
+
+  // Not loaded yet: trigger the load. `refreshPlugin` decorates again after it.
+  if (!highlighter) {
+    void ensureHighlighter()
+    return emptyRanges
+  }
+
+  if (!highlighter.languages.has(language)) return emptyRanges
+  const cached = rangeCache.get(codeBlock)
+  if (cached) return cached
+  let ranges = emptyRanges
+  try {
+    ranges = highlighter
+      .tokenize(codeBlock.textContent(), language)
+      .filter((token) => token.content.length > 0)
+      .map((token) => ({
+        from: token.offset,
+        to: token.offset + token.content.length,
+        decoration: getTokenDecoration(token),
+      }))
+  } catch (error) {
+    console.error('[meowdown] Failed to highlight a code block:', error)
+  }
+  rangeCache.set(codeBlock, ranges)
+  return ranges
+}
+
+const refreshEffect = /* @__PURE__ */ Transaction.Effect.define<null>()
+
+function hasRefreshEffect(transaction: Transaction): boolean {
+  return transaction.effects.some((effect) => effect.is(refreshEffect))
+}
+
+/**
+ * Whether the decorations were built after the highlighter load settled.
+ */
+const settledField: GardState.Field<boolean> = /* @__PURE__ */ GardState.Field.define({
+  name: 'meowdown-code-block-highlight-settled',
+  create: () => highlighter !== undefined,
+  update: (value, transaction) => value || hasRefreshEffect(transaction),
+})
+
+const refreshPlugin = /* @__PURE__ */ Wordgard.Plugin.define((view) => {
+  let removed = false
+  const refresh = (): void => {
+    if (removed || view.state.field(settledField, false) !== false) return
+    view.dispatch({
+      effects: refreshEffect.of(null),
+      annotations: Transaction.addToHistory.of(false),
+    })
+  }
+  if (highlighter === undefined) {
+    loadListeners.add(refresh)
+  } else {
+    // A view cannot dispatch while it creates its plugins.
+    queueMicrotask(refresh)
+  }
+  return {
+    remove: () => {
+      removed = true
+      loadListeners.delete(refresh)
+    },
+  }
+})
+
+export function defineCodeBlockSyntaxHighlight(): GardState.Extension {
+  return [
+    settledField,
+    decoratePlots({
+      type: CodeBlock,
+      ranges: (codeBlock, add) => {
+        for (const { from, to, decoration } of highlightCodeBlock(codeBlock)) {
+          add(decoration, from, to)
+        }
+      },
+      refresh: hasRefreshEffect,
+    }),
+    refreshPlugin.extension,
+  ]
 }
 
 /**
@@ -94,7 +185,10 @@ function getTokenStyle({ htmlStyle = {} }: ThemedToken): CodeTokenStyle {
 }
 
 function tokenize(code: string, language: string): CodeToken[] {
-  return highlighter?.languages.has(language) ? highlighter.tokenize(code, language) : []
+  if (!highlighter?.languages.has(language)) return []
+  return highlighter
+    .tokenize(code, language)
+    .map((token) => [token.offset, token.offset + token.content.length, getTokenStyle(token)])
 }
 
 /**

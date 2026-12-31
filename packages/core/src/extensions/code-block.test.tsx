@@ -1,21 +1,25 @@
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { parse, serialize, type Plot } from 'wordgard/doc'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
+
+import { getNodeAttrs } from './doc-json.ts'
+
+function roundTripThroughDOM(fixture: Fixture, doc: Plot.Doc): Plot.Doc {
+  const container = document.createElement('div')
+  container.appendChild(serialize(doc).toDOM())
+  return parse(fixture.state.schema, container, { ruleSet: fixture.state.parseRules })
+}
 
 describe('codeBlock attrs', () => {
   it('keeps `fenceStyle` and `fenceLength` through a DOM round-trip', () => {
     using fixture = setupFixture()
-    const { schema, n } = fixture
+    const { n } = fixture
     const doc = n.doc(n.codeBlock({ language: 'js', fenceStyle: 'tilde', fenceLength: 4 }, 'code'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
-    const container = document.createElement('div')
-    container.appendChild(dom)
-
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
+    const parsed = roundTripThroughDOM(fixture, doc)
+    expect(getNodeAttrs(parsed.content[0])).toMatchObject({
       language: 'js',
       fenceStyle: 'tilde',
       fenceLength: 4,
@@ -60,15 +64,11 @@ describe('tilde fence rules', () => {
 describe('dollar fence rules', () => {
   it('keeps `fenceStyle: dollar` through a DOM round-trip', () => {
     using fixture = setupFixture()
-    const { schema, n } = fixture
+    const { n } = fixture
     const doc = n.doc(n.codeBlock({ language: 'math', fenceStyle: 'dollar' }, 'E=mc^2'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
-    const container = document.createElement('div')
-    container.appendChild(dom)
-
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
+    const parsed = roundTripThroughDOM(fixture, doc)
+    expect(getNodeAttrs(parsed.content[0])).toMatchObject({
       language: 'math',
       fenceStyle: 'dollar',
       fenceLength: null,
@@ -92,7 +92,7 @@ describe('dollar fence rules', () => {
     fixture.set(n.doc(n.paragraph('price $$<a>')))
     fixture.view.focus()
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
+    expect(fixture.doc.content[0].type.name).toBe('paragraph')
   })
 })
 

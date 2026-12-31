@@ -1,44 +1,45 @@
-import { defaultBlockAt, defineKeymap, type PlainExtension } from '@prosekit/core'
-import { TextSelection, type Command } from '@prosekit/pm/state'
+import { Command, insertLineBreak } from 'wordgard/command'
+import { GardSelection, type GardState } from 'wordgard/state'
 
+import { toWordgardCommand, type EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
+import { getSelectedCodeBlock } from './code-block-tag.ts'
 import { isNodeOfType } from './node-names.ts'
 
 /**
  * With the caret at the end of a code block, move it into the block below when
  * that block is an empty paragraph, and into a new default block otherwise.
  */
-export const exitCodeBlockAtEnd: Command = (state, dispatch) => {
-  const { $head, empty } = state.selection
-  if (!empty) {
-    return false
-  }
+export const exitCodeBlockAtEnd: EditorCommand = (state, dispatch) => {
+  if (!state.selection.isCursor) return false
+  const codeBlock = getSelectedCodeBlock(state)
+  if (!codeBlock?.parent || state.selection.head !== codeBlock.end) return false
 
-  const codeBlock = $head.parent
-  if (!codeBlock.type.spec.code || $head.parentOffset !== codeBlock.content.size) {
-    return false
-  }
-
-  const container = $head.node(-1)
-  const indexAfter = $head.indexAfter(-1)
-  const after = $head.after()
-  const next = container.maybeChild(indexAfter)
-  if (next && isNodeOfType(next, 'paragraph') && next.content.size === 0) {
-    dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, after + 1)).scrollIntoView())
+  const container = codeBlock.parent
+  const after = codeBlock.after
+  const selection = GardSelection.cursor(after + 1)
+  const next = container.node.content.at(codeBlock.index + 1)
+  if (next?.isPlot && isNodeOfType(next, 'paragraph') && next.contentLength === 0) {
+    dispatch?.({ selection, scrollIntoView: true })
     return true
   }
 
-  const type = defaultBlockAt(container.contentMatchAt(indexAfter))
-  const block = type?.createAndFill()
-  if (!type || !block || !container.canReplaceWith(indexAfter, indexAfter, type)) {
-    return false
-  }
-  if (dispatch) {
-    const tr = state.tr.insert(after, block)
-    dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView())
-  }
+  const tag = state.schema.defaultContentPlot(container.type)
+  if (state.readOnly || !tag) return false
+  dispatch?.({
+    changes: { from: after, insert: [tag.create()] },
+    selection,
+    scrollIntoView: true,
+    userEvent: 'insert.textblock',
+  })
   return true
 }
 
-export function defineCodeBlockExitKeymap(): PlainExtension {
-  return defineKeymap({ 'Mod-Enter': exitCodeBlockAtEnd })
+export function defineCodeBlockExitKeymap(): GardState.Extension {
+  return [
+    defineKeymap({ 'Mod-Enter': exitCodeBlockAtEnd }),
+    // Shift-Enter, also when it arrives only as `beforeinput`.
+    Command.handler(insertLineBreak, toWordgardCommand(exitCodeBlockAtEnd)),
+  ]
 }

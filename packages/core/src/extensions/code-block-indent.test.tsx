@@ -23,9 +23,9 @@ describe('Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('ab<a>cd')))
     await pressTab()
-    expect(fixture.doc.textContent).toBe('ab\tcd')
+    expect(fixture.doc.textContent()).toBe('ab\tcd')
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('ab\tXcd')
+    expect(fixture.doc.textContent()).toBe('ab\tXcd')
   })
 
   it('indents every selected line', async () => {
@@ -33,9 +33,9 @@ describe('Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('one\nt<a>wo\nthr<b>ee\nfour')))
     await pressTab()
-    expect(fixture.doc.textContent).toBe('one\n\ttwo\n\tthree\nfour')
+    expect(fixture.doc.textContent()).toBe('one\n\ttwo\n\tthree\nfour')
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('one\n\ttXee\nfour')
+    expect(fixture.doc.textContent()).toBe('one\n\ttXee\nfour')
   })
 
   it('leaves a line alone when the selection ends at its start', async () => {
@@ -43,7 +43,7 @@ describe('Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('<a>one\n<b>two')))
     await pressTab()
-    expect(fixture.doc.textContent).toBe('\tone\ntwo')
+    expect(fixture.doc.textContent()).toBe('\tone\ntwo')
   })
 
   it('skips empty lines inside the selection', async () => {
@@ -51,7 +51,7 @@ describe('Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('<a>one\n\ntw<b>o')))
     await pressTab()
-    expect(fixture.doc.textContent).toBe('\tone\n\n\ttwo')
+    expect(fixture.doc.textContent()).toBe('\tone\n\n\ttwo')
   })
 
   it('inserts a tab instead of nesting the list item around the code block', async () => {
@@ -81,9 +81,9 @@ describe('Shift-Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('one\n\ttw<a>o')))
     await pressShiftTab()
-    expect(fixture.doc.textContent).toBe('one\ntwo')
+    expect(fixture.doc.textContent()).toBe('one\ntwo')
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('one\ntwXo')
+    expect(fixture.doc.textContent()).toBe('one\ntwXo')
   })
 
   it('removes up to four leading spaces', async () => {
@@ -91,7 +91,7 @@ describe('Shift-Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('      one<a>')))
     await pressShiftTab()
-    expect(fixture.doc.textContent).toBe('  one')
+    expect(fixture.doc.textContent()).toBe('  one')
   })
 
   it('dedents every selected line', async () => {
@@ -99,9 +99,9 @@ describe('Shift-Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('\t<a>one\n  two\nthr<b>ee')))
     await pressShiftTab()
-    expect(fixture.doc.textContent).toBe('one\ntwo\nthree')
+    expect(fixture.doc.textContent()).toBe('one\ntwo\nthree')
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('Xee')
+    expect(fixture.doc.textContent()).toBe('Xee')
   })
 
   it('leaves a line alone when the selection ends at its start', async () => {
@@ -109,7 +109,7 @@ describe('Shift-Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('\t<a>one\n<b>\ttwo')))
     await pressShiftTab()
-    expect(fixture.doc.textContent).toBe('one\n\ttwo')
+    expect(fixture.doc.textContent()).toBe('one\n\ttwo')
   })
 
   it('leaves the next line alone when the caret is on an empty first line', async () => {
@@ -117,7 +117,7 @@ describe('Shift-Tab in a code block', () => {
     const { n } = fixture
     fixture.set(n.doc(n.codeBlock('<a>\n\ttwo')))
     await pressShiftTab()
-    expect(fixture.doc.textContent).toBe('\n\ttwo')
+    expect(fixture.doc.textContent()).toBe('\n\ttwo')
   })
 
   it('removes a tab instead of lifting the list item around the code block', async () => {
