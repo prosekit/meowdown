@@ -229,3 +229,31 @@ describe('editor configuration', () => {
     expect(fixture.handle.getOptions().markMode).toBe('hide')
   })
 })
+
+it('updates the placeholder and callbacks in a mounted editor', async () => {
+  using fixture = configuredEditor({ placeholder: 'Initial' })
+  const onDocChange = vi.fn()
+  const onSearchChange = vi.fn()
+  fixture.handle.patchConfig({
+    placeholder: (state) => String(state.doc.length),
+    onDocChange,
+    onSearchChange,
+  })
+  await expect.element(page.locate('wg-placeholder')).toHaveTextContent('2')
+  fixture.editor.focus()
+  await userEvent.keyboard('hello')
+  expect(onDocChange).toHaveBeenCalled()
+  fixture.handle.patchConfig({ searchQuery: 'hello' })
+  expect(onSearchChange).toHaveBeenLastCalledWith({ active: 1, total: 1 })
+})
+
+it('restores a table cell selection from saved state', () => {
+  using fixture = configuredEditor({ initialMarkdown: '| A | B |\n|---|---|\n| C | D |' })
+  const { handle } = fixture
+  handle.setSelection({ type: 'cell', anchor: 2, head: 2 })
+  const saved = handle.getState()
+  expect(saved[1].type).toBe('cell')
+  handle.setSelection('start')
+  handle.setState(...saved)
+  expect(handle.getState()).toEqual(saved)
+})

@@ -13,9 +13,10 @@ import { defineCrossEditorDrag } from './wordgard/drag.ts'
 export * from './wordgard/drag.ts'
 import type { VirtualElement } from '@floating-ui/dom'
 import { Command } from 'wordgard/command'
-import { Wordgard, placeholder, KeyBinding } from 'wordgard/editor'
+import { Wordgard, Decoration, Widget, KeyBinding } from 'wordgard/editor'
 import { history } from 'wordgard/history'
 import { GardSelection, GardState } from 'wordgard/state'
+import { CellSelection } from 'wordgard/table'
 
 import { defineBlocks } from './wordgard/blocks.ts'
 import { defineClipboard, getSelectedText } from './wordgard/clipboard.ts'
@@ -88,7 +89,7 @@ export interface EditorOptions
   frontmatter?: boolean | undefined
   singleParagraph?: boolean | undefined
   readOnly?: boolean | undefined
-  placeholder?: string | undefined
+  placeholder?: string | ((state: GardState) => string) | undefined
   ariaLabel?: string | undefined
   onDocChange?: VoidFunction | undefined
   extensions?: GardState.Extension | undefined
@@ -112,6 +113,10 @@ function resolveSelection(hint: SelectionHint) {
       return position ?? selection.head
     }
     if (target === 'start' || target === 'end') return GardSelection.cursor(edge(target === 'end'))
+    if (target.type === 'cell') {
+      const cells = CellSelection.create(doc, target.anchor, target.head)
+      if (cells) return cells
+    }
     if (target.type === 'node' && target.anchor >= 0 && target.anchor < doc.length) {
       const node = doc.nodeAt(target.anchor)
       if (node) return GardSelection.node(target.anchor, node)
@@ -125,11 +130,32 @@ function resolveSelection(hint: SelectionHint) {
   }
 }
 
+const hintWidget = Widget.define<string>({
+  render(text) {
+    const element = document.createElement('wg-placeholder')
+    element.textContent = text
+    return element
+  },
+})
+
+function placeholder(content: NonNullable<EditorOptions['placeholder']>) {
+  return Decoration.Point.source.of((state) => {
+    const { doc } = state
+    if (doc.length > 0 && !(doc.length === 2 && doc.firstChild?.isPlot))
+      return Decoration.Point.none
+    const text = typeof content === 'function' ? content(state) : content
+    if (!text) return Decoration.Point.none
+    return Decoration.Point.set([
+      [Decoration.Point.widget(hintWidget.of(text), { side: 1 }), doc.length > 0 ? 1 : 0],
+    ])
+  })
+}
+
 export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
   const parse = (markdown: string) => {
     return options.singleParagraph
       ? paragraphMarkdownToDoc(markdown)
-      : markdownToDoc(markdown, { frontmatter: options.frontmatter })
+      : markdownToDoc(markdown, { frontmatter: currentOptions.frontmatter })
   }
   let currentOptions = { ...options }
   const behavior = { ...options }
@@ -181,7 +207,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       pendingEditing,
       history(),
       appearance.of(viewOptions(options)),
-      defineFind(options),
+      defineFind({ onSearchChange: (status) => currentOptions.onSearchChange?.(status) }),
       options.singleParagraph ? [] : [defineCrossEditorDrag(), tableEditing, codeEditing],
       defineCommandOptions(behavior),
       defineBlocks(behavior),
@@ -191,7 +217,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       Wordgard.transactionListener.of((transactions) => {
         if (settingState || !transactions.some((transaction) => transaction.docChanged)) return
         try {
-          options.onDocChange?.()
+          currentOptions.onDocChange?.()
         } catch (error) {
           reportError(error)
         }
@@ -202,10 +228,13 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
   function getMarkdown() {
     return options.singleParagraph
       ? docToParagraphMarkdown(editor.state.doc)
-      : docToMarkdown(editor.state.doc, { frontmatter: options.frontmatter })
+      : docToMarkdown(editor.state.doc, { frontmatter: currentOptions.frontmatter })
   }
   function getSelection() {
-    const { anchor, head } = editor.state.selection
+    const { selection } = editor.state
+    if (selection instanceof CellSelection)
+      return { type: 'cell' as const, anchor: selection.anchorCell, head: selection.headCell }
+    const { anchor, head } = selection
     if (editor.state.selection instanceof GardSelection.Node)
       return {
         type: 'node' as const,
@@ -220,7 +249,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       doc &&
       (options.singleParagraph
         ? docToParagraphMarkdown(doc)
-        : docToMarkdown(doc, { frontmatter: options.frontmatter })) === getMarkdown()
+        : docToMarkdown(doc, { frontmatter: currentOptions.frontmatter })) === getMarkdown()
     )
       doc = undefined
     if (!doc && !selection) return
@@ -248,6 +277,8 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       Object.assign(behavior, { [key]: config[key] })
       Object.assign(rendering, { [key]: config[key] })
     }
+    if (changed.has('searchQuery'))
+      Command.dispatch(editor, setSearchQuery, config.searchQuery ?? '')
     const reparse =
       force ||
       (
