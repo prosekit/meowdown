@@ -1,8 +1,9 @@
 import { isAllSelection, isNodeSelection } from '@prosekit/core'
-import { NodeSelection } from '@prosekit/pm/state'
+import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
+import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
 
@@ -101,6 +102,16 @@ describe('Backspace', () => {
     expect(docToMarkdown(fixture.doc)).toBe('foo\n\nbar\n')
   })
 
+  it('puts the caret before the hidden markers of an emptied styled word', async () => {
+    using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('a **bold** c<a>')))
+    fixture.view.focus()
+    await page.locate('.ProseMirror strong').dblClick()
+    await userEvent.keyboard('{Backspace}X')
+    expect(docToMarkdown(fixture.doc)).toBe('a X**** c\n')
+  })
+
   it('keeps a hidden comment', async () => {
     using fixture = setupFixture()
     const { n } = fixture
@@ -147,5 +158,55 @@ describe('Mod-a', () => {
     expect([fixture.state.selection.from, fixture.state.selection.to]).toEqual([0, 10])
     await userEvent.keyboard('{Backspace}x')
     expect(docToMarkdown(fixture.doc)).toBe('x\n')
+  })
+})
+
+describe('typing over a selection that crosses blocks', () => {
+  async function typeOverFirstLine(markdown: string): Promise<string> {
+    using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
+    fixture.set(markdownToDoc(markdown, { nodes: fixture.n }))
+    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.atStart(fixture.doc)))
+    fixture.view.focus()
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
+    await userEvent.keyboard('X')
+    return docToMarkdown(fixture.doc)
+  }
+
+  it('keeps the block type of a bullet list', async () => {
+    expect(await typeOverFirstLine('- a\n- b\n- c\n')).toBe('- Xb\n- c\n')
+  })
+
+  it('keeps the block type of an ordered list', async () => {
+    expect(await typeOverFirstLine('1. a\n2. b\n')).toBe('1. Xb\n')
+  })
+
+  it('keeps the block type of a task list', async () => {
+    expect(await typeOverFirstLine('- [ ] a\n- [x] b\n')).toBe('- [ ] Xb\n')
+  })
+
+  it('keeps the block type of a heading', async () => {
+    expect(await typeOverFirstLine('# h\n\nb\n')).toBe('# Xb\n')
+  })
+
+  it('keeps the block type of a blockquote', async () => {
+    expect(await typeOverFirstLine('> a\n>\n> b\n')).toBe('> Xb\n')
+  })
+
+  it('keeps the block type of a blockquote before a paragraph', async () => {
+    expect(await typeOverFirstLine('> a\n\nb\n')).toBe('> X\n')
+  })
+
+  it('keeps the block type of a paragraph before a heading', async () => {
+    expect(await typeOverFirstLine('a\n\n# b\n')).toBe('Xb\n')
+  })
+
+  it('keeps typing after the first character', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.heading({ level: 1 }, 'aa<a>aa'), n.paragraph('bb<b>bb')))
+    fixture.view.focus()
+    await userEvent.keyboard('xyz')
+    expect(fixture.selectionSnapshot).toBe('aaxyz┃bb')
+    expect(docToMarkdown(fixture.doc)).toBe('# aaxyzbb\n')
   })
 })

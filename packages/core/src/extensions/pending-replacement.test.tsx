@@ -279,4 +279,38 @@ describe('accepting a multi-block result', () => {
 
     expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| one | d |\n')
   })
+
+  it('splits the cell around a list result in a table cell', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(
+      markdownToDoc('| a | b |\n| --- | --- |\n| say hello now | d |\n', { nodes: editor.nodes }),
+    )
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({ from, to: from + 5, mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- **two**')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe(
+      '|  | a | b |\n| --- | --- | --- |\n| say one | now | d |\n',
+    )
+  })
+
+  it('clears the other cells when the range covers several cells', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(markdownToDoc('| a | b |\n| --- | --- |\n| hello | d |\n', { nodes: editor.nodes }))
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({
+      from,
+      to: findText(fixture.doc, 'd') + 1,
+      mode: 'replace',
+    })
+    editor.commands.appendPendingReplacementText('one\n\ntwo')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| one |  |\n')
+  })
 })

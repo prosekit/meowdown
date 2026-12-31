@@ -80,6 +80,14 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"你┃[[Daily journal]]"`)
   })
 
+  it('composes in a code block that is the complete document', async () => {
+    using fixture = setupComposition((n) => n.doc(n.codeBlock()))
+
+    await compose('ni')
+    await commit('你好')
+    await expect.poll(() => fixture.doc.eq(fixture.n.doc(fixture.n.codeBlock('你好')))).toBe(true)
+  })
+
   it('keeps a leading wikilink visible in a list item', async () => {
     using fixture = setupComposition((n) => {
       return n.doc(n.list({ kind: 'bullet' }, n.paragraph('<a>[[Daily journal]]')))

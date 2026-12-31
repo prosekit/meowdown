@@ -1,3 +1,5 @@
+import { isChromium } from '@meowdown/vitest/helpers'
+import { isApple } from '@prosekit/core'
 import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
@@ -169,5 +171,34 @@ describe('defineMoveBlock', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('p<a>1'), n.paragraph('p<b>2'), n.paragraph('p3')))
     expect(swapTopLevelBlock(1)(fixture.state)).toBe(false)
+  })
+})
+
+describe('the caret after a move', () => {
+  // TODO: only macOS browsers have a native paragraph motion for these keys.
+  it.runIf(isApple && isChromium())('stays in the cell of a table', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    const table = n.table(
+      n.tableRow(n.tableHeaderCell(n.paragraph('a<a>a')), n.tableHeaderCell(n.paragraph('bb'))),
+    )
+    fixture.set(n.doc(n.paragraph('x'), table, n.paragraph('y')))
+    fixture.view.focus()
+    await pressAltDown()
+    await userEvent.keyboard('q')
+    expect(fixture.selectionSnapshot).toBe('\nx\naaq┃\nbb\ny\n')
+    await pressAltUp()
+    await userEvent.keyboard('q')
+    expect(fixture.selectionSnapshot).toBe('\nx\nq┃aaq\nbb\ny\n')
+  })
+
+  it('types into the block that moved', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>a'), n.heading({ level: 1 }, 'b'), n.paragraph('c')))
+    fixture.view.focus()
+    await pressAltDown()
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('# b\n\nXa\n\nc\n')
   })
 })

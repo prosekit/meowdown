@@ -839,6 +839,33 @@ describe('editor layout', () => {
     await userEvent.keyboard('!')
     expect(ref.current?.getMarkdown()).toBe('Hi!\n')
   })
+
+  it('lets a class on the editable element set its minimum height', async () => {
+    await render(
+      <>
+        <style>{'.test-tall { min-height: 100px; }'}</style>
+        <MarkdownEditor initialMarkdown="" editorClassName="test-tall" />
+      </>,
+    )
+    await expect.element(pmRoot).toHaveClass('test-tall')
+    expect(getComputedStyle(pmRoot.element()).minHeight).toBe('100px')
+    expect(pmRoot.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(100)
+  })
+
+  it('shows no focus outline in a read-only editor', async () => {
+    await render(
+      <div data-testid="host">
+        <MarkdownEditor initialMarkdown="Hi" readOnly />
+      </div>,
+    )
+    await pmRoot.click()
+    // A key press turns on `:focus-visible`.
+    await userEvent.keyboard('{ArrowRight}')
+    const outlined = [...page.getByTestId('host').element().querySelectorAll('*')].filter(
+      (element) => getComputedStyle(element).outlineStyle !== 'none',
+    )
+    expect(outlined).toEqual([])
+  })
 })
 
 describe('isAtTextblockBoundary', () => {

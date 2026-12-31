@@ -1389,3 +1389,25 @@ describe('headingClipboardDOM', () => {
     `)
   })
 })
+
+describe('the caret after a pasted table', () => {
+  const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |'
+
+  it('goes to the last cell when no text follows', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    await pastePlain(fixture, TABLE)
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| 1 | 2X |\n')
+  })
+
+  it('stays at the end of a pasted paragraph', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    await pastePlain(fixture, `${TABLE}\n\nend`)
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe(`${TABLE}\n\nendX\n`)
+  })
+})

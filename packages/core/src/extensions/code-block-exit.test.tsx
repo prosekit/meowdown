@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
+import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { setupFixture } from '../testing/index.ts'
 
 function setupEditor() {
@@ -109,5 +110,65 @@ describe('Shift-Enter at the end of a code block', () => {
     await pressShiftEnter()
     await userEvent.keyboard('X')
     expect(fixture.doc.eq(n.doc(n.codeBlock('code'), n.paragraph('X')))).toBe(true)
+  })
+})
+
+describe('a code block at the document edge', () => {
+  async function pressDocEnd(): Promise<void> {
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+  }
+
+  function setupLeadingCodeBlock() {
+    const fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('<a>cd'), n.paragraph('x')))
+    return fixture
+  }
+
+  it('Shift-Enter exits after Mod-ArrowDown', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>x'), n.codeBlock('cd')))
+    await pressDocEnd()
+    await pressShiftEnter()
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.paragraph('x'), n.codeBlock('cd'), n.paragraph('q')))).toBe(true)
+  })
+
+  it('Mod-Enter exits after Mod-ArrowDown', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>x'), n.codeBlock('cd')))
+    await pressDocEnd()
+    await pressModEnter()
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.paragraph('x'), n.codeBlock('cd'), n.paragraph('q')))).toBe(true)
+  })
+
+  it('ArrowRight moves over one character of a leading code block', async () => {
+    using fixture = setupLeadingCodeBlock()
+    const { n } = fixture
+    await userEvent.keyboard('{ArrowRight}')
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.codeBlock('cqd'), n.paragraph('x')))).toBe(true)
+  })
+
+  it('ArrowLeft and ArrowUp stay in a leading code block', async () => {
+    using fixture = setupLeadingCodeBlock()
+    const { n } = fixture
+    await userEvent.keyboard('{ArrowLeft}')
+    await userEvent.keyboard('{ArrowUp}')
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.codeBlock('qcd'), n.paragraph('x')))).toBe(true)
+  })
+
+  it('Enter at the start of leading indented code adds a line in the code', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(markdownToDoc('    abc\n    def', { nodes: n }))
+    await userEvent.keyboard('{Enter}')
+    expect(fixture.doc.childCount).toBe(1)
+    expect(fixture.doc.child(0).type.name).toBe('codeBlock')
+    expect(fixture.doc.textContent).toBe('\nabc\ndef')
   })
 })

@@ -1,12 +1,16 @@
+import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
+import { isChromium, isFirefox } from '@meowdown/vitest/helpers'
 import { getNodeType } from '@prosekit/core'
 import { isCellSelection } from '@prosekit/extensions/table'
 import { Fragment, type EditorNode } from '@prosekit/pm/model'
 import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
+import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { findText } from '../testing/find-text.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
 
@@ -355,6 +359,49 @@ describe('table cell is inline-only', () => {
   })
 })
 
+describe('insertTable', () => {
+  // TODO: Chromium types the text into a new paragraph before the table.
+  it.runIf(isChromium()).fails('types after the inserted table', async () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    fixture.view.focus()
+    editor.commands.insertTable({ row: 2, col: 2, header: true })
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('|  |  |\n| --- | --- |\n|  |  |\n\nX\n')
+  })
+})
+
+describe('deleteTableColumn', () => {
+  function setupColumns() {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(markdownToDoc('| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n', { nodes: n }))
+    return fixture
+  }
+
+  it('selects the next column', async () => {
+    using fixture = setupColumns()
+    const { editor } = fixture
+    editor.commands.selectTableColumn({ anchor: findText(fixture.doc, 'b') })
+    expect(editor.commands.deleteTableColumn()).toBe(true)
+    fixture.view.focus()
+    await userEvent.keyboard('{Backspace}')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', '', '1', ''])
+  })
+
+  it('selects the text of the last row after the last column', async () => {
+    using fixture = setupColumns()
+    const { editor } = fixture
+    editor.commands.selectTableColumn({ anchor: findText(fixture.doc, 'c') })
+    expect(editor.commands.deleteTableColumn()).toBe(true)
+    expect(isCellSelection(fixture.state.selection)).toBe(false)
+    fixture.view.focus()
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', ''])
+  })
+})
+
 describe('arrow keys in a table', () => {
   it('ArrowRight at the end of a cell goes to the next cell', async () => {
     using fixture = setupCaretTable('a<a>', 'b')
@@ -419,6 +466,17 @@ describe('copy and paste of cells', () => {
     commands.selectText(getCellHitPositions(fixture.doc)[2] + 1)
     await userEvent.paste()
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('keeps the pasted cells selected', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    const { commands } = fixture.editor
+    commands.selectTableRow()
+    await userEvent.copy()
+    commands.selectText(getCellHitPositions(fixture.doc)[2] + 1)
+    await userEvent.paste()
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '', 'X'])
   })
 
   it('pastes a copied row as a table below an empty paragraph', async () => {
@@ -486,6 +544,170 @@ describe('Backspace and Delete near a table', () => {
     await userEvent.keyboard('{Delete}')
     await userEvent.keyboard('X')
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
+  })
+})
+
+describe('a selection that crosses the edge of a table', () => {
+  const MARKDOWN = [
+    'top\n',
+    '| a1 | b1 | c1 |',
+    '| --- | --- | --- |',
+    '| a2 | b2 | c2 |',
+    '| a3 | b3 | c3 |\n',
+    'end\n',
+  ].join('\n')
+
+  function setupMarkdown(): Fixture {
+    const fixture = setupFixture()
+    fixture.set(markdownToDoc(MARKDOWN, { nodes: fixture.n }))
+    fixture.view.focus()
+    return fixture
+  }
+
+  /**
+   * Drag the mouse from a character of one block to a character of another one.
+   */
+  async function drag(fixture: Fixture, start: [string, number], end: [string, number]) {
+    const root = page.locate('.ProseMirror')
+    const [source, target] = [start, end].map(([text, offset]) => {
+      const block = root.getByText(text, { exact: true })
+      const box = block.element().getBoundingClientRect()
+      const coords = fixture.view.coordsAtPos(findText(fixture.doc, text) + offset)
+      const position = { x: coords.left - box.left, y: (coords.top + coords.bottom) / 2 - box.top }
+      return { block, position }
+    })
+    await userEvent.dragAndDrop(source.block, target.block, {
+      sourcePosition: source.position,
+      targetPosition: target.position,
+      steps: 8,
+    })
+  }
+
+  // The document after a drag from inside `top` to inside `b2`, then `keys`.
+  async function dragIntoTable(keys: string): Promise<string> {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.keyboard(keys)
+    return docToMarkdown(fixture.doc)
+  }
+
+  // The document after a drag from inside `b2` to inside `end`, then `keys`.
+  async function dragOutOfTable(keys: string): Promise<string> {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['b2', 1], ['end', 2])
+    expect(isCellSelection(fixture.state.selection)).toBe(true)
+    await userEvent.keyboard(keys)
+    return docToMarkdown(fixture.doc)
+  }
+
+  async function pressShiftArrow(key: string, text: string, offset: number): Promise<void> {
+    using fixture = setupMarkdown()
+    const position = findText(fixture.doc, text) + offset
+    fixture.editor.commands.selectText(position)
+    await userEvent.keyboard(`{Shift>}{${key}}{${key}}{/Shift}`)
+    const { anchor, head } = fixture.state.selection
+    expect([anchor, head]).toEqual([position, position])
+  }
+
+  const CLEARED_ROWS = '|  |  |  |\n| --- | --- | --- |\n|  |  | c2 |\n| a3 | b3 | c3 |\n\nend\n'
+  const CLEARED_CELLS =
+    'top\n\n| a1 | b1 | c1 |\n| --- | --- | --- |\n|  |  | c2 |\n|  |  | c3 |\n\nend\n'
+
+  it('Backspace after a drag from the start of the text clears only the covered cells', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 0], ['b2', 1])
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe(
+      '|  |  |  |\n| --- | --- | --- |\n|  | 2 | c2 |\n| a3 | b3 | c3 |\n\nend\n',
+    )
+  })
+
+  it('Backspace after a drag into the table keeps the rows and columns', async () => {
+    expect(await dragIntoTable('{Backspace}')).toBe(`t2\n\n${CLEARED_ROWS}`)
+  })
+
+  it('typing after a drag into the table keeps the rows and columns', async () => {
+    expect(await dragIntoTable('X')).toBe(`tX2\n\n${CLEARED_ROWS}`)
+  })
+
+  it('a cut after a drag into the table keeps the rows and columns', async () => {
+    expect(await dragIntoTable('{ControlOrMeta>}x{/ControlOrMeta}')).toBe(`t2\n\n${CLEARED_ROWS}`)
+  })
+
+  it('Enter after a drag into the table keeps the rows and columns', async () => {
+    expect(await dragIntoTable('{Enter}')).toBe(`t\n\n2\n\n${CLEARED_ROWS}`)
+  })
+
+  it('a copy after a drag into the table holds only the covered text and cells', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.copy()
+    const { text } = await readClipboard()
+    expect(text).toBe('op\n\n| a1 | b1 | c1 |\n| --- | --- | --- |\n| a2 | b |  |')
+    expect(docToMarkdown(fixture.doc)).toBe(MARKDOWN)
+  })
+
+  it('a paste after a drag into the table keeps the rows and columns', async () => {
+    await writeClipboard({ 'text/plain': 'zz' })
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.paste()
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe(`tzzX2\n\n${CLEARED_ROWS}`)
+  })
+
+  it('Backspace after a drag out of the table clears the cells on the way', async () => {
+    expect(await dragOutOfTable('{Backspace}')).toBe(CLEARED_CELLS)
+  })
+
+  it('a cut after a drag out of the table clears the cells on the way', async () => {
+    expect(await dragOutOfTable('{ControlOrMeta>}x{/ControlOrMeta}')).toBe(CLEARED_CELLS)
+  })
+
+  it('Backspace after an upward drag into the table joins the text and drops the rows below', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['end', 2], ['b2', 1])
+    await userEvent.keyboard('{Backspace}X')
+    expect(docToMarkdown(fixture.doc)).toBe(
+      'top\n\n| a1 | b1 | c1 |\n| --- | --- | --- |\n| a2 | bXd |  |\n',
+    )
+  })
+
+  it('one undo restores the cells', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.keyboard('X')
+    fixture.editor.commands.undo()
+    expect(docToMarkdown(fixture.doc)).toBe(MARKDOWN)
+  })
+
+  // TODO: Firefox selects the text of the block next to the table edge.
+  it.skipIf(isFirefox())(
+    'Shift-ArrowLeft at the start of the first cell keeps the caret',
+    async () => {
+      await pressShiftArrow('ArrowLeft', 'a1', 0)
+    },
+  )
+
+  // TODO: Firefox selects the text of the block next to the table edge.
+  it.skipIf(isFirefox())(
+    'Shift-ArrowRight at the end of the last cell keeps the caret',
+    async () => {
+      await pressShiftArrow('ArrowRight', 'c3', 2)
+    },
+  )
+
+  // TODO: Firefox selects the text of the block next to the table edge.
+  it.skipIf(isFirefox())('Shift-ArrowRight before the table keeps the caret', async () => {
+    await pressShiftArrow('ArrowRight', 'top', 3)
+  })
+
+  it('Shift-ArrowDown out of the last row selects text up to the next block', async () => {
+    using fixture = setupMarkdown()
+    fixture.editor.commands.selectText(findText(fixture.doc, 'c3') + 2)
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe(MARKDOWN.replace('\n\nend', ''))
   })
 })
 

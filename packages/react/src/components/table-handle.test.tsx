@@ -102,6 +102,15 @@ describe('TableHandle', () => {
     expect(ref.current?.getMarkdown()).toBe('| b |\n| --- |\n| 2 |\n')
   })
 
+  it('keeps the next column selected after a column deletion', async () => {
+    await renderEditor()
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await columnMenu.getByTestId('table-delete-column').click()
+    await expect.element(pmRoot.locate('td')).toHaveClass('selectedCell')
+    await expect.element(pmRoot.locate('th')).toHaveClass('selectedCell')
+  })
+
   it('inserts a row below', async () => {
     const ref = createRef<EditorHandle>()
     await renderEditor(ref)

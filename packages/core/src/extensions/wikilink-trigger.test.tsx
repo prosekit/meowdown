@@ -99,6 +99,25 @@ describe('defineWikilinkTrigger', () => {
     expect(fixture.selectionSnapshot).toBe('Cat [[┃')
   })
 
+  it('Mod-Shift-k inserts an open wikilink inside a word', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat na<a>ps')))
+    fixture.view.focus()
+    await pressModShiftK()
+    expect(fixture.selectionSnapshot).toBe('Cat na[[┃ps')
+  })
+
+  it('Mod-Shift-k pressed twice over a word keeps the word', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('abc <a>def<b> ghi')))
+    fixture.view.focus()
+    await pressModShiftK()
+    await pressModShiftK()
+    expect(fixture.selectionSnapshot).toBe('abc [[def[[┃ ghi')
+  })
+
   it('Mod-Shift-k wraps a selection like the bracket does', async () => {
     using fixture = setup()
     const { n } = fixture

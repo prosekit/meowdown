@@ -139,6 +139,22 @@ describe('file pill update', () => {
     expect(fixture.doc.textContent).toBe('[123456.pdf](assets/report.pdf)')
   })
 
+  it('updates the same pill element after the editor moves in the page', async () => {
+    using fixture = setup('[report.pdf](assets/report.pdf)', undefined, 'show')
+    await expect.element(pill).toHaveTextContent('report.pdf')
+    const pillBefore = pill.element()
+    const container = document.createElement('div')
+    fixture.view.dom.parentElement?.append(container)
+    container.append(fixture.view.dom)
+    try {
+      replaceText(fixture.view, 'report.pdf', '123456.pdf')
+      await expect.element(pill).toHaveTextContent('123456.pdf')
+      expect(pill.element()).toBe(pillBefore)
+    } finally {
+      container.remove()
+    }
+  })
+
   it('rebuilds the pill when the href is edited', async () => {
     const resolveFileInfo = vi.fn(() => ({ size: 1000 }))
     using fixture = setup('[report.pdf](assets/report.pdf)', resolveFileInfo, 'show')

@@ -229,3 +229,135 @@ describe('other constructs', () => {
     }
   })
 })
+
+describe('a declined toggle key', () => {
+  // The code text after the key, and after a typed character.
+  async function toggleAndType(key: string, code: string): Promise<string[]> {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock({ language: 'js' }, code)))
+    fixture.view.focus()
+    await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`)
+    const toggled = fixture.doc.textContent
+    await userEvent.keyboard('q')
+    return [toggled, fixture.doc.textContent]
+  }
+
+  it('Mod-b in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('b', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-b over text in a code block leaves the text alone', async () => {
+    expect(await toggleAndType('b', '<a>const<b> x')).toEqual(['const x', 'q x'])
+  })
+
+  it('Mod-i in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('i', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-i over text in a code block leaves the text alone', async () => {
+    expect(await toggleAndType('i', '<a>const<b> x')).toEqual(['const x', 'q x'])
+  })
+
+  it('Mod-e in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('e', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-e over text in a code block leaves the text alone', async () => {
+    expect(await toggleAndType('e', '<a>const<b> x')).toEqual(['const x', 'q x'])
+  })
+
+  it('Mod-b in a code block inside a list item leaves the typing alone', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('x'), n.codeBlock('<a>const'))))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}')
+    await userEvent.keyboard('q')
+    expect(docToMarkdown(fixture.doc)).toBe('- x\n\n  ```\n  qconst\n  ```\n')
+  })
+
+  it('Mod-i before an unclosed delimiter leaves the text and the typing alone', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>*caa x')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}i{/ControlOrMeta}')
+    await userEvent.keyboard('a')
+    expect(fixture.doc.textContent).toBe('a*caa x')
+  })
+})
+
+describe('commands with nothing to act on', () => {
+  it('toggleStrong returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.toggleStrong()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('toggleEm returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.toggleEm()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('toggleCode returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.toggleCode()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('toggleDel returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.toggleDel()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('toggleHighlight returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.toggleHighlight()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('insertLink returns false in a code block', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('ab<a>cd')))
+    expect(editor.commands.insertLink({})).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('insertLink returns false at a caret in plain text', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('ab<a>cd')))
+    expect(editor.commands.insertLink({})).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('updateLink returns false at a caret in plain text', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('ab<a>cd')))
+    expect(editor.commands.updateLink({})).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+
+  it('removeLink returns false at a caret in plain text', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('ab<a>cd')))
+    expect(editor.commands.removeLink()).toBe(false)
+    expect(fixture.doc.textContent).toBe('abcd')
+  })
+})

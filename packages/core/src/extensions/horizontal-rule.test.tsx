@@ -1,10 +1,10 @@
-import { createEditor } from '@prosekit/core'
+import { createEditor, isNodeSelection } from '@prosekit/core'
 import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { defineEditorExtension } from './extension.ts'
 
@@ -153,5 +153,50 @@ describe('horizontal rule input rule in lists', () => {
 
     await userEvent.keyboard('---')
     expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+  })
+})
+
+describe('a selected horizontal rule', () => {
+  function setupRule(): Fixture {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('a<a>'), n.horizontalRule(), n.paragraph('b')))
+    fixture.view.focus()
+    return fixture
+  }
+
+  it('gives way to typed text', async () => {
+    using fixture = setupRule()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(isNodeSelection(fixture.state.selection)).toBe(true)
+    await userEvent.keyboard('qr')
+    expect(docToMarkdown(fixture.doc)).toBe('a\n\nqr\n\nb\n')
+  })
+
+  it('comes back with one undo after typed text', async () => {
+    using fixture = setupRule()
+    await userEvent.keyboard('{ArrowDown}')
+    await userEvent.keyboard('qr')
+    fixture.editor.commands.undo()
+    expect(docToMarkdown(fixture.doc)).toBe('a\n\n---\n\nb\n')
+  })
+
+  it('is selected with a click', async () => {
+    using fixture = setupRule()
+    await page.locate('.ProseMirror .prosekit-horizontal-rule').click()
+    expect(isNodeSelection(fixture.state.selection)).toBe(true)
+  })
+})
+
+describe('horizontal rules at the document edges', () => {
+  it('stay after Mod-a and Backspace', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.horizontalRule(), n.paragraph('a<a>bc'), n.horizontalRule()))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
+    await userEvent.keyboard('{Backspace}')
+    const expected = n.doc(n.horizontalRule(), n.paragraph(), n.horizontalRule())
+    expect(fixture.doc.toJSON()).toEqual(expected.toJSON())
   })
 })
