@@ -1,4 +1,17 @@
+/* An empty box at the origin of the containing block. Its children are placed
+ * relative to it. */
+.Layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
 .Positioner {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   z-index: 50;
   width: min-content;
@@ -14,7 +27,7 @@
 .Popup {
   display: flex;
   box-sizing: border-box;
-  transform-origin: var(--transform-origin);
+  transform-origin: calc(100% + 6px) 50%;
   transition:
     opacity 100ms,
     scale 100ms;

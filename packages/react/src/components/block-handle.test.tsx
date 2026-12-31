@@ -83,7 +83,7 @@ describe('BlockHandle', () => {
     await renderEditor()
     await hover(pmRoot.getByText('Bravo'))
     await page.getByTestId('block-handle-drag').click()
-    await expect.element(pmRoot.locate('p.ProseMirror-selectednode')).toHaveTextContent('Bravo')
+    await expect.element(pmRoot.locate('p.wg-selected-node')).toHaveTextContent('Bravo')
   })
 
   it('does not render when blockHandle is false', async () => {

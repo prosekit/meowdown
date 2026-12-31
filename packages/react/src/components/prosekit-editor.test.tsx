@@ -6,11 +6,16 @@ import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Node } from 'wordgard/doc'
 
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle } from './types.ts'
 
 const pmRoot = page.locate('.ProseMirror')
+
+function getBlockText(node: Node): string {
+  return node.isPlot ? node.textContent() : ''
+}
 
 describe('ProseKitEditor', () => {
   it('mounts a ProseMirror editor with the default content', async () => {
@@ -96,7 +101,7 @@ describe('ProseKitEditor', () => {
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
     ref.current?.setState(undefined, { type: 'node', anchor: 0, head: 0 })
-    await expect.element(page.locate('.ProseMirror-selectednode')).toBeInTheDocument()
+    await expect.element(page.locate('.wg-selected-node')).toBeInTheDocument()
     const state = ref.current?.getState()
     expect(state?.[1].type).toBe('node')
 
@@ -138,11 +143,11 @@ describe('ProseKitEditor', () => {
     handle.setSelection('start')
     handle.focus()
     await userEvent.keyboard('{Enter}')
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    expect(editor.state.doc.content[0].type.name).toBe('paragraph')
+    expect(editor.state.doc.content[0].length).toBe(2)
+    expect(getBlockText(editor.state.doc.content[1])).toBe('**Links**')
+    expect(editor.state.sel.from.parent.node).toBe(editor.state.doc.content[1])
+    expect(editor.state.selection.from).toBe(3)
 
     // A controlled host commonly persists getMarkdown() and echoes it through
     // setMarkdown(). Edge-only blank blocks have no Markdown representation,
@@ -151,11 +156,11 @@ describe('ProseKitEditor', () => {
     const markdown = handle.getMarkdown().trimEnd()
     handle.setMarkdown(markdown)
 
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    expect(editor.state.doc.content[0].type.name).toBe('paragraph')
+    expect(editor.state.doc.content[0].length).toBe(2)
+    expect(getBlockText(editor.state.doc.content[1])).toBe('**Links**')
+    expect(editor.state.sel.from.parent.node).toBe(editor.state.doc.content[1])
+    expect(editor.state.selection.from).toBe(3)
   })
 
   it('fires onDocChange for insertMarkdown, unlike setMarkdown', async () => {
@@ -194,7 +199,7 @@ describe('reactive editor configuration', () => {
     await userEvent.click(pmRoot.getByText('Other paragraph'))
     const editor = ref.current?.getEditor()
     expect(editor).toBeDefined()
-    const state = editor?.state
+    const { doc, selection } = editor!.state
     await screen.rerender(
       <ProseKitEditor
         ref={ref}
@@ -205,7 +210,10 @@ describe('reactive editor configuration', () => {
     await vi.waitFor(() => {
       expect(editor && getEditorConfig(editor.state).onTagClick).toBe(second)
     })
-    expect(editor?.state).toBe(state)
+    // The configuration is a part of the editor state, so compare the
+    // document and the selection.
+    expect(editor?.state.doc).toBe(doc)
+    expect(editor?.state.selection.eq(selection)).toBe(true)
     await userEvent.click(pmRoot.getByText('#cats'))
     expect(first).toHaveBeenCalledOnce()
     expect(second).toHaveBeenCalledOnce()

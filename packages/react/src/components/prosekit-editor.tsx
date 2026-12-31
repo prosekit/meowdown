@@ -1,4 +1,5 @@
 import {
+  createEditor,
   defineEditorExtension,
   docToMarkdown,
   docToParagraphMarkdown,
@@ -33,11 +34,6 @@ import {
   type YouTubeVideoClickHandler,
   type YouTubeVideoResolver,
 } from '@meowdown/core'
-import { clamp } from '@ocavue/utils'
-import { createEditor, union, type SelectionJSON } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
-import { Selection, TextSelection } from '@prosekit/pm/state'
-import { ProseKit, type ReactNodeViewComponent } from '@prosekit/react'
 import GithubSlugger from 'github-slugger'
 import {
   useCallback,
@@ -49,11 +45,25 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
+import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
-import { defineCodeBlockView } from '../extensions/code-block-view.ts'
+import { MOUNT_CLASS } from '../class-names.ts'
+import { defineCodeBlockView, type CodeBlockViewComponent } from '../extensions/code-block-view.ts'
+import { EditorProvider } from '../hooks/use-editor.tsx'
 import type { TimeFormat } from '../utils/date-format.ts'
+import {
+  resolveSelection,
+  selectionToJSON,
+  type SelectionHint,
+  type SelectionJSON,
+} from '../utils/selection-json.ts'
+import {
+  isAtTextblockBoundary as isViewAtTextblockBoundary,
+  type TextblockDirection,
+} from '../utils/textblock-boundary.ts'
 
 import { BlockHandle } from './block-handle.tsx'
+import { CodeBlockViews } from './code-block-views.tsx'
 import { CollisionBoundaryContext, type CollisionBoundary } from './collision-boundary.ts'
 import { DropIndicator } from './drop-indicator.tsx'
 import { EditorExtensions } from './editor-extensions.tsx'
@@ -68,7 +78,6 @@ import type {
   EditorHandle,
   EditorStateSnapshot,
   PendingReplacementResolveHandler,
-  SelectionHint,
   SelectionMenuContext,
   SelectionMenuSearchHandler,
   SlashMenuSearchHandler,
@@ -77,23 +86,6 @@ import type {
 } from './types.ts'
 import { VirtualCaret } from './virtual-caret.tsx'
 import { WikilinkMenu } from './wikilink-menu.tsx'
-
-// Selections coming through `setState` are hints: restore them exactly when
-// possible, otherwise clamp to the nearest valid text selection.
-function resolveSelection(doc: EditorNode, selection: SelectionHint): Selection {
-  if (typeof selection === 'function') selection = selection(doc)
-  if (selection === 'start') return Selection.atStart(doc)
-  if (selection === 'end') return Selection.atEnd(doc)
-  try {
-    return Selection.fromJSON(doc, selection)
-  } catch {
-    const size = doc.content.size
-    // Node and all selections serialize without a head.
-    const anchor = clamp(selection.anchor ?? 0, 0, size)
-    const head = clamp(selection.head ?? anchor, 0, size)
-    return TextSelection.between(doc.resolve(anchor), doc.resolve(head))
-  }
-}
 
 function decodeHeadingFragment(fragment: string): string {
   const source = fragment.startsWith('#') ? fragment.slice(1) : fragment
@@ -108,20 +100,20 @@ function headingLookupKey(value: string): string {
   return value.normalize('NFKC').trim().replaceAll(/\s+/g, ' ').toLowerCase()
 }
 
-function findHeadingPosition(doc: EditorNode, fragment: string): number | undefined {
+function findHeadingPosition(state: GardState, fragment: string): number | undefined {
   const decodedTarget = decodeHeadingFragment(fragment)
   const target = headingLookupKey(decodedTarget)
   if (!target) return
   const slugTarget = decodedTarget.normalize('NFKC').toLowerCase()
   const slugger = new GithubSlugger()
   let match: number | undefined
-  doc.descendants((node, pos) => {
+  state.doc.iterate((node, pos) => {
     if (match != null) return false
-    if (!isNodeOfType(node, 'heading')) return true
-    const displayText = getTextblockDisplayText(node)
+    if (!node.isPlot || !isNodeOfType(node, 'heading')) return true
+    const displayText = getTextblockDisplayText(state, pos)
     const slug = slugger.slug(displayText)
     if (
-      headingLookupKey(node.textContent) === target ||
+      headingLookupKey(node.textContent()) === target ||
       headingLookupKey(displayText) === target ||
       slug === slugTarget
     ) {
@@ -407,7 +399,7 @@ export interface ProseKitEditorProps {
    */
   editorClassName?: string
 
-  CodeBlockView?: ReactNodeViewComponent | false | undefined
+  CodeBlockView?: CodeBlockViewComponent | false | undefined
 
   /**
    * Imperative handle for the editor.
@@ -415,7 +407,7 @@ export interface ProseKitEditorProps {
   ref?: Ref<EditorHandle>
 
   /**
-   * Nodes rendered inside the ProseKit context. See `EditorProps.children`.
+   * Nodes rendered inside the editor context. See `EditorProps.children`.
    */
   children?: ReactNode
 }
@@ -583,17 +575,18 @@ export function ProseKitEditor({
   )
 
   const [editor] = useState((): TypedEditor => {
-    const baseExtension = defineEditorExtension(config)
-    const extension =
-      CodeBlockView === false
-        ? baseExtension
-        : union(baseExtension, defineCodeBlockView(CodeBlockView))
-    const editor: TypedEditor = createEditor({ extension })
+    const editor: TypedEditor = createEditor({
+      extension: [
+        defineEditorExtension(config),
+        CodeBlockView === false ? [] : defineCodeBlockView(CodeBlockView),
+      ],
+    })
     if (initialMarkdown || singleParagraph) {
       const doc = singleParagraph
         ? paragraphMarkdownToDoc(initialMarkdown ?? '', editor.nodes)
         : markdownToDoc(initialMarkdown ?? '', { nodes: editor.nodes, frontmatter })
-      editor.setContent(doc, initialSelection && resolveSelection(doc, initialSelection))
+      const context = { doc, config: editor.state.config }
+      editor.setDoc(doc, initialSelection && resolveSelection(context, initialSelection))
     }
     return editor
   })
@@ -621,7 +614,7 @@ export function ProseKitEditor({
         : docToMarkdown(editor.state.doc, { frontmatter })
     }
     function getSelection(): SelectionJSON {
-      return editor.state.selection.toJSON() as SelectionJSON
+      return selectionToJSON(editor.state.selection)
     }
     function getState(): EditorStateSnapshot {
       return [getMarkdown(), getSelection()]
@@ -633,12 +626,13 @@ export function ProseKitEditor({
       forceMarkdown = false,
     ): void {
       if (markdown == null && !selection) return
-      const transaction = editor.state.tr
+      const { doc: currentDoc } = editor.state
+      const spec: Transaction.Spec = {}
       if (markdown != null) {
         const doc = singleParagraph
           ? paragraphMarkdownToDoc(markdown, editor.nodes)
           : markdownToDoc(markdown, { nodes: editor.nodes, frontmatter })
-        const currentMarkdown = docToMarkdown(transaction.doc, { frontmatter })
+        const currentMarkdown = docToMarkdown(currentDoc, { frontmatter })
         const nextMarkdown = docToMarkdown(doc, { frontmatter })
         // A host echo of equivalent Markdown must not replace the document: the
         // editor may hold structure Markdown cannot spell (a trailing empty
@@ -646,20 +640,22 @@ export function ProseKitEditor({
         // refreshMarkdownRendering forces the replacement when a caller
         // explicitly needs one.
         if (forceMarkdown || currentMarkdown !== nextMarkdown) {
-          transaction.replaceWith(0, transaction.doc.content.size, doc.content)
+          spec.changes = { from: 0, to: currentDoc.length, insert: doc.content }
+          spec.selection = (context) => GardSelection.atEnd(context)
         } else if (!selection) {
           return
         }
       }
       if (selection) {
-        transaction.setSelection(resolveSelection(transaction.doc, selection)).scrollIntoView()
+        spec.selection = (context) => resolveSelection(context, selection)
+        spec.scrollIntoView = true
       }
       if (!addToHistory) {
-        transaction.setMeta('addToHistory', false)
+        spec.annotations = Transaction.addToHistory.of(false)
       }
       suppressDocChangeRef.current = true
       try {
-        editor.view.dispatch(transaction)
+        editor.dispatch(spec)
         suppressDocChangeRef.current = false
       } catch (error) {
         suppressDocChangeRef.current = false
@@ -685,19 +681,19 @@ export function ProseKitEditor({
     function focus(): void {
       editor.focus()
     }
-    function isAtTextblockBoundary(
-      direction: Parameters<EditorHandle['isAtTextblockBoundary']>[0],
-    ): boolean {
-      return editor.mounted && editor.view.endOfTextblock(direction)
+    function isAtTextblockBoundary(direction: TextblockDirection): boolean {
+      return editor.mounted && isViewAtTextblockBoundary(editor.view, direction)
     }
     function scrollIntoView(): void {
       editor.commands.scrollIntoView()
     }
     function revealHeading(fragment: string): boolean {
-      const position = findHeadingPosition(editor.state.doc, fragment)
+      const position = findHeadingPosition(editor.state, fragment)
       if (position == null) return false
-      const selection = TextSelection.near(editor.state.doc.resolve(position))
-      editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView())
+      editor.dispatch({
+        selection: (context) => GardSelection.near(context, position),
+        scrollIntoView: true,
+      })
       return true
     }
     function getSelectedTextFromState(): string {
@@ -774,7 +770,7 @@ export function ProseKitEditor({
 
   return (
     <CollisionBoundaryContext value={collisionBoundary}>
-      <ProseKit editor={editor}>
+      <EditorProvider editor={editor}>
         {/* Before the editor element, so a document height change below the
           caret or the selection cannot move their layers. */}
         <VirtualCaret />
@@ -787,13 +783,14 @@ export function ProseKitEditor({
             affordance={selectionMenuAffordance}
           />
         )}
-        <div ref={mount}></div>
+        <div ref={mount} className={MOUNT_CLASS}></div>
         <EditorExtensions
           config={config}
           searchQuery={searchQuery}
           onDocChange={handleDocChange}
           onSearchChange={onSearchChange}
         />
+        <CodeBlockViews />
         {blockHandle && !readOnly && <BlockHandle />}
         {!readOnly && <TableHandle />}
         {blockHandle && !readOnly && <DropIndicator />}
@@ -820,7 +817,7 @@ export function ProseKitEditor({
           />
         )}
         {children}
-      </ProseKit>
+      </EditorProvider>
     </CollisionBoundaryContext>
   )
 }

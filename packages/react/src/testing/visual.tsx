@@ -1,9 +1,9 @@
 import { isNodeOfType } from '@meowdown/core'
-import type { EditorNode } from '@prosekit/pm/model'
 import type { ReactNode } from 'react'
 import { expect } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
+import type { Node, Plot } from 'wordgard/doc'
 
 import type { EditorHandle } from '../components/types.ts'
 
@@ -82,7 +82,7 @@ export function createImageUrl(width: number, height: number, color: string): st
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
-function getDoc(handle: EditorHandle): EditorNode {
+function getDoc(handle: EditorHandle): Plot.Doc {
   const editor = handle.getEditor()
   if (!editor) throw new Error('editor not mounted')
   return editor.state.doc
@@ -91,9 +91,9 @@ function getDoc(handle: EditorHandle): EditorNode {
 /**
  * The position before each cell, by row and column.
  */
-function getCellPositions(doc: EditorNode): number[][] {
+function getCellPositions(doc: Plot.Doc): number[][] {
   const rows: number[][] = []
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (isNodeOfType(node, 'tableRow')) {
       rows.push([])
     } else if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
@@ -105,11 +105,11 @@ function getCellPositions(doc: EditorNode): number[][] {
   return rows
 }
 
-function getTextPosition(doc: EditorNode, query: string): number {
+function getTextPosition(doc: Plot.Doc, query: string): number {
   let found = -1
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (found >= 0) return false
-    const index = node.isText ? (node.text ?? '').indexOf(query) : -1
+    const index = node.isPlot || !node.isText ? -1 : (node.param as string).indexOf(query)
     if (index >= 0) found = pos + index
     return true
   })
@@ -133,7 +133,7 @@ export async function selectCells(
     anchor: cells[anchorRow][anchorColumn],
     head: cells[headRow][headColumn],
   })
-  await expect.element(pmRoot.locate('.selectedCell').first()).toBeInTheDocument()
+  await expect.element(pmRoot.locate('.wg-selected-cell').first()).toBeInTheDocument()
 }
 
 /**
@@ -164,22 +164,20 @@ export function selectTextMatch(handle: EditorHandle, text: string): void {
  * level, starting from the doc.
  */
 export async function selectBlock(handle: EditorHandle, path: number[]): Promise<void> {
-  let parent = getDoc(handle)
+  let parent: Node = getDoc(handle)
   let contentStart = 0
   let anchor = 0
   for (const index of path) {
+    if (!parent.isPlot) throw new Error(`no block at path: ${path.join('.')}`)
     anchor = contentStart
     for (let i = 0; i < index; i++) {
-      anchor += parent.child(i).nodeSize
+      anchor += parent.content[i].length
     }
-    parent = parent.child(index)
+    parent = parent.content[index]
     contentStart = anchor + 1
   }
   handle.focus()
-  // `NodeSelection.fromJSON` reads only `anchor`.
   handle.setSelection({ type: 'node', anchor, head: anchor })
-  // A React node view marks its selection with `data-selected` instead.
-  await expect
-    .element(pmRoot.locate('.ProseMirror-selectednode, [data-selected]'))
-    .toBeInTheDocument()
+  // A code block view marks its selection with `data-selected` instead.
+  await expect.element(pmRoot.locate('.wg-selected-node, [data-selected]')).toBeInTheDocument()
 }

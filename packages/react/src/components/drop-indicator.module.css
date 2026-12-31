@@ -1,7 +1,19 @@
+/* An empty box at the origin of the containing block. Its children are placed
+ * relative to it. */
+.Layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
 /* Position and size come from the element's inline styles; `transition: all`
  * makes the line glide between drop points. */
 .DropIndicator {
+  position: absolute;
   z-index: 50;
+  pointer-events: none;
   background: var(--meowdown-accent);
   transition: all 150ms;
 }

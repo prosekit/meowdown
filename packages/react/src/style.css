@@ -3,8 +3,21 @@
   flex-direction: column;
   flex: 1 0 auto;
 
-  .ProseMirror {
+  /* The editable element is as tall as the root. */
+  .meowdown-mount,
+  .meowdown-mount > wordgard-editor {
+    display: flex;
+    flex-direction: column;
     flex: 1 0 auto;
+  }
+
+  .meowdown-mount wg-scroller {
+    flex: 1 0 auto;
+    height: auto;
+  }
+
+  .ProseMirror {
+    min-width: 0;
   }
 }
 

@@ -267,9 +267,6 @@ catalogs:
     '@prosekit/pm':
       specifier: ^0.1.23
       version: 0.1.23
-    '@prosekit/react':
-      specifier: ^0.9.9
-      version: 0.9.9
     '@prosekit/web':
       specifier: ^0.10.9
       version: 0.10.9
@@ -768,18 +765,6 @@ importers:
       '@post-embed/types':
         specifier: 'catalog:'
         version: 0.5.0
-      '@prosekit/core':
-        specifier: 'catalog:'
-        version: 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/pm':
-        specifier: 'catalog:'
-        version: 0.1.23
-      '@prosekit/react':
-        specifier: 'catalog:'
-        version: 0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@prosekit/web':
-        specifier: 'catalog:'
-        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
@@ -2663,33 +2648,8 @@ packages:
   '@prosekit/pm@0.1.23':
     resolution: {integrity: sha512-CTIFbQNbESTTTbKMp+w/FG+n/em2p4zmeDEAnjrZC6fN9T2nP03J4GB+mzTIkGAGA/Awa8dc/k+WMEclLD9kng==}
 
-  '@prosekit/react@0.9.9':
-    resolution: {integrity: sha512-gz+QEX7p7jH5NTyjE91nzKMM6XkE7Sn2HbKz8mBcr66ldGwugI5whwVexZ+4yzkqcw9OeESF/Ro6r8O2M6wSSQ==}
-    peerDependencies:
-      react: '>= 18.2.0'
-      react-dom: '>= 18.2.0'
-    peerDependenciesMeta:
-      react:
-        optional: true
-      react-dom:
-        optional: true
-
   '@prosekit/web@0.10.9':
     resolution: {integrity: sha512-hDiBstLig8pjVaEYHbvgbIMoa7i+F32XtOssLh/0nvn8yMgbF/QlwHJdkuq3nu7uuA5UazqyuXbwYXO9kpMnIw==}
-
-  '@prosemirror-adapter/core@0.5.5':
-    resolution: {integrity: sha512-R1BV/up0qApb0mtZt81I4TCBmalclqb43ecCQXiVHD5LpoarYHMMBzEoZFanSFg+8YxB1CmvbJwN+DLqbXJwsg==}
-
-  '@prosemirror-adapter/react@0.5.5':
-    resolution: {integrity: sha512-bU6YakJ7wk6K1N+HfiJ8vKkMRl53nzAouazXdtEtzftFJNQ50c9gZPmoMOJM+EsOV1J9T7jnFh3v0TuwL4QnTA==}
-    peerDependencies:
-      react: '*'
-      react-dom: '*'
-    peerDependenciesMeta:
-      react:
-        optional: true
-      react-dom:
-        optional: true
 
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
@@ -7504,34 +7464,6 @@ snapshots:
       prosemirror-transform: 1.14.0
       prosemirror-view: 1.46.0
 
-  '@prosekit/react@0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@prosekit/core': 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/pm': 0.1.23
-      '@prosekit/web': 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosemirror-adapter/core': 0.5.5
-      '@prosemirror-adapter/react': 0.5.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-    optionalDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-    transitivePeerDependencies:
-      - '@lezer/common'
-      - '@lezer/highlight'
-      - '@pierre/highlights'
-      - '@shikijs/types'
-      - '@types/hast'
-      - highlight.js
-      - loro-crdt
-      - loro-prosemirror
-      - lowlight
-      - prosemirror-model
-      - prosemirror-state
-      - prosemirror-transform
-      - refractor
-      - sugar-high
-      - y-prosemirror
-      - yjs
-
   '@prosekit/web@0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)':
     dependencies:
       '@aria-ui/core': 0.2.1
@@ -7560,23 +7492,6 @@ snapshots:
       - sugar-high
       - y-prosemirror
       - yjs
-
-  '@prosemirror-adapter/core@0.5.5':
-    dependencies:
-      '@ocavue/utils': 1.14.0
-      prosemirror-model: 1.26.0
-      prosemirror-state: 1.4.4
-      prosemirror-view: 1.46.0
-
-  '@prosemirror-adapter/react@0.5.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@prosemirror-adapter/core': 0.5.5
-      prosemirror-model: 1.26.0
-      prosemirror-state: 1.4.4
-      prosemirror-view: 1.46.0
-    optionalDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   '@quansync/fs@1.1.0':
     dependencies:

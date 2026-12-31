@@ -3,15 +3,14 @@ import '../testing/index.ts'
 import { getEditorConfig } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
 import { noop } from '@ocavue/utils'
-import { pasteText } from '@prosekit/core/test'
-import { TextSelection } from '@prosekit/pm/state'
-import { useEditor } from '@prosekit/react'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Wordgard } from 'wordgard/editor'
 
 import { ATOM_VIEW_CONTENT_CLASS, CONTENT_CLASS } from '../class-names.ts'
+import { useEditor } from '../hooks/use-editor.tsx'
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
@@ -21,7 +20,15 @@ import type { EditorHandle } from './types.ts'
 
 const pmRoot = page.locate('.ProseMirror')
 
-// Renders only when it sits inside the editor's ProseKit context; `useEditor`
+function pasteText(view: Wordgard, text: string): void {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', text)
+  view.contentDOM.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  )
+}
+
+// Renders only when it sits inside the editor's context; `useEditor`
 // throws otherwise.
 function EditorProbe() {
   const editor = useEditor()
@@ -29,7 +36,7 @@ function EditorProbe() {
 }
 
 describe('MarkdownEditor', () => {
-  it('renders a ProseKit editor in focus mode by default', async () => {
+  it('renders an editor in focus mode by default', async () => {
     const screen = await render(<MarkdownEditor initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
     await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'focus')
@@ -41,13 +48,13 @@ describe('MarkdownEditor', () => {
       <MarkdownEditor handleRef={ref} singleParagraph initialMarkdown={'# literal\n**bold**'} />,
     )
     expect(ref.current?.getMarkdown()).toBe('# literal\n**bold**')
-    expect(ref.current?.getEditor()?.state.doc.child(0).type.name).toBe('paragraph')
+    expect(ref.current?.getEditor()?.state.doc.content[0].type.name).toBe('paragraph')
     ref.current?.setMarkdown('+ literal\nnext')
     expect(ref.current?.getMarkdown()).toBe('+ literal\nnext')
-    expect(ref.current?.getEditor()?.state.doc.childCount).toBe(1)
+    expect(ref.current?.getEditor()?.state.doc.content.length).toBe(1)
   })
 
-  it('keeps the ProseKit editor instance when switching among rich modes', async () => {
+  it('keeps the editor instance when switching among rich modes', async () => {
     const screen = await render(<MarkdownEditor mode="focus" />)
 
     await pmRoot.click()
@@ -167,7 +174,7 @@ describe('MarkdownEditor', () => {
 
     await pmRoot.click()
     ref.current?.setSelection((doc) => {
-      const position = doc.child(0).nodeSize - 1
+      const position = doc.content[0].length - 1
       return { type: 'text', anchor: position, head: position }
     })
     await userEvent.keyboard('!')
@@ -185,7 +192,7 @@ describe('MarkdownEditor', () => {
         handleRef={ref}
         initialMarkdown={'# Hello\n\nWorld'}
         initialSelection={(doc) => {
-          const position = doc.child(0).nodeSize - 1
+          const position = doc.content[0].length - 1
           return { type: 'text', anchor: position, head: position }
         }}
       />,
@@ -325,8 +332,8 @@ describe('MarkdownEditor', () => {
     await pmRoot.click()
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
-    const headingEnd = view.state.doc.child(0).nodeSize - 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, headingEnd)))
+    const headingEnd = view.state.doc.content[0].length - 1
+    view.dispatch({ selection: { anchor: headingEnd } })
     view.focus()
     await userEvent.keyboard('{Enter}')
     await expect.element(pmRoot.locate('[data-list-kind="bullet"]')).toBeInTheDocument()
@@ -340,12 +347,12 @@ describe('MarkdownEditor', () => {
     await pmRoot.click()
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    view.dispatch({ selection: { anchor: 1 } })
     view.focus()
     await userEvent.keyboard('{Enter}')
     // Not ArrowUp: a native caret move reaches the editor state one
     // `selectionchange` later, which an immediate Backspace would outrun.
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    view.dispatch({ selection: { anchor: 1 } })
     await userEvent.keyboard('{Backspace}')
     expect(ref.current?.getMarkdown()).toBe('foo\n')
   })
@@ -366,7 +373,7 @@ describe('MarkdownEditor', () => {
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
     // Simulate a Finder drop: a synthetic `drop` carrying an image File, aimed
-    // at the paragraph so ProseKit's drop-indicator also claims the position.
+    // at the paragraph so the drop indicator also claims the position.
     const file = new File(['cat'], 'cat.png', { type: 'image/png' })
     dropFiles(view, [file], 1)
 
@@ -412,7 +419,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
     expect(ref.current?.getEditor()).toBeTruthy()
-    expect(ref.current?.getEditor()?.state.doc.textContent).toBe('Hi')
+    expect(ref.current?.getEditor()?.state.doc.textContent()).toBe('Hi')
   })
 
   it('applies editorClassName and wrapperClassName', async () => {
@@ -505,7 +512,7 @@ describe('MarkdownEditor', () => {
     }
   })
 
-  it('renders children inside the ProseKit context in rich modes', async () => {
+  it('renders children inside the editor context in rich modes', async () => {
     await render(
       <MarkdownEditor initialMarkdown="Hi">
         <EditorProbe />
@@ -616,8 +623,8 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target%20heading')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.parent.textContent).toBe('**Target Heading**')
+    expect(editor.state.sel.from.parent.type.name).toBe('heading')
+    expect(editor.state.sel.from.parent.node.textContent()).toBe('**Target Heading**')
   })
 
   it('reveals GitHub-style heading slugs, including duplicate suffixes', async () => {
@@ -632,9 +639,9 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target-heading-1')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.before()).toBe(
-      editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize,
+    expect(editor.state.sel.from.parent.type.name).toBe('heading')
+    expect(editor.state.sel.from.parent.before).toBe(
+      editor.state.doc.content[0].length + editor.state.doc.content[1].length,
     )
   })
 

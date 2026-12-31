@@ -5,18 +5,11 @@ import type {
   StartPendingReplacementOptions,
   TypedEditor,
 } from '@meowdown/core'
-import type { SelectionJSON } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
 
-/**
- * A selection to restore: an exact JSON selection, a document edge, or a
- * function that returns one of them for the given document.
- */
-export type SelectionHint =
-  | SelectionJSON
-  | 'start'
-  | 'end'
-  | ((doc: EditorNode) => SelectionJSON | 'start' | 'end')
+import type { SelectionHint, SelectionJSON } from '../utils/selection-json.ts'
+import type { TextblockDirection } from '../utils/textblock-boundary.ts'
+
+export type { SelectionHint, SelectionJSON }
 
 /**
  * The current Markdown and selection. Selection positions are in the mounted
@@ -90,9 +83,7 @@ export interface EditorHandle {
   /**
    * Whether the selection is at the textblock boundary in this direction; false before mount or after unmount.
    */
-  isAtTextblockBoundary: (
-    direction: 'up' | 'down' | 'left' | 'right' | 'forward' | 'backward',
-  ) => boolean
+  isAtTextblockBoundary: (direction: TextblockDirection) => boolean
 
   /**
    * Scrolls the selection into view.
@@ -154,7 +145,7 @@ export interface EditorHandle {
   findPrevious: () => void
 
   /**
-   * Escape hatch: the underlying ProseKit editor, or `undefined` when the
+   * Escape hatch: the underlying editor, or `undefined` when the
    * handle does not wrap one.
    */
   getEditor: () => TypedEditor | undefined

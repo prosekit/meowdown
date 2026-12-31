@@ -25,12 +25,11 @@ import type {
   YouTubeVideoClickHandler,
   YouTubeVideoResolver,
 } from '@meowdown/core'
-import type { SelectionJSON } from '@prosekit/core'
-import type { ReactNodeViewComponent } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
 import { useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
 
 import { ROOT_CLASS } from '../class-names.ts'
+import type { CodeBlockViewComponent } from '../extensions/code-block-view.ts'
 import type { TimeFormat } from '../utils/date-format.ts'
 
 import type { CollisionBoundary } from './collision-boundary.ts'
@@ -40,6 +39,7 @@ import type {
   EditorStateSnapshot,
   PendingReplacementResolveHandler,
   SelectionHint,
+  SelectionJSON,
   SelectionMenuSearchHandler,
   SlashMenuSearchHandler,
   TagSearchHandler,
@@ -459,7 +459,7 @@ export interface EditorProps {
    * React component that renders code blocks in place of the built-in one.
    * `false` disables the React code block view.
    */
-  CodeBlockView?: ReactNodeViewComponent | false | undefined
+  CodeBlockView?: CodeBlockViewComponent | false | undefined
 
   /**
    * Imperative handle for the editor.
@@ -467,7 +467,7 @@ export interface EditorProps {
   handleRef?: Ref<EditorHandle> | undefined
 
   /**
-   * Nodes rendered inside the editor's ProseKit context.
+   * Nodes rendered inside the editor's context, where `useEditor` works.
    */
   children?: ReactNode | undefined
 }

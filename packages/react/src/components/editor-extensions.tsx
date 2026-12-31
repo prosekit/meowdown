@@ -2,12 +2,11 @@ import {
   defineSearchStatusHandler,
   updateEditorConfig,
   type EditorConfig,
-  type EditorExtension,
   type SearchStatusHandler,
 } from '@meowdown/core'
-import { defineDocChangeHandler } from '@prosekit/core'
-import { useEditor, useExtension } from '@prosekit/react'
 import { useDeferredValue, useEffect, useMemo } from 'react'
+
+import { useEditor, useExtension } from '../hooks/use-editor.tsx'
 
 interface EditorExtensionsProps {
   config: EditorConfig
@@ -24,35 +23,33 @@ export function EditorExtensions({
   onDocChange,
   onSearchChange,
 }: EditorExtensionsProps): null {
-  const editor = useEditor<EditorExtension>()
+  const editor = useEditor()
 
-  // Initial configuration already belongs to the creation extension. Later
-  // updates run outside React's lifecycle because adapter views use flushSync.
+  // Initial configuration already belongs to the creation extension.
   useEffect(() => {
-    const timer = setTimeout(() => updateEditorConfig(editor, config))
-    return () => clearTimeout(timer)
+    updateEditorConfig(editor, config)
   }, [editor, config])
 
   // Search has no latency requirement, so a slow device may skip the
-  // intermediate values of a fast typist entirely. `literal` turns off
-  // prosemirror-search's escape-sequence handling: a find bar takes text, so a
-  // typed `\n` is a backslash and an `n`.
+  // intermediate values of a fast typist entirely. `literal` turns off the
+  // escape-sequence handling: a find bar takes text, so a typed `\n` is a
+  // backslash and an `n`.
   const deferredSearchQuery = useDeferredValue(searchQuery)
   useEffect(() => {
     editor.commands.setSearchQuery({ search: deferredSearchQuery, literal: true })
   }, [editor, deferredSearchQuery])
 
-  const docChangeExtension = useMemo(() => {
-    if (!onDocChange) return null
-    return defineDocChangeHandler(() => {
+  useEffect(() => {
+    if (!onDocChange) return
+    return editor.onUpdate((_state, transactions) => {
+      if (!transactions.some((transaction) => transaction.docChanged)) return
       try {
         onDocChange()
       } catch (error) {
         reportError(error)
       }
     })
-  }, [onDocChange])
-  useExtension(docChangeExtension)
+  }, [editor, onDocChange])
 
   const searchStatusExtension = useMemo(
     () => (onSearchChange ? defineSearchStatusHandler(onSearchChange) : null),
