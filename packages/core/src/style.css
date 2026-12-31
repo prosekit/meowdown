@@ -734,6 +734,10 @@
       /* Animation: grow the checkbox slightly on hover. */
       transition: transform 120ms ease;
 
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
+
       &:hover {
         transform: scale(1.1);
       }
@@ -1254,6 +1258,10 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 100ms ease-out;
+
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
     }
 
     .md-image-view-preview:has(+ [data-md-selected]) .md-embed-menu-button,
@@ -1321,6 +1329,10 @@
       transition:
         opacity 0.12s ease,
         transform 0.12s ease;
+
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
     }
 
     .md-image-resizable:hover .md-image-resize-handle,

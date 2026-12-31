@@ -266,3 +266,16 @@ it('enables the wikilink keyboard shortcut on a mounted editor', async () => {
   await userEvent.keyboard('{ControlOrMeta>}{Shift>}k{/Shift}{/ControlOrMeta}')
   expect(fixture.handle.getMarkdown()).toBe('[[word\n')
 })
+
+it('shows task and image controls without transitions under reduced motion', async () => {
+  using fixture = configuredEditor({
+    initialMarkdown: '- [ ] task\n\n![photo](photo.png)',
+    resolveImageUrl: () => {
+      return 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>'
+    },
+  })
+  fixture.editor.flush()
+  for (const selector of ['.list-marker', '.md-image-resize-handle', '.md-embed-menu-button']) {
+    await expect.element(page.locate(selector)).toHaveStyle({ transitionDuration: '0s' })
+  }
+})
