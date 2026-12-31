@@ -84,7 +84,8 @@
     "prosemirror-safari-ime-span": "catalog:",
     "prosemirror-tables": "catalog:",
     "tsdown": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "vitest-browser-commands": "catalog:"
   },
   "publishConfig": {
     "exports": {
