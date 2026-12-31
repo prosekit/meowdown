@@ -1,26 +1,23 @@
-import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import type { Plot } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { isNodeOfType } from './node-names.ts'
-import {
-  getTableColumnAlign,
-  type MeowdownTableCellAttrs,
-  type TableColumnAlign,
-} from './table-column-align.ts'
+import { CellAlign } from './schema.ts'
+import { getTableColumnAlign, type TableColumnAlign } from './table-column-align.ts'
 
 type Builders = ReturnType<typeof setupFixture>['n']
 
 /**
  * An unaligned table with the caret in the first data cell.
  */
-function plainTable(n: Builders): EditorNode {
+function plainTable(n: Builders): Plot.Doc {
   return n.doc(
     n.table(
-      n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-      n.tableRow(n.tableCell(n.paragraph('<a>1')), n.tableCell(n.paragraph('2'))),
+      n.tableRow(n.tableHeaderCell('a'), n.tableHeaderCell('b')),
+      n.tableRow(n.tableCell('<a>1'), n.tableCell('2')),
     ),
   )
 }
@@ -28,38 +25,28 @@ function plainTable(n: Builders): EditorNode {
 /**
  * A table whose first column is centered, with the caret in the first data cell.
  */
-function alignedTable(n: Builders): EditorNode {
+function alignedTable(n: Builders): Plot.Doc {
   return n.doc(
     n.table(
-      n.tableRow(
-        n.tableHeaderCell({ align: 'center' }, n.paragraph('a')),
-        n.tableHeaderCell(n.paragraph('b')),
-      ),
-      n.tableRow(
-        n.tableCell({ align: 'center' }, n.paragraph('<a>1')),
-        n.tableCell(n.paragraph('2')),
-      ),
+      n.tableRow(n.tableHeaderCell({ align: 'center' }, 'a'), n.tableHeaderCell('b')),
+      n.tableRow(n.tableCell({ align: 'center' }, '<a>1'), n.tableCell('2')),
     ),
   )
 }
 
-function getCellAligns(doc: EditorNode): Array<Array<TableColumnAlign | null>> {
+function getCellAligns(doc: Plot.Doc): Array<Array<TableColumnAlign | null>> {
   const rows: Array<Array<TableColumnAlign | null>> = []
-  doc.descendants((node) => {
-    if (!isNodeOfType(node, 'tableRow')) return true
-    const cells: Array<TableColumnAlign | null> = []
-    node.forEach((cell) => {
-      cells.push((cell.attrs as MeowdownTableCellAttrs).align ?? null)
-    })
-    rows.push(cells)
+  doc.iterate((node) => {
+    if (!node.isPlot || !isNodeOfType(node, 'tableRow')) return true
+    rows.push(node.content.map((cell) => cell.mark(CellAlign) ?? null))
     return false
   })
   return rows
 }
 
-function getFirstDataCellPos(doc: EditorNode): number {
+function getFirstDataCellPos(doc: Plot.Doc): number {
   let found = -1
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (found >= 0) return false
     if (isNodeOfType(node, 'tableCell')) {
       found = pos
@@ -70,9 +57,9 @@ function getFirstDataCellPos(doc: EditorNode): number {
   return found
 }
 
-function getCellHitPositions(doc: EditorNode): number[] {
+function getCellHitPositions(doc: Plot.Doc): number[] {
   const positions: number[] = []
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
       positions.push(pos + 1)
       return false
@@ -112,15 +99,11 @@ describe('table align sync', () => {
 
   it('restores a data cell align that drifts from the alignment row', () => {
     using fixture = setupFixture()
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(alignedTable(n))
 
-    const cellPos = getFirstDataCellPos(view.state.doc)
-    const cell = view.state.doc.nodeAt(cellPos)
-    if (cell == null) throw new Error('missing data cell')
-    view.dispatch(
-      view.state.tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, align: 'right' }),
-    )
+    const cellPos = getFirstDataCellPos(fixture.view.state.doc)
+    fixture.view.dispatch({ changes: { from: cellPos, add: CellAlign.of('right') } })
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['center', null],

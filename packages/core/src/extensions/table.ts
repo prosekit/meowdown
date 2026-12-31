@@ -1,93 +1,198 @@
 import {
-  defineKeymap,
-  defineNodeSpec,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import {
-  defineTableCellSpec,
-  defineTableCommands,
-  defineTableDropIndicator,
-  defineTableEditingPlugin,
-  defineTableHeaderCellSpec,
-  defineTableRowSpec,
-  defineTableSpec,
-  deleteTable,
-  isCellSelection,
-} from '@prosekit/extensions/table'
-import { chainCommands } from '@prosekit/pm/commands'
-import type { Command, EditorState } from '@prosekit/pm/state'
-import { goToNextCell } from 'prosemirror-tables'
+  Command,
+  deleteToLineEnd,
+  deleteUnit,
+  deleteWord,
+  enter,
+  insertLineBreak,
+  moveByLine,
+} from 'wordgard/command'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection, GardState } from 'wordgard/state'
+import { CellSelection, tables } from 'wordgard/table'
 
-import type { NodeName } from './node-names.ts'
-import { defineTableColumnAlign } from './table-column-align.ts'
+import { chainCommands, toWordgardCommand, type EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
+import { Table } from './schema.ts'
+import { defineTableAlignSync } from './table-column-align.ts'
+import { deleteCellSelection, deleteTable } from './table-commands.ts'
+import {
+  coversAllColumns,
+  coversAllRows,
+  findCell,
+  findTable,
+  getSelectedRect,
+  getTableMap,
+  isCellSelection,
+} from './table-utils.ts'
 
 /**
  * Whether the selection sits inside a table cell (data or header). Useful for
  * gating block-creating UI, since cells hold inline content only.
  */
-export function isSelectionInTableCell(state: EditorState): boolean {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const name = $from.node(depth).type.name
-    if (
-      name === ('tableCell' satisfies NodeName) ||
-      name === ('tableHeaderCell' satisfies NodeName)
-    ) {
-      return true
-    }
-  }
-  return false
-}
-
-// GFM table cells are inline-only. ProseKit's cell spec defaults to `block+`,
-// which lets a cell nest lists, blockquotes, headings, and so on. Override the
-// content to a single paragraph so a cell can never hold another block.
-// `defineNodeSpec` merges specs of the same name, so this keeps ProseKit's cell
-// attrs and DOM and only swaps the content expression.
-const CELL_CONTENT = 'paragraph' satisfies NodeName
-
-function defineTableCellContent() {
-  return union(
-    defineNodeSpec({ name: 'tableCell' satisfies NodeName, content: CELL_CONTENT }),
-    defineNodeSpec({ name: 'tableHeaderCell' satisfies NodeName, content: CELL_CONTENT }),
-  )
+export function isSelectionInTableCell(state: GardState): boolean {
+  return findCell(state.sel.from) != null
 }
 
 // When a cell selection covers the whole table, Backspace and Delete remove the
 // entire table instead of only clearing the cell contents.
-const deleteTableOnFullCellSelection: Command = (state, dispatch) => {
-  const { selection } = state
-  if (!isCellSelection(selection)) return false
-  if (!selection.isColSelection() || !selection.isRowSelection()) return false
-  return deleteTable(state, dispatch)
+const deleteTableOnFullCellSelection: EditorCommand = (state, dispatch) => {
+  if (!isCellSelection(state.selection)) return false
+  const selected = getSelectedRect(state)
+  if (!selected || !coversAllRows(selected) || !coversAllColumns(selected)) return false
+  return deleteTable()(state, dispatch)
 }
 
-function defineTableKeymap(): PlainExtension {
-  return withPriority(
+function goToNextCell(direction: -1 | 1): EditorCommand {
+  return (state, dispatch) => {
+    const { selection } = state
+    const origin = isCellSelection(selection)
+      ? Math.max(selection.anchorCell, selection.headCell)
+      : findCell(state.sel.head)?.before
+    if (origin == null) return false
+    const table = findTable(state.doc.resolve(origin))
+    if (!table) return false
+    const map = getTableMap(table)
+    const rect = map.cellRect(origin)
+    const index = rect.startRow * map.width + rect.startCol + direction
+    if (index < 0 || index >= map.width * map.height) return false
+    const cellPos = map.cellAt(index % map.width, Math.floor(index / map.width))
+    if (cellPos == null) return false
+    dispatch?.({
+      selection: GardSelection.range(cellPos + 1, map.cellEnd(cellPos) - 1),
+      scrollIntoView: true,
+      userEvent: 'select',
+    })
+    return true
+  }
+}
+
+function defineTableKeymap(): GardState.Extension {
+  return GardState.prec.high(
     defineKeymap({
       Backspace: deleteTableOnFullCellSelection,
       Delete: deleteTableOnFullCellSelection,
       Tab: chainCommands(goToNextCell(1), isSelectionInTableCell),
       'Shift-Tab': chainCommands(goToNextCell(-1), isSelectionInTableCell),
     }),
-    Priority.high,
   )
 }
 
-export function defineTable() {
-  return union(
-    defineTableSpec(),
-    defineTableRowSpec(),
-    defineTableCellSpec(),
-    defineTableHeaderCellSpec(),
-    defineTableCellContent(),
-    defineTableColumnAlign(),
-    defineTableEditingPlugin({ allowTableNodeSelection: true }),
-    defineTableCommands(),
-    defineTableDropIndicator(),
+/**
+ * Keep a deletion at the edge of a cell inside that cell. Beside a table, delete
+ * an empty textblock and enter the table, or select the table.
+ */
+function deleteAtTableEdge(forward: boolean): EditorCommand {
+  return (state, dispatch) => {
+    if (state.readOnly || !state.selection.isCursor) return false
+    const { head } = state.sel
+    const block = head.textblockParent
+    if (!block || !(forward ? head.isAtEnd(block) : head.isAtStart(block))) return false
+    if (findCell(head)) return true
+
+    const sibling = forward ? block.nextSibling : block.previousSibling
+    if (sibling?.type !== Table.type) return false
+    const { before, after } = block
+    if (before + 2 === after) {
+      // The table, the row, and the cell each have one boundary token.
+      dispatch?.({
+        changes: { from: before, to: after },
+        selection: GardSelection.cursor(forward ? before + 3 : before - 3),
+        scrollIntoView: true,
+        userEvent: forward ? 'delete.forward' : 'delete.backward',
+      })
+    } else {
+      dispatch?.({
+        selection: GardSelection.node(forward ? after : before - sibling.length, sibling),
+        scrollIntoView: true,
+        userEvent: 'select',
+      })
+    }
+    return true
+  }
+}
+
+function deleteInTable(forward: boolean): EditorCommand {
+  return chainCommands(deleteCellSelection(), deleteAtTableEdge(forward))
+}
+
+function deleteUnitInTable(forward: boolean): EditorCommand {
+  return chainCommands(deleteTableOnFullCellSelection, deleteInTable(forward))
+}
+
+function createDeleteHandler(
+  createCommand: (forward: boolean) => EditorCommand,
+): Command<'forward' | 'backward'> {
+  const deleteForward = toWordgardCommand(createCommand(true))
+  const deleteBackward = toWordgardCommand(createCommand(false))
+  return (view, direction) => {
+    return direction === 'forward' ? deleteForward(view, null) : deleteBackward(view, null)
+  }
+}
+
+function handleLineBreak(view: Wordgard): boolean {
+  return isSelectionInTableCell(view.state)
+}
+
+/**
+ * On the first or last line of a cell, move the caret to the start of the cell
+ * above or below.
+ */
+function moveToVerticalCell(
+  view: Wordgard,
+  { dir, extend }: { dir: 'up' | 'down'; extend?: boolean },
+): boolean {
+  const { state } = view
+  const { selection } = state
+  const forward = dir === 'down'
+  if (extend || !selection.isCursor) return false
+  const cell = findCell(state.sel.head)
+  const table = findTable(state.sel.head)
+  if (!cell || !table) return false
+  const moved = view.moveVertically(selection, forward)
+  if (moved && moved.head >= cell.start && moved.head <= cell.end) return false
+  const map = getTableMap(table)
+  const { startCol, startRow } = map.cellRect(cell.before)
+  const row = forward ? startRow + 1 : startRow - 1
+  if (row < 0 || row >= map.height) return false
+  const target = map.cellAt(startCol, row)
+  if (target == null) return false
+  view.dispatch({
+    selection: GardSelection.cursor(target + 1),
+    scrollIntoView: true,
+    userEvent: 'select',
+  })
+  return true
+}
+
+function defineTableCommandHandlers(): GardState.Extension {
+  return [
+    // The key bindings run before those of the areas that follow. The command
+    // handlers also cover input without a key event, such as a virtual keyboard.
+    defineKeymap({
+      Backspace: deleteUnitInTable(false),
+      Delete: deleteUnitInTable(true),
+    }),
+    Command.handler(deleteUnit, createDeleteHandler(deleteUnitInTable)),
+    Command.handler(deleteWord, createDeleteHandler(deleteInTable)),
+    Command.handler(deleteToLineEnd, createDeleteHandler(deleteInTable)),
+    // A table cell serializes as a single row line, so it never splits.
+    Command.handler(enter, handleLineBreak),
+    Command.handler(insertLineBreak, handleLineBreak),
+    Command.handler(moveByLine, moveToVerticalCell),
+  ]
+}
+
+export function defineTable(): GardState.Extension {
+  return [
     defineTableKeymap(),
-  )
+    defineTableCommandHandlers(),
+    // An earlier extender runs later, so the sync sees the corrected table.
+    defineTableAlignSync(),
+    CellSelection.extension,
+    tables.correction,
+    tables.pasteHandler,
+    tables.dropHandler,
+  ]
 }
