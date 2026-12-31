@@ -71,17 +71,18 @@ export function insertTrigger(editor: Wordgard, trigger: string) {
   return true
 }
 
-function isWikilinkTrigger(event: KeyboardEvent, empty: boolean) {
+function isWikilinkTrigger(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k')
     return true
-  return event.key === '[' && !empty && !event.ctrlKey && !event.metaKey && !event.altKey
+  return event.key === '[' && !event.ctrlKey && !event.metaKey && !event.altKey
 }
 
 function openWikilink(editor: Wordgard, event: KeyboardEvent) {
+  if (!isWikilinkTrigger(event)) return false
   const { state } = editor
   const { selection } = state
   if (!(selection instanceof GardSelection.Text) || state.readOnly) return false
-  if (!isWikilinkTrigger(event, selection.empty)) return false
+  if (event.key === '[' && selection.empty) return false
   const block = state.sel.from.textblockParent
   if (!block || block.type === CodeBlock.type || selection.to > block.end) return false
   let query = ''

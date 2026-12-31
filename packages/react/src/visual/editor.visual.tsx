@@ -5,8 +5,7 @@ import { createRef } from 'react'
 import { expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { MarkdownEditor } from '../components/wordgard-editor.tsx'
-import type { EditorHandle } from '../components/wordgard-editor.tsx'
+import { MarkdownEditor, type EditorHandle } from '../components/wordgard-editor.tsx'
 import { unhover } from '../testing/mouse.ts'
 import {
   createImageUrl,

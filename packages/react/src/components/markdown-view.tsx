@@ -49,6 +49,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
@@ -894,6 +895,7 @@ function renderList(node: Plot, context: RenderContext, key: number) {
       data-list-collapsable={foldable ? '' : undefined}
       data-list-collapsed={foldable && collapsed && !context.expandCollapsed ? '' : undefined}
       data-list-order={order}
+      style={order == null ? undefined : ({ '--meowdown-order': order } as CSSProperties)}
     >
       <div className="list-marker">
         {kind === 'task' ? (
