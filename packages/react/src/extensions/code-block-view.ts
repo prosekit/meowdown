@@ -6,7 +6,7 @@ import {
 } from '@meowdown/core'
 import type { ComponentType } from 'react'
 import { Elt, type Plot } from 'wordgard/doc'
-import { Decoration, Widget, type Wordgard } from 'wordgard/editor'
+import { Decoration, Widget, Wordgard } from 'wordgard/editor'
 import { GardState, type Transaction } from 'wordgard/state'
 
 import styles from '../components/code-block-view.module.css'
@@ -180,18 +180,47 @@ export function getCodeBlockPosition(
   return state.field(codeBlocksField, false)?.positions.get(identity)
 }
 
-const viewBySlot = new WeakMap<Element | Text, Wordgard>()
-const pendingViews = new WeakSet<Wordgard>()
+const SLOT_ATTRIBUTE = 'data-code-block-slot'
 
 function placeContainers(view: Wordgard): void {
   const positions = view.state.field(codeBlocksField, false)?.positions
   if (!positions || !view.dom.isConnected) return
   for (const [identity, position] of positions) {
     const slot = view.nodeDOM(position)?.lastElementChild
-    if (slot && viewBySlot.has(slot) && identity.container.parentNode !== slot) {
+    if (slot?.hasAttribute(SLOT_ATTRIBUTE) && identity.container.parentNode !== slot) {
       slot.replaceChildren(identity.container)
     }
   }
+}
+
+interface ContainerPlacer extends Wordgard.Plugin.Value {
+  readonly schedule: VoidFunction
+}
+
+const containerPlacerPlugin = /* @__PURE__ */ Wordgard.Plugin.define((view): ContainerPlacer => {
+  let scheduled = false
+  return {
+    schedule: () => {
+      if (scheduled) return
+      scheduled = true
+      // Positions cannot be read during a draw. A microtask still runs before
+      // the browser paints.
+      queueMicrotask(() => {
+        scheduled = false
+        placeContainers(view)
+      })
+    },
+  }
+})
+
+function findView(element: Element): Wordgard | undefined {
+  let ancestor = element.parentElement
+  while (ancestor) {
+    const view = Wordgard.findFromDOM(ancestor)
+    if (view) return view
+    ancestor = ancestor.parentElement
+  }
+  return undefined
 }
 
 /**
@@ -199,21 +228,14 @@ function placeContainers(view: Wordgard): void {
  * reused a slot, each container goes to the slot of its own code block.
  */
 const slotWidget = /* @__PURE__ */ Widget.create({
-  render: (_value, view) => {
+  render: () => {
     const slot = document.createElement('div')
-    viewBySlot.set(slot, view)
+    slot.setAttribute(SLOT_ATTRIBUTE, '')
     return slot
   },
   connect: (_value, slot) => {
-    const view = viewBySlot.get(slot)
-    if (!view || pendingViews.has(view)) return
-    pendingViews.add(view)
-    // Positions cannot be read during a draw. A microtask still runs before
-    // the browser paints.
-    queueMicrotask(() => {
-      pendingViews.delete(view)
-      placeContainers(view)
-    })
+    if (!(slot instanceof Element)) return
+    findView(slot)?.plugin(containerPlacerPlugin)?.schedule()
   },
   propagateEvent: (event) => {
     return !(event.target instanceof Element && event.target.closest('button, input'))
@@ -250,6 +272,7 @@ export function defineCodeBlockView(
   return [
     componentFacet.of(component),
     codeBlocksField,
+    containerPlacerPlugin.extension,
     Decoration.Tag.shape(getNodeBuilders().codeBlock().type, createCodeBlockShape, { atom: false }),
     defineCodeBlockMenuKeymap(),
   ]

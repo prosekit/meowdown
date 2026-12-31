@@ -1237,22 +1237,16 @@ export function MarkdownView({
 
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
-      const unregisterCopy = registerViewCopy(root, copyTargetRef)
+      const controller = new AbortController()
+      const { signal } = controller
+      registerViewCopy(root, copyTargetRef, signal)
       if (handleXPostMediaClick) {
-        root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
+        root.addEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick, { signal })
       }
       if (handleYouTubeVideoClick) {
-        root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
+        root.addEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick, { signal })
       }
-      return () => {
-        unregisterCopy()
-        if (handleXPostMediaClick) {
-          root.removeEventListener(X_POST_MEDIA_CLICK, handleXPostMediaClick)
-        }
-        if (handleYouTubeVideoClick) {
-          root.removeEventListener(YOUTUBE_VIDEO_CLICK, handleYouTubeVideoClick)
-        }
-      }
+      return () => controller.abort()
     },
     [handleXPostMediaClick, handleYouTubeVideoClick],
   )

@@ -34,8 +34,6 @@ export interface ViewCopyTarget {
   parseInline: (text: string) => readonly MarkChunk[]
 }
 
-const documentTargets = new WeakMap<Document, Map<HTMLElement, { current: ViewCopyTarget }>>()
-
 function hasCopyableContent(range: Range): boolean {
   const fragment = range.cloneContents()
   for (const element of fragment.querySelectorAll('script, style')) element.remove()
@@ -298,44 +296,32 @@ function parseRangeToSlice(
   }
 }
 
-function handleDocumentCopy(event: ClipboardEvent): void {
+function handleCopy(event: ClipboardEvent, root: HTMLElement, target: ViewCopyTarget): void {
   if (!event.clipboardData || event.defaultPrevented) return
   if (event.target instanceof Element && event.target.closest('input, textarea')) return
-  const doc = event.currentTarget as Document
-  const targets = documentTargets.get(doc)
-  if (!targets) return
-  const domSelection = doc.getSelection()
+  const domSelection = root.ownerDocument.getSelection()
   if (domSelection == null || domSelection.isCollapsed || domSelection.rangeCount !== 1) return
   const range = domSelection.getRangeAt(0)
-  for (const [root, targetRef] of targets) {
-    if (!isOwnRange(root, range)) continue
-    const slice = parseRangeToSlice(root, range, targetRef.current)
-    if (slice == null) return
-    const { text, html } = serializeClipboardSlice(slice, targetRef.current.markMode)
-    event.clipboardData.setData('text/plain', text)
-    event.clipboardData.setData('text/html', html)
-    event.preventDefault()
-    return
-  }
+  if (!isOwnRange(root, range)) return
+  const slice = parseRangeToSlice(root, range, target)
+  if (slice == null) return
+  const { text, html } = serializeClipboardSlice(slice, target.markMode)
+  event.clipboardData.setData('text/plain', text)
+  event.clipboardData.setData('text/html', html)
+  event.preventDefault()
 }
 
+/**
+ * Handles the copy events of a selection in `root` until `signal` aborts.
+ */
 export function registerViewCopy(
   root: HTMLElement,
-  targetRef: { current: ViewCopyTarget },
-): () => void {
-  const doc = root.ownerDocument
-  let targets = documentTargets.get(doc)
-  if (!targets) {
-    targets = new Map()
-    documentTargets.set(doc, targets)
-    doc.addEventListener('copy', handleDocumentCopy)
-  }
-  targets.set(root, targetRef)
-  return () => {
-    targets.delete(root)
-    if (targets.size === 0) {
-      documentTargets.delete(doc)
-      doc.removeEventListener('copy', handleDocumentCopy)
-    }
-  }
+  targetRef: { readonly current: ViewCopyTarget },
+  signal: AbortSignal,
+): void {
+  root.ownerDocument.addEventListener(
+    'copy',
+    (event) => handleCopy(event, root, targetRef.current),
+    { signal },
+  )
 }
