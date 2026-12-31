@@ -37,6 +37,15 @@ describe('keymap', () => {
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
   })
 
+  it('turns a heading into a paragraph on Mod-Alt-0', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.heading({ level: 2 }, 'title<a>')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{Alt>}0{/Alt}{/ControlOrMeta}')
+    expect(docToMarkdown(fixture.doc)).toBe('title\n')
+  })
+
   it('turns a heading back into a paragraph on Backspace at its start', async () => {
     using fixture = setupFixture()
     const { n } = fixture
@@ -44,6 +53,30 @@ describe('keymap', () => {
     fixture.view.focus()
     await userEvent.keyboard('{Backspace}')
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
+  })
+})
+
+describe('input rule', () => {
+  for (const level of LEVELS) {
+    const prefix = '#'.repeat(level)
+
+    it(`turns ${prefix} and a space into heading ${level}`, async () => {
+      using fixture = setupFixture()
+      const { n } = fixture
+      fixture.set(n.doc(n.paragraph('<a>title')))
+      fixture.view.focus()
+      await userEvent.keyboard(`${prefix} My `)
+      expect(docToMarkdown(fixture.doc)).toBe(`${prefix} My title\n`)
+    })
+  }
+
+  it('leaves seven hashes as typed text', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>title')))
+    fixture.view.focus()
+    await userEvent.keyboard('####### ')
+    expect(docToMarkdown(fixture.doc)).toBe('####### title\n')
   })
 })
 

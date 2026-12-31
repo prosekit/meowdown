@@ -1,7 +1,7 @@
 import type { XPostMediaClickEvent } from '@meowdown/embed/x'
 import type { YouTubeVideoClickEvent } from '@meowdown/embed/youtube'
 import { noop } from '@ocavue/utils'
-import type { XPost } from '@post-embed/types'
+import type { XPost, YouTubeVideo } from '@post-embed/types'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -342,6 +342,19 @@ describe('YouTube video resize', () => {
     expect(docToMarkdown(editor.state.doc).trim()).toBe(
       `${VIDEO}${formatMagicComment({ width: 200, snapshot })}`,
     )
+  })
+
+  // The saved snapshot rewrites the whole comment outside the history.
+  it('keeps a resize on undo when a saved snapshot followed it', async () => {
+    const pending = Promise.withResolvers<YouTubeVideo>()
+    using fixture = setup(VIDEO, { resolveYouTubeVideo: () => pending.promise })
+    await expect.element(videoResizable).toBeInTheDocument()
+    endResize(200)
+    pending.resolve(createYouTubeVideo())
+    await expect.poll(() => fixture.doc.textContent).toContain('"snapshot"')
+    fixture.editor.commands.undo()
+    expect(fixture.doc.textContent).toContain('"width":200')
+    expect(fixture.doc.textContent).toContain('"snapshot"')
   })
 
   it('drops a stale height when resized again', async () => {

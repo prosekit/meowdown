@@ -1,6 +1,8 @@
 import { startBlockDrag, startTextDrag } from '@meowdown/vitest/drag-events'
 import { returnFalse } from '@ocavue/utils'
+import { defineDropIndicator, type DropIndicatorOptions } from '@prosekit/extensions/drop-indicator'
 import { describe, expect, it } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
@@ -99,5 +101,128 @@ describe('removeMovedContent', () => {
     removeMovedContent(source.view, 'move')
 
     expect(docToMarkdown(source.doc)).toBe('Alpha\n\nBravo\n')
+  })
+})
+
+describe('block drag with the mouse', () => {
+  const handle = page.getByTestId('test-drag-handle')
+
+  // A draggable element outside the editor that drags the block at `pos`, the
+  // way the block handle does.
+  function createHandle(source: Fixture, pos: number): Disposable {
+    const element = document.createElement('div')
+    element.draggable = true
+    element.dataset.testid = 'test-drag-handle'
+    element.textContent = 'handle'
+    element.addEventListener('dragstart', (event) => {
+      const data = startBlockDrag(source.view, pos)
+      if (!event.dataTransfer) return
+      event.dataTransfer.effectAllowed = 'copyMove'
+      event.dataTransfer.setData('text/html', data.getData('text/html'))
+      event.dataTransfer.setData('text/plain', data.getData('text/plain'))
+    })
+    document.body.prepend(element)
+    return { [Symbol.dispose]: () => element.remove() }
+  }
+
+  function trackIndicator(fixture: Fixture, onDrag?: DropIndicatorOptions['onDrag']): number[] {
+    const shown: number[] = []
+    fixture.editor.use(defineDropIndicator({ onDrag, onShow: ({ pos }) => void shown.push(pos) }))
+    return shown
+  }
+
+  async function dropOn(fixture: Fixture, text: string, edge: 'top' | 'bottom'): Promise<void> {
+    const block = page.elementLocator(fixture.dom).getByText(text, { exact: true })
+    const { height } = block.element().getBoundingClientRect()
+    await userEvent.dragAndDrop(handle, block, {
+      targetPosition: { x: 5, y: edge === 'top' ? 2 : height - 2 },
+    })
+  }
+
+  it('shows the nearest block boundary and moves the block there', async () => {
+    using source = setupSource()
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    const shown = trackIndicator(source)
+
+    await dropOn(source, 'Bravo', 'bottom')
+
+    expect(shown.at(-1)).toBe(14)
+    expect(docToMarkdown(source.doc)).toBe('Bravo\n\nAlpha\n')
+    source.editor.commands.undo()
+    expect(docToMarkdown(source.doc)).toBe('Alpha\n\nBravo\n')
+  })
+
+  it('leaves a block that drops onto itself in place', async () => {
+    using source = setupSource()
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    const shown = trackIndicator(source)
+
+    await dropOn(source, 'Alpha', 'top')
+
+    expect(shown.at(-1)).toBe(0)
+    expect(docToMarkdown(source.doc)).toBe('Alpha\n\nBravo\n')
+  })
+
+  it('skips a position that a handler disallows', async () => {
+    using source = setupSource()
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    const shown = trackIndicator(source, ({ pos }) => pos !== 14)
+
+    await dropOn(source, 'Bravo', 'bottom')
+
+    expect(shown).not.toContain(14)
+  })
+
+  it('moves a block into another editor', async () => {
+    using source = setupSource()
+    using target = setupEditor('Charlie', 'test-container-target')
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    const shown = trackIndicator(target)
+
+    await dropOn(target, 'Charlie', 'top')
+
+    expect(shown.at(-1)).toBe(0)
+    expect(docToMarkdown(source.doc)).toBe('Bravo\n')
+    expect(docToMarkdown(target.doc)).toBe('Alpha\n\nCharlie\n')
+  })
+
+  it('leaves an empty paragraph after the only block moves out', async () => {
+    using source = setupSource('Alpha')
+    using target = setupEditor('Charlie', 'test-container-target')
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    trackIndicator(target)
+
+    await dropOn(target, 'Charlie', 'top')
+
+    expect(source.doc.toString()).toBe('doc(paragraph)')
+  })
+
+  it('moves a list item into another editor', async () => {
+    using source = setupSource('- one\n- two')
+    using target = setupEditor('Charlie', 'test-container-target')
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    trackIndicator(target)
+
+    await dropOn(target, 'Charlie', 'top')
+
+    expect(docToMarkdown(source.doc)).toBe('- two\n')
+    expect(docToMarkdown(target.doc)).toBe('- one\n\nCharlie\n')
+  })
+
+  it('moves a list item into the item it drops on', async () => {
+    using source = setupSource('- one\n- two\n- three')
+    using dragHandle = createHandle(source, 0)
+    void dragHandle
+    trackIndicator(source)
+
+    await dropOn(source, 'two', 'bottom')
+
+    expect(docToMarkdown(source.doc)).toBe('- two\n  - one\n- three\n')
   })
 })

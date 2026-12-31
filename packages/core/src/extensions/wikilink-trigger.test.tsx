@@ -1,5 +1,6 @@
+import { noop } from '@ocavue/utils'
 import { AutocompleteRule, defineAutocomplete } from '@prosekit/extensions/autocomplete'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
@@ -159,5 +160,85 @@ describe('defineWikilinkTrigger', () => {
 
     expect(fixture.selectionSnapshot).toBe('[[C┃at')
     expect(matches).toEqual([])
+  })
+})
+
+describe('wikilinkEnabled', () => {
+  it('turns off the bracket trigger and Mod-Shift-k', async () => {
+    using fixture = setupFixture({ extensionOptions: { wikilinkEnabled: false } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat <a>naps<b>')))
+    fixture.view.focus()
+    await pressModShiftK()
+    expect(fixture.selectionSnapshot).toBe('Cat ❰naps❱')
+    await pressBracket()
+    expect(fixture.selectionSnapshot).toBe('Cat [┃')
+  })
+
+  it('turns on the bracket trigger', async () => {
+    using fixture = setupFixture({ extensionOptions: { wikilinkEnabled: true } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat <a>naps<b>')))
+    fixture.view.focus()
+    await pressBracket()
+    expect(fixture.selectionSnapshot).toBe('Cat [[naps┃')
+  })
+})
+
+describe('autocomplete dismissal', () => {
+  function setupMenu() {
+    const fixture = setupFixture()
+    const onLeave = vi.fn()
+    const matches: string[] = []
+    const menu: { ignoreMatch: VoidFunction } = { ignoreMatch: noop }
+    fixture.editor.use(
+      defineAutocomplete(
+        new AutocompleteRule({
+          regex: /\[\[[^[\]]*$/u,
+          onEnter: ({ match, ignoreMatch }) => {
+            matches.push(match[0])
+            menu.ignoreMatch = ignoreMatch
+          },
+          onLeave,
+        }),
+      ),
+    )
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    fixture.view.focus()
+    return { fixture, matches, menu, onLeave, [Symbol.dispose]: () => fixture[Symbol.dispose]() }
+  }
+
+  it('stays closed for the same trigger after a dismissal', async () => {
+    using setup = setupMenu()
+    await pressWikilinkOpen()
+    await userEvent.keyboard('a')
+    expect(setup.matches.at(-1)).toBe('[[a')
+
+    setup.menu.ignoreMatch()
+    expect(setup.onLeave).toHaveBeenCalledTimes(1)
+    const { length } = setup.matches
+    await userEvent.keyboard('b')
+    expect(setup.fixture.doc.textContent).toBe('[[ab')
+    expect(setup.matches).toHaveLength(length)
+  })
+
+  it('opens again for a new trigger after a dismissal', async () => {
+    using setup = setupMenu()
+    await pressWikilinkOpen()
+    setup.menu.ignoreMatch()
+    await userEvent.keyboard(' ')
+    await pressWikilinkOpen()
+    await userEvent.keyboard('n')
+    expect(setup.matches.at(-1)).toBe('[[n')
+  })
+
+  it('closes when the caret leaves the query', async () => {
+    using setup = setupMenu()
+    await userEvent.keyboard('x ')
+    await pressWikilinkOpen()
+    await userEvent.keyboard('a')
+    setup.fixture.editor.commands.selectText(1)
+    expect(setup.onLeave).toHaveBeenCalledTimes(1)
   })
 })

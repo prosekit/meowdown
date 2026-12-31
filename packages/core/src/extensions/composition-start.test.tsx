@@ -362,4 +362,75 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     await expect.element(wikilink).toBeVisible()
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"你┃[[Daily journal]]"`)
   })
+
+  it('composes inside a hidden bold unit at its content edges', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bold<a>** bar')), {
+      markMode: 'hide',
+    })
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **boldni⎦** bar"`)
+
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bold你⎦** bar"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold你**')
+  })
+
+  it('composes after a hidden bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bold**<a> bar')), {
+      markMode: 'hide',
+    })
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bold**你┃ bar"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold**')
+  })
+
+  it('composes in the middle of a revealed bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('**bo<a>ld**')))
+
+    await compose('n')
+    await compose('ni')
+    await expectVisibleCaret()
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"**boni┃ld**"`)
+
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"**bo你┃ld**"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bo你ld**')
+  })
+
+  it('replaces a selection inside a bold unit', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **b<a>ol<b>d**')))
+
+    await compose('n')
+    await compose('ni')
+    await commit('你')
+    expect(fixture.doc.textContent).toBe('foo **b你d**')
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**b你d**')
+  })
+
+  // The second composition update moves the caret behind the text that follows
+  // the replaced selection.
+  it.fails('keeps the caret after a composition that replaced a selection', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **b<a>ol<b>d**')))
+
+    await compose('n')
+    await compose('ni')
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toBe('foo **b你┃d**')
+  })
+
+  it('restores the text when a composition is canceled', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **bo<a>ld**')))
+
+    await compose('n')
+    await compose('')
+    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **bo┃ld**"`)
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bold**')
+  })
 })

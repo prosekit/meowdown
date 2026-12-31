@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
+import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import {
@@ -216,5 +218,65 @@ describe('pending replacement', () => {
 
     expect(getPendingReplacement(fixture.state)).toBeNull()
     expect(docToMarkdown(fixture.doc)).toBe(before)
+  })
+})
+
+describe('accepting a multi-block result', () => {
+  function replaceWithList(text: string): string {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- two')
+    editor.commands.acceptPendingReplacement()
+    return docToMarkdown(fixture.doc)
+  }
+
+  it('splits a paragraph around a multi-block result', () => {
+    expect(replaceWithList('say <a>hello<b> end')).toBe('say \n\n- one\n- two\n\n end\n')
+  })
+
+  it('puts a multi-block result above the rest of the paragraph', () => {
+    expect(replaceWithList('<a>hello<b> end')).toBe('- one\n- two\n\n end\n')
+  })
+
+  it('puts a multi-block result below the start of the paragraph', () => {
+    expect(replaceWithList('say <a>hello<b>')).toBe('say \n\n- one\n- two\n')
+  })
+
+  it('undoes a multi-block result in one step', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('say <a>hello<b> end')))
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- two')
+    editor.commands.acceptPendingReplacement()
+    editor.commands.undo()
+    expect(docToMarkdown(fixture.doc)).toBe('say hello end\n')
+  })
+
+  it('replaces a range that spans several blocks', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('keep <a>one'), n.paragraph('two'), n.paragraph('three<b> tail')))
+
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('# title')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('keep \n\n# title\n\n tail\n')
+  })
+
+  it('keeps only the first block of a multi-block result in a table cell', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(markdownToDoc('| a | b |\n| --- | --- |\n| hello | d |\n', { nodes: editor.nodes }))
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({ from, to: from + 5, mode: 'replace' })
+    editor.commands.appendPendingReplacementText('one\n\ntwo')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| one | d |\n')
   })
 })

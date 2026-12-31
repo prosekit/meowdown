@@ -43,4 +43,30 @@ describe('getSelectedText', () => {
     )
     expect(getSelectedText(fixture.state)).toBe('- item\n- second')
   })
+
+  it('returns a Markdown table when every cell is selected', () => {
+    const fixture = setupTable()
+    fixture.editor.commands.selectTable()
+    expect(getSelectedText(fixture.state)).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |')
+  })
+
+  it('returns an empty string when only one row is selected', () => {
+    const fixture = setupTable()
+    fixture.editor.commands.selectTableRow()
+    expect(getSelectedText(fixture.state)).toBe('')
+  })
 })
+
+function setupTable() {
+  const fixture = setupHeadlessFixture()
+  const { n } = fixture
+  fixture.set(
+    n.doc(
+      n.table(
+        n.tableRow(n.tableHeaderCell(n.paragraph('a<a>')), n.tableHeaderCell(n.paragraph('b'))),
+        n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+      ),
+    ),
+  )
+  return fixture
+}

@@ -15,6 +15,7 @@ import {
 } from '../testing/index.ts'
 
 import type { ImageClickHandler } from './image-click.ts'
+import { parseMagicComment } from './magic-comment.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
@@ -338,6 +339,27 @@ describe('image resize', () => {
     await vi.waitFor(() => {
       expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
     })
+  })
+
+  it('resizes with a drag of the corner handle and keeps the aspect ratio', async () => {
+    using fixture = setupResize(
+      '![cat](u)<!-- {"width":200,"height":100} -->',
+      getSVGImageURL(20, 10),
+    )
+    await expect.element(resizable).not.toHaveAttribute('data-loading')
+    await userEvent.hover(resizable)
+    const handle = resizable.locate('prosekit-resizable-handle')
+    await userEvent.dragAndDrop(handle, resizable, { targetPosition: { x: 120, y: 60 } })
+    await vi.waitFor(() => {
+      expect(fixture.doc.textContent).not.toContain('"width":200,')
+    })
+    const saved = parseMagicComment(fixture.doc.textContent.replace('![cat](u)', ''))
+    const { width = 0, height = 0 } = saved ?? {}
+    expect(width).toBeLessThan(200)
+    expect(width / height).toBeCloseTo(2, 1)
+
+    fixture.editor.commands.undo()
+    expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":200,"height":100} -->')
   })
 
   it('keeps the same preview DOM when resized', async () => {

@@ -1,11 +1,16 @@
+import { returnTrue } from '@ocavue/utils'
 import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 
 import { findText } from '../testing/find-text.ts'
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
 
+import type { EditorConfig } from './editor-config-types.ts'
+import { updateEditorConfig } from './editor-config.ts'
 import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
+import type { MdWikilinkAttrs } from './inline-marks.ts'
 import { isMarkOfType } from './mark-names.ts'
 
 function getLinkHref(doc: EditorNode, label: string): string | undefined {
@@ -526,5 +531,85 @@ describe('inlineMarkPlugin', () => {
     fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
+  })
+})
+
+describe('configuration changes', () => {
+  const openingBracket = page.locate('.ProseMirror').getByText('[', { exact: true })
+  const referenceDefinitions = new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]])
+
+  function setup(text: string, options?: EditorConfig): Fixture {
+    const fixture = setupFixture({ extensionOptions: options })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+    return fixture
+  }
+
+  it('keeps an existing link after `resolveFileLink` changes until its paragraph changes', () => {
+    using fixture = setup('[a.pdf](a.pdf)')
+    expect(marksAt(fixture.doc, 3)).toContain('mdLinkText')
+
+    updateEditorConfig(fixture.editor, { resolveFileLink: returnTrue })
+    expect(marksAt(fixture.doc, 3)).toContain('mdLinkText')
+
+    fixture.view.dispatch(fixture.state.tr.insertText(' end', fixture.doc.content.size - 1))
+    expect(marksAt(fixture.doc, 3)).toContain('mdFile')
+    expect(marksAt(fixture.doc, 3)).not.toContain('mdLinkText')
+  })
+
+  it('keeps an existing wikilink after `resolveWikilink` changes until its paragraph changes', () => {
+    using fixture = setup('[[note]]')
+    const getDisplay = () => {
+      const mark = fixture.doc
+        .resolve(4)
+        .marks()
+        .find((mark) => isMarkOfType(mark, 'mdWikilink'))
+      return (mark?.attrs as MdWikilinkAttrs | undefined)?.display
+    }
+    const initialDisplay = getDisplay()
+
+    updateEditorConfig(fixture.editor, { resolveWikilink: () => ({ display: 'Title' }) })
+    expect(getDisplay()).toBe(initialDisplay)
+
+    fixture.view.dispatch(fixture.state.tr.insertText(' end', fixture.doc.content.size - 1))
+    expect(getDisplay()).toBe('Title')
+  })
+
+  it('keeps an existing embed after `resolveWikiEmbed` changes until its paragraph changes', () => {
+    using fixture = setup('![[cat.png]]')
+    expect(marksAt(fixture.doc, 5)).not.toContain('mdImage')
+
+    updateEditorConfig(fixture.editor, {
+      resolveWikiEmbed: ({ target }) => ({ kind: 'image', src: target }),
+    })
+    expect(marksAt(fixture.doc, 5)).not.toContain('mdImage')
+
+    fixture.view.dispatch(fixture.state.tr.insertText(' end', fixture.doc.content.size - 1))
+    expect(marksAt(fixture.doc, 5)).toContain('mdImage')
+  })
+
+  it('restyles existing references when `referenceDefinitions` changes', () => {
+    using fixture = setup('Read [doc].')
+    expect(getLinkHref(fixture.doc, 'doc')).toBeUndefined()
+
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    expect(getLinkHref(fixture.doc, 'doc')).toBe('/docs')
+  })
+
+  it('hides the syntax of a unit that a configuration change creates', async () => {
+    using fixture = setup('Re<a>ad [doc].', { markMode: 'focus' })
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).toBe('0px')
+  })
+
+  it('reveals a unit that a configuration change creates around the caret', async () => {
+    using fixture = setup('Read [d<a>oc].', { markMode: 'focus' })
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).not.toBe('0px')
   })
 })

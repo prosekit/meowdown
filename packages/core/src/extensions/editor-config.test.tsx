@@ -251,4 +251,43 @@ describe('editor configuration', () => {
     expect(editor.state).toBe(state)
     expect(getEditorConfig(editor.state).markMode).toBeUndefined()
   })
+
+  it('maps the text input settings to content attributes', async () => {
+    using fixture = setupFixture({
+      extensionOptions: {
+        writingSuggestions: false,
+        autoCorrect: false,
+        autoCapitalize: 'sentences',
+        enterKeyHint: 'done',
+        dir: 'rtl',
+        lang: 'ar',
+        ariaLabel: 'Note',
+        editorClassName: 'host-editor',
+      },
+    })
+    void fixture
+    await expect.element(pmRoot).toHaveClass('host-editor')
+    await expect.element(pmRoot).toHaveAttribute('writingsuggestions', 'false')
+    await expect.element(pmRoot).toHaveAttribute('autocorrect', 'off')
+    await expect.element(pmRoot).toHaveAttribute('autocapitalize', 'sentences')
+    await expect.element(pmRoot).toHaveAttribute('enterkeyhint', 'done')
+    await expect.element(pmRoot).toHaveAttribute('dir', 'rtl')
+    await expect.element(pmRoot).toHaveAttribute('lang', 'ar')
+    await expect.element(pmRoot).toHaveAttribute('aria-label', 'Note')
+  })
+
+  it('shows the placeholder only while the whole document is empty', async () => {
+    using fixture = setupFixture({ extensionOptions: { placeholder: 'Write here' } })
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    const placeholder = page.locate('.ProseMirror .prosekit-placeholder')
+    await expect.element(placeholder).toHaveAttribute('data-placeholder', 'Write here')
+    updateEditorConfig(editor, { placeholder: () => 'Start again' })
+    await expect.element(placeholder).toHaveAttribute('data-placeholder', 'Start again')
+    editor.view.focus()
+    await userEvent.keyboard('x')
+    await expect.element(placeholder).not.toBeInTheDocument()
+    fixture.set(n.doc(n.paragraph('text'), n.paragraph('<a>')))
+    await expect.element(placeholder).not.toBeInTheDocument()
+  })
 })
