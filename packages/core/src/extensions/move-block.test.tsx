@@ -1,8 +1,8 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { swapTopLevelBlock } from './move-block.ts'
@@ -105,16 +105,17 @@ describe('defineMoveBlock', () => {
 
   it('moves a node-selected block, keeping it selected', async () => {
     using fixture = setupFixture()
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(n.doc(n.paragraph('p1'), n.horizontalRule(), n.paragraph('p2')))
-    const hrPos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    const { view } = fixture
+    const [paragraph, horizontalRule] = view.state.doc.content
+    view.dispatch({ selection: GardSelection.node(paragraph.length, horizontalRule) })
     view.focus()
     await pressAltUp()
     expect(docToMarkdown(fixture.doc)).toBe('---\n\np1\n\np2\n')
     const { selection } = fixture.state
-    expect(selection).toBeInstanceOf(NodeSelection)
-    expect((selection as NodeSelection).node.type.name).toBe('horizontalRule')
+    expect(selection).toBeInstanceOf(GardSelection.Node)
+    expect((selection as GardSelection.Node).node.type.name).toBe('horizontalRule')
   })
 
   it('moves the whole blockquote when the caret sits inside it', async () => {

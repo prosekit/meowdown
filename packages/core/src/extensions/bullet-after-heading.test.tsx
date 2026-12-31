@@ -1,15 +1,18 @@
-import { findNode } from '@prosekit/core'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
 
 import { setupFixture } from '../testing/index.ts'
 
 import { defineBulletAfterHeading } from './bullet-after-heading.ts'
-import { isNodeOfType } from './node-names.ts'
+import { List } from './schema.ts'
 
-function isBulletList(node: ProseMirrorNode): boolean {
-  return isNodeOfType(node, 'list') && node.attrs.kind === 'bullet'
+function hasBulletList(doc: Plot.Doc): boolean {
+  let found = false
+  doc.iterate((node) => {
+    if (node.isPlot && node.tag.is(List) && node.tag.param.kind === 'bullet') found = true
+  })
+  return found
 }
 
 describe('defineBulletAfterHeading', () => {
@@ -66,7 +69,7 @@ describe('defineBulletAfterHeading', () => {
     )
     fixture.view.focus()
     await userEvent.keyboard('{Enter}')
-    expect(findNode(fixture.doc, isBulletList)).toBeUndefined()
+    expect(hasBulletList(fixture.doc)).toBe(false)
   })
 
   it('leaves Enter in the middle of the first heading to the default split', async () => {
@@ -76,7 +79,7 @@ describe('defineBulletAfterHeading', () => {
     fixture.set(n.doc(n.heading({ level: 1 }, 'Ti<a>tle')))
     fixture.view.focus()
     await userEvent.keyboard('{Enter}')
-    expect(findNode(fixture.doc, isBulletList)).toBeUndefined()
+    expect(hasBulletList(fixture.doc)).toBe(false)
   })
 
   it('leaves Enter in a paragraph to the default behavior', async () => {
@@ -86,6 +89,6 @@ describe('defineBulletAfterHeading', () => {
     fixture.set(n.doc(n.paragraph('text<a>')))
     fixture.view.focus()
     await userEvent.keyboard('{Enter}')
-    expect(findNode(fixture.doc, isBulletList)).toBeUndefined()
+    expect(hasBulletList(fixture.doc)).toBe(false)
   })
 })

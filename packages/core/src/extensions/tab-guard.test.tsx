@@ -3,8 +3,8 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture } from '../testing/index.ts'
 
-const firstEditor = page.locate('#first-editor')
-const secondEditor = page.locate('#second-editor')
+const firstEditor = page.locate('#first-editor .ProseMirror')
+const secondEditor = page.locate('#second-editor .ProseMirror')
 
 describe('defineTabGuard', () => {
   it('keeps focus in the editor when Tab cannot indent a paragraph', async () => {

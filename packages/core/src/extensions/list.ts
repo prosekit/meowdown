@@ -1,228 +1,47 @@
+import { Command, deleteUnit, enter } from 'wordgard/command'
+import type { GardState } from 'wordgard/state'
+import { GardSelection } from 'wordgard/state'
+
+import { toWordgardCommand, type CommandCreator, type EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
 import {
-  defineCommands,
-  defineKeymap,
-  defineNodeAttr,
-  definePlugin,
-  isNodeSelection,
-  union,
-  type Extension,
-  type PlainExtension,
-} from '@prosekit/core'
+  defineCollapsedSelectionGuard,
+  isCollapsibleBullet,
+  toggleCollapsed,
+} from './list-collapse.ts'
 import {
-  defineListCommands,
-  defineListDropIndicator,
-  defineListSpec,
+  backspaceInList,
+  deleteInList,
+  enterInList,
+  insertList,
+  moveList,
+  splitList,
   toggleList,
+  unwrapList,
   wrapInList,
-  type ListAttrs,
-} from '@prosekit/extensions/list'
-import { chainCommands, deleteSelection } from '@prosekit/pm/commands'
-import type { DOMOutputSpec, ProseMirrorNode } from '@prosekit/pm/model'
-import type { Command, EditorState } from '@prosekit/pm/state'
-import { Plugin } from '@prosekit/pm/state'
-import {
-  createDedentListCommand,
-  createIndentListCommand,
-  createListRenderingPlugin,
-  createSafariInputMethodWorkaroundPlugin,
-  createSplitListCommand,
-  createToggleCollapsedCommand,
-  defaultAttributesGetter,
-  deleteCommand,
-  handleListMarkerMouseDown,
-  joinCollapsedListBackward,
-  joinListElements,
-  joinListUp,
-  listToDOM,
-  normalizeTaskListElements,
-  protectCollapsed,
-  bulletListInputRule,
-  createListInputRuleHandler,
-  orderedListInputRule,
-  taskListInputRule,
-  type ListAttributes,
-  type ListInputRuleOptions,
-  type DedentListOptions,
-  type IndentListOptions,
-  type ListClickHandler,
-  type SplitListOptions,
-} from 'prosemirror-flat-list'
+} from './list-commands.ts'
+import { defineListDOM } from './list-dom.ts'
+import { dedentList, indentList } from './list-indent.ts'
+import { defineListInputRules } from './list-input-rules.ts'
+import { getListAttrs, isListNode } from './list-transform.ts'
+import type { MeowdownListAttrs } from './node-attrs.ts'
+import { Heading } from './schema.ts'
 
-import { defineBlockInputRule } from './block-rule.ts'
-import { isNodeOfType, type NodeName } from './node-names.ts'
-
-/**
- * The marker for a list item.
- *
- * For ordered list items, the marker is `.` or `)`.
- * For bullet and task list items, the marker is `-`, `*`, or `+`.
- * For a task list item, the marker `+` renders a circle checkbox, while the other markers render a square checkbox.
- *
- * Defaults to null if unknown.
- */
-export type ListMarker = '.' | ')' | '-' | '*' | '+' | null
-
-/**
- * The character inside a checked task's checkbox.
- *
- * GFM marks a box checked with either `x` or `X`. Defaults to null, which the
- * serializer emits as the canonical lowercase `x`.
- */
-type TaskMarker = 'x' | 'X' | null
-
-export interface MeowdownListAttrs extends ListAttrs {
-  marker?: ListMarker | undefined
-  taskMarker?: TaskMarker | undefined
-  markerGap?: number | undefined
-}
-
-// Each attr persists only its non-canonical values (`.`, `-`, `x`, and a gap
-// of 1 are the defaults the serializer emits anyway); the rest must survive an
-// editor DOM re-parse.
-function serializeListMarker(value: ListMarker | undefined): string | undefined {
-  return value === ')' || value === '*' || value === '+' ? value : undefined
-}
-
-function serializeTaskMarker(value: TaskMarker | undefined): string | undefined {
-  return value === 'X' ? value : undefined
-}
-
-// A gap of 5+ is indented code, a different structure, so it never reaches here.
-function serializeMarkerGap(value: number | null | undefined): string | undefined {
-  return isValidMarkerGap(value) ? String(value) : undefined
-}
-
-type ListMarkerExtension = Extension<{ Nodes: { list: { marker?: ListMarker | undefined } } }>
-
-function defineListMarkerAttr(): ListMarkerExtension {
-  return defineNodeAttr<'list', 'marker', ListMarker>({
-    type: 'list' satisfies NodeName,
-    attr: 'marker',
-    default: null,
-    // A new item created by pressing Enter keeps the previous item's delimiter.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeListMarker(value)
-      return serialized == null ? null : ['data-list-marker', serialized]
-    },
-    parseDOM: (node) => {
-      const value = node.getAttribute('data-list-marker')
-      if (value === ')' || value === '*' || value === '+') {
-        return value
-      } else {
-        return null
-      }
-    },
-  })
-}
-
-type ListTaskMarkerExtension = Extension<{
-  Nodes: { list: { taskMarker?: TaskMarker | undefined } }
-}>
-
-function defineListTaskMarkerAttr(): ListTaskMarkerExtension {
-  return defineNodeAttr<'list', 'taskMarker', TaskMarker>({
-    type: 'list' satisfies NodeName,
-    attr: 'taskMarker',
-    default: null,
-    // A new item created by pressing Enter keeps the previous item's casing.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeTaskMarker(value)
-      return serialized == null ? null : ['data-list-task-marker', serialized]
-    },
-    parseDOM: (node) => {
-      return node.getAttribute('data-list-task-marker') === 'X' ? 'X' : null
-    },
-  })
-}
-
-type ListMarkerGapExtension = Extension<{ Nodes: { list: { markerGap?: number | undefined } } }>
-
-function isValidMarkerGap(value: number | null | undefined): value is 2 | 3 | 4 {
-  return value === 2 || value === 3 || value === 4
-}
-
-function defineListMarkerGapAttr(): ListMarkerGapExtension {
-  return defineNodeAttr<'list', 'markerGap', number>({
-    type: 'list' satisfies NodeName,
-    attr: 'markerGap',
-    // The canonical single space between the marker and the content.
-    default: 1,
-    // A new item created by pressing Enter keeps the previous item's gap.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeMarkerGap(value)
-      return serialized == null ? null : ['data-list-marker-gap', serialized]
-    },
-    parseDOM: (node) => {
-      const value = Number.parseInt(node.getAttribute('data-list-marker-gap') ?? '', 10)
-      return isValidMarkerGap(value) ? value : 1
-    },
-  })
-}
-
-function getListClipboardAttributes(node: ProseMirrorNode): Record<string, string | undefined> {
-  const attrs = node.attrs as MeowdownListAttrs
-  return {
-    ...defaultAttributesGetter(node),
-    'data-list-marker': serializeListMarker(attrs.marker),
-    'data-list-task-marker': serializeTaskMarker(attrs.taskMarker),
-    'data-list-marker-gap': serializeMarkerGap(attrs.markerGap),
-  }
-}
-
-/**
- * Serialize copied lists as native `<ul>`/`<ol>` elements, mirroring ProseKit's
- * `defineListSerializer`, but with an attribute getter that keeps meowdown's
- * marker attrs, which `listToDOM`'s default getter drops. Without them, a round
- * task `+ [ ]` copied or dragged into another editor turns into a square
- * `- [ ]`.
- */
-export function listClipboardDOM(node: ProseMirrorNode): DOMOutputSpec {
-  return listToDOM({ node, nativeList: true, getAttributes: getListClipboardAttributes })
-}
-
-export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T): T {
-  return normalizeTaskListElements(joinListElements(dom))
-}
-
-// `+ ` at the start of a block wraps it into an unchecked circle checkbox task.
-// The square checkbox task keeps prosemirror-flat-list's `[ ] ` / `[x] ` rule.
-const circleTaskListInputRule: ListInputRuleOptions<MeowdownListAttrs> = {
-  regexp: /^\s?\+\s$/,
-  getAttrs: { kind: 'task', marker: '+', checked: false, collapsed: false },
-}
-
-// A marker opens a list item; in a single paragraph it stays typed text.
-function defineListInputRule<T extends ListAttributes>({
-  regexp,
-  getAttrs,
-}: ListInputRuleOptions<T>): PlainExtension {
-  return defineBlockInputRule(regexp, createListInputRuleHandler(getAttrs))
-}
-
-function defineMeowdownListInputRules(): PlainExtension {
-  return union(
-    defineListInputRule(bulletListInputRule),
-    defineListInputRule(orderedListInputRule),
-    defineListInputRule(taskListInputRule),
-    defineListInputRule(circleTaskListInputRule),
-  )
-}
+export type { ListMarker, MeowdownListAttrs } from './node-attrs.ts'
 
 /**
  * Circle checkbox task: a `task` list item with a `+` marker.
  */
-function wrapInCircleTask(): Command {
-  return wrapInList<MeowdownListAttrs>({ kind: 'task', marker: '+' })
+function wrapInCircleTask(): EditorCommand {
+  return wrapInList({ kind: 'task', marker: '+' })
 }
 
 /**
  * Square checkbox task: a `task` list item with the canonical `-` marker.
  */
-function wrapInSquareTask(): Command {
-  return wrapInList<MeowdownListAttrs>({ kind: 'task', marker: null })
+function wrapInSquareTask(): EditorCommand {
+  return wrapInList({ kind: 'task', marker: null })
 }
 
 /**
@@ -232,20 +51,17 @@ function wrapInSquareTask(): Command {
  * cycle commands then wrap it into a new nested list instead of reading the
  * ancestor's kind.
  */
-function getListAttrsAtSelection(state: EditorState): MeowdownListAttrs | null {
-  const { selection } = state
-
-  if (isNodeSelection(selection) && isNodeOfType(selection.node, 'list')) {
-    return selection.node.attrs
+function getListAttrsAtSelection(state: GardState): MeowdownListAttrs | undefined {
+  const { selection, sel } = state
+  if (selection instanceof GardSelection.Node && isListNode(selection.node)) {
+    return getListAttrs(selection.node)
   }
-  const { $from } = selection
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth)
-    if (isNodeOfType(node, 'list')) {
-      return $from.index(depth) === 0 ? node.attrs : null
-    }
+  let index = sel.from.index
+  for (let plot = sel.from.parent; plot.parent; plot = plot.parent) {
+    if (isListNode(plot.node)) return index === 0 ? getListAttrs(plot.node) : undefined
+    index = plot.index
   }
-  return null
+  return undefined
 }
 
 /**
@@ -255,12 +71,12 @@ function getListAttrsAtSelection(state: EditorState): MeowdownListAttrs | null {
  * - A circle task becomes a square task, keeping its checked state;
  * - Other content becomes an unchecked square task.
  */
-function cycleCheckableList(): Command {
+function cycleCheckableList(): EditorCommand {
   return (state, dispatch, view) => {
     const attrs = getListAttrsAtSelection(state)
     const command =
       attrs?.kind !== 'task'
-        ? wrapInList<MeowdownListAttrs>({ kind: 'task', marker: null, checked: false })
+        ? wrapInList({ kind: 'task', marker: null, checked: false })
         : attrs.marker === '+'
           ? wrapInSquareTask()
           : wrapInCircleTask()
@@ -275,62 +91,28 @@ function cycleCheckableList(): Command {
  * - An ordered list unwraps;
  * - Other content, including a task, becomes a bullet list.
  */
-function cycleBulletOrderedList(): Command {
+function cycleBulletOrderedList(): EditorCommand {
   return (state, dispatch, view) => {
     const attrs = getListAttrsAtSelection(state)
-    if (attrs?.kind === 'bullet' || attrs?.kind === 'ordered') {
-      return toggleList<MeowdownListAttrs>({
-        kind: 'ordered',
-        marker: null,
-        checked: false,
-        collapsed: false,
-      })(state, dispatch, view)
-    }
-    // Not `toggleList`: its unwrap branch would lift the whole enclosing item
-    // when a continuation block sits inside a same-kind list.
-    return wrapInList<MeowdownListAttrs>({
-      kind: 'bullet',
-      marker: null,
-      checked: false,
-      collapsed: false,
-    })(state, dispatch, view)
+    const isBulletOrOrdered = attrs?.kind === 'bullet' || attrs?.kind === 'ordered'
+    // Not `toggleList` for other content: its unwrap branch would lift the whole
+    // enclosing item when a continuation block sits inside a same-kind list.
+    const command = isBulletOrOrdered
+      ? toggleList({ kind: 'ordered', marker: null, checked: false, collapsed: false })
+      : wrapInList({ kind: 'bullet', marker: null, checked: false, collapsed: false })
+    return command(state, dispatch, view)
   }
 }
 
-function toggleListCollapsed(): Command {
-  return createToggleCollapsedCommand({ isToggleable: isCollapsibleBullet })
-}
-
-function indentList(options?: IndentListOptions): Command {
-  return createIndentListCommand({ strict: true, ...options })
-}
-
-function dedentList(options?: DedentListOptions): Command {
-  return createDedentListCommand({ strict: true, ...options })
-}
-
-function splitList(options?: SplitListOptions): Command {
-  return createSplitListCommand({ strict: true, ...options })
-}
-
-function defineMeowdownListCommands() {
-  return defineCommands({
-    cycleCheckableList,
-    cycleBulletOrderedList,
-    wrapInCircleTask,
-    wrapInSquareTask,
-    toggleListCollapsed,
-    indentList,
-    dedentList,
-    splitList,
-  })
+function toggleListCollapsed(): EditorCommand {
+  return toggleCollapsed({ isToggleable: isCollapsibleBullet })
 }
 
 /**
  * Cycle the block under the cursor through the square checkbox task states:
  * anything else -> unchecked square -> checked square -> bullet. (Mod-Enter)
  */
-function rotateSquareTask(): Command {
+function rotateSquareTask(): EditorCommand {
   return (state, dispatch, view) => {
     const attrs = getListAttrsAtSelection(state)
     const isSquare = attrs?.kind === 'task' && attrs.marker !== '+'
@@ -342,7 +124,7 @@ function rotateSquareTask(): Command {
     } else {
       next = { kind: 'task', marker: null, checked: false }
     }
-    return wrapInList<MeowdownListAttrs>(next)(state, dispatch, view)
+    return wrapInList(next)(state, dispatch, view)
   }
 }
 
@@ -350,7 +132,7 @@ function rotateSquareTask(): Command {
  * Cycle the block under the cursor through the circle checkbox task states:
  * anything else -> unchecked circle -> checked circle -> bullet. (Mod-Shift-Enter)
  */
-function rotateCircleTask(): Command {
+function rotateCircleTask(): EditorCommand {
   return (state, dispatch, view) => {
     const attrs = getListAttrsAtSelection(state)
     const isCircle = attrs?.kind === 'task' && attrs.marker === '+'
@@ -362,99 +144,84 @@ function rotateCircleTask(): Command {
     } else {
       next = { kind: 'task', marker: '+', checked: false }
     }
-    return wrapInList<MeowdownListAttrs>(next)(state, dispatch, view)
+    return wrapInList(next)(state, dispatch, view)
   }
 }
 
-/**
- * A bullet is collapsible when it has descendants to hide: the first child is the
- * item's own content and the rest (a nested list or extra blocks) collapse away.
- * Only bullets fold in v1; their fold state round-trips through the `+` marker.
- */
-function isCollapsibleBullet(node: ProseMirrorNode): boolean {
-  return (
-    isNodeOfType(node, 'list') &&
-    node.attrs.kind === 'bullet' &&
-    node.childCount >= 2 &&
-    node.firstChild?.type !== node.type
-  )
+export const listCommands = {
+  cycleCheckableList,
+  cycleBulletOrderedList,
+  wrapInCircleTask,
+  wrapInSquareTask,
+  toggleListCollapsed,
+  toggleCollapsed,
+  indentList,
+  dedentList,
+  splitList,
+  moveList,
+  unwrapList,
+  toggleList,
+  wrapInList,
+  insertList,
+} satisfies Record<string, CommandCreator>
+
+function isCaretAtHeadingStart(state: GardState): boolean {
+  const { parent, pos } = state.sel.head
+  return state.selection.isCursor && parent.type === Heading && parent.start === pos
 }
 
-/**
- * Clicking a list marker toggles the checkbox on a task and the fold on a
- * collapsible bullet; any other click is a no-op.
- */
-const onListClick: ListClickHandler = (node) => {
-  const attrs = node.attrs as MeowdownListAttrs
-  if (attrs.kind === 'task') {
-    return { ...attrs, checked: !attrs.checked }
-  }
-  if (isCollapsibleBullet(node)) {
-    return { ...attrs, collapsed: !attrs.collapsed }
-  }
-  return attrs
+function whenEditable(command: EditorCommand): EditorCommand {
+  return (state, dispatch, view) => !state.readOnly && command(state, dispatch, view)
 }
 
-/**
- * The list plugins, mirroring ProseKit's `defineListPlugins` but with a marker
- * mousedown handler that also folds bullets. ProseKit's default handler swallows
- * every marker click, so it must be replaced rather than layered on top.
- */
-function defineMeowdownListPlugins(): PlainExtension {
-  return definePlugin(() => [
-    new Plugin({
-      props: {
-        handleDOMEvents: {
-          mousedown: (view, event) => handleListMarkerMouseDown({ view, event, onListClick }),
-        },
-      },
-    }),
-    createListRenderingPlugin(),
-    createSafariInputMethodWorkaroundPlugin(),
-  ])
-}
-
-function defineMeowdownListKeymap(): PlainExtension {
-  return defineKeymap({
-    Enter: chainCommands(protectCollapsed, splitList()),
-    Backspace: chainCommands(
-      protectCollapsed,
-      deleteSelection,
-      joinListUp,
-      joinCollapsedListBackward,
-    ),
-    Delete: deleteCommand,
+function defineListKeymap(): GardState.Extension {
+  const bindings: Record<string, EditorCommand> = {
     Tab: indentList(),
     'Shift-Tab': dedentList(),
     'Mod-]': indentList(),
     'Mod-[': dedentList(),
     'Mod-Enter': rotateSquareTask(),
     'Mod-Shift-Enter': rotateCircleTask(),
-    'Mod-.': createToggleCollapsedCommand({ isToggleable: isCollapsibleBullet }),
+    'Mod-.': toggleListCollapsed(),
     // Google-Docs muscle memory: same kind unwraps, a different kind converts
     // in place, and a non-list block wraps.
-    'Mod-Shift-7': toggleList<MeowdownListAttrs>({ kind: 'ordered', collapsed: false }),
-    'Mod-Shift-8': toggleList<MeowdownListAttrs>({ kind: 'bullet', collapsed: false }),
-    'Mod-Shift-9': toggleList<MeowdownListAttrs>({
-      kind: 'task',
-      checked: false,
-      collapsed: false,
-    }),
-  })
+    'Mod-Shift-7': toggleList({ kind: 'ordered', collapsed: false }),
+    'Mod-Shift-8': toggleList({ kind: 'bullet', collapsed: false }),
+    'Mod-Shift-9': toggleList({ kind: 'task', checked: false, collapsed: false }),
+  }
+  return defineKeymap(
+    Object.fromEntries(
+      Object.entries(bindings).map(([key, command]) => [key, whenEditable(command)]),
+    ),
+  )
 }
 
-export function defineMeowdownList() {
-  return union(
-    defineListSpec(),
-    defineMeowdownListPlugins(),
-    defineListCommands(),
-    defineListDropIndicator(),
-
-    defineMeowdownListInputRules(),
-    defineMeowdownListKeymap(),
-    defineListMarkerAttr(),
-    defineListTaskMarkerAttr(),
-    defineListMarkerGapAttr(),
-    defineMeowdownListCommands(),
+/**
+ * Handle Enter, Backspace, and Delete. This handles the Wordgard commands and
+ * not the keys, because a virtual keyboard reports them only as `beforeinput`.
+ */
+function defineListInputHandlers(): GardState.Extension {
+  const runBackspace = toWordgardCommand(
+    // A heading turns into a paragraph before it leaves its item.
+    whenEditable((state, dispatch, view) => {
+      return !isCaretAtHeadingStart(state) && backspaceInList(state, dispatch, view)
+    }),
   )
+  const runDelete = toWordgardCommand(whenEditable(deleteInList))
+  return [
+    Command.handler(enter, toWordgardCommand(whenEditable(enterInList))),
+    Command.handler(deleteUnit, (view, direction) => {
+      return direction === 'backward' ? runBackspace(view, null) : runDelete(view, null)
+    }),
+  ]
+}
+
+export function defineMeowdownList(): GardState.Extension {
+  return [
+    defineListKeymap(),
+    defineListInputHandlers(),
+    defineListInputRules(),
+    defineCollapsedSelectionGuard(),
+    defineListDOM(),
+  ]
 }

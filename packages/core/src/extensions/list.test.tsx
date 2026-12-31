@@ -1,9 +1,11 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
+
+import { getNodeAttrs } from './doc-json.ts'
 
 describe('input rule', () => {
   it('wraps a block into a circle checkbox task on `+ `', async () => {
@@ -150,7 +152,7 @@ describe('commands', () => {
     fixture.set(n.doc(n.list({ kind: 'bullet', checked: true }, n.paragraph('todo<a>'))))
 
     fixture.editor.commands.cycleCheckableList()
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    expect(getNodeAttrs(fixture.doc.content[0])).toMatchObject({
       kind: 'task',
       marker: null,
       checked: false,
@@ -217,7 +219,7 @@ describe('commands', () => {
 
     fixture.editor.commands.cycleBulletOrderedList()
 
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    expect(getNodeAttrs(fixture.doc.content[0])).toMatchObject({
       kind: 'bullet',
       checked: false,
     })
@@ -297,7 +299,7 @@ describe('commands', () => {
     const { n } = fixture
     fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('todo'))))
     const { view } = fixture
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    view.dispatch({ selection: GardSelection.node(0, view.state.doc.content[0]) })
 
     fixture.editor.commands.cycleBulletOrderedList()
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
@@ -505,8 +507,8 @@ describe('keymap', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.childCount).toBe(2)
-    expect(fixture.doc.child(0).attrs).toMatchObject({ kind: 'task', marker: '+' })
+    expect(fixture.doc.content.length).toBe(2)
+    expect(getNodeAttrs(fixture.doc.content[0])).toMatchObject({ kind: 'task', marker: '+' })
     expect(docToMarkdown(fixture.doc)).toContain('+ [ ] todo\n')
   })
 
@@ -549,7 +551,7 @@ describe('keymap', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toMatchInlineSnapshot(`"paragraph"`)
+    expect(fixture.doc.content[0].type.name).toMatchInlineSnapshot(`"paragraph"`)
   })
 
   it('Enter at the end of a collapsed bullet adds the next item below its hidden children', async () => {
@@ -594,7 +596,7 @@ describe('keymap', () => {
   })
 
   // The physical digit keys, so the shifted character ('&', '*', '(' on a US
-  // layout) exercises prosemirror-keymap's keyCode fallback.
+  // layout) exercises the keymap's keyCode fallback.
   const pressModShiftDigit = (digit: 7 | 8 | 9) => {
     return userEvent.keyboard(`{ControlOrMeta>}{Shift>}[Digit${digit}]{/Shift}{/ControlOrMeta}`)
   }
@@ -737,5 +739,73 @@ describe('keymap', () => {
 
       """
     `)
+  })
+
+  it('Backspace on a selection from a list item to a paragraph deletes the text of both', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('fi<a>rst')),
+        n.paragraph('second'),
+        n.paragraph('thi<b>rd'),
+      ),
+    )
+    fixture.view.focus()
+
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe('- fird\n')
+    expect(fixture.selectionSnapshot).toBe('fi┃rd')
+  })
+
+  it('Backspace on a selection across two items keeps the nested items of the last one', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('o<a>ne')),
+        n.list(
+          { kind: 'bullet' },
+          n.paragraph('t<b>wo'),
+          n.list({ kind: 'bullet' }, n.paragraph('child')),
+        ),
+      ),
+    )
+    fixture.view.focus()
+
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe('- owo\n  - child\n')
+  })
+
+  it('Enter on a selection from a list item to a paragraph splits at the caret', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(n.list({ kind: 'bullet' }, n.paragraph('fi<a>rst')), n.paragraph('se<b>cond')),
+    )
+    fixture.view.focus()
+
+    await userEvent.keyboard('{Enter}')
+    expect(docToMarkdown(fixture.doc)).toBe('- fi\n\n  cond\n')
+    expect(fixture.selectionSnapshot).toBe('\nfi\n┃cond\n')
+  })
+
+  it('Tab keeps a backward selection backward', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('one')),
+        n.list({ kind: 'bullet' }, n.paragraph('t<a>w<b>o')),
+      ),
+    )
+    fixture.view.focus()
+    const { from, to } = fixture.state.selection
+    fixture.view.dispatch({ selection: GardSelection.range(to, from) })
+
+    await userEvent.keyboard('{Tab}')
+    expect(docToMarkdown(fixture.doc)).toBe('- one\n  - two\n')
+    const { anchor, head } = fixture.state.selection
+    expect(anchor - head).toBe(1)
   })
 })
