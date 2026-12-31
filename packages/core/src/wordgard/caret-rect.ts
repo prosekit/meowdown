@@ -54,3 +54,17 @@ export function measureCaret(view: Wordgard): CaretRect | undefined {
   if (rect.height <= 0) return
   return { left: rect.left, top: rect.top - rect.height * 0.1, height: rect.height * 1.2 }
 }
+
+export function measureRangeEdge(view: Wordgard, pos: number, side: -1 | 1) {
+  const direct = view.coordsAtPos(pos, side)
+  if (direct.height > 0) return direct
+  const atom = findAtomRect(view, pos)
+  if (atom) return new DOMRect(atom.left, atom.top, 0, atom.height)
+  const edge =
+    side === 1 ? getHiddenRunAfter(view.state, pos)?.to : getHiddenRunBefore(view.state, pos)?.from
+  if (edge != null) {
+    const visible = view.coordsAtPos(edge, side)
+    if (visible.height > 0) return visible
+  }
+  return view.coordsAtPos(pos, side === 1 ? -1 : 1)
+}

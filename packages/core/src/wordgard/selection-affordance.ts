@@ -2,6 +2,7 @@ import { getOverflowAncestors } from '@floating-ui/dom'
 import { Wordgard } from 'wordgard/editor'
 import { GardSelection, type GardState } from 'wordgard/state'
 
+import { measureRangeEdge } from './caret-rect.ts'
 import { getSearchStatus } from './find.ts'
 import { getPendingReplacement } from './pending.ts'
 
@@ -42,7 +43,8 @@ function createSelectionAffordanceView(view: Wordgard, element: HTMLElement) {
 
   const measurePosition = (): AffordancePosition | undefined => {
     const pos = view.state.selection.to
-    const edge = view.coordsAtPos(pos, -1)
+    const edge = measureRangeEdge(view, pos, -1)
+    if (!edge.height) return
     const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
     const origin = element.offsetParent?.getBoundingClientRect() ?? new DOMRect()
     const editor = view.dom.getBoundingClientRect()

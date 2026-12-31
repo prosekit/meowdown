@@ -19,6 +19,7 @@ import { GardSelection, GardState } from 'wordgard/state'
 import { CellSelection } from 'wordgard/table'
 
 import { defineBlocks } from './wordgard/blocks.ts'
+import { measureRangeEdge } from './wordgard/caret-rect.ts'
 import { defineClipboard, getSelectedText } from './wordgard/clipboard.ts'
 import { codeEditing } from './wordgard/code.ts'
 import {
@@ -386,9 +387,11 @@ export function getVirtualElementFromRange(
 ): VirtualElement {
   let rect = new DOMRect()
   function getBoundingClientRect() {
-    if (!editor.dom.isConnected || to > editor.state.doc.length) return rect
-    const start = editor.coordsAtPos(from, 1)
-    const end = from === to ? start : editor.coordsAtPos(to, -1)
+    if (!editor.dom.isConnected || from < 0 || from > to || to > editor.state.doc.length)
+      return rect
+    const end = measureRangeEdge(editor, to, -1)
+    const start = from === to ? end : measureRangeEdge(editor, from, 1)
+    if (!start.height || !end.height) return rect
     const left = Math.min(start.left, end.left)
     const top = Math.min(start.top, end.top)
     rect = new DOMRect(
