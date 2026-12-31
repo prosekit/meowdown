@@ -1,0 +1,213 @@
+{
+  "engine": "prosemirror",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+  "sizes": {
+    "1000": {
+      "load": {
+        "markdownChars": 59764,
+        "topLevelNodes": 849,
+        "domElements": 10533,
+        "runs": 7,
+        "parseMs": {
+          "median": 3.1,
+          "p95": 10.4,
+          "max": 10.4,
+          "mean": 4.06
+        },
+        "createMs": {
+          "median": 0.7,
+          "p95": 4.3,
+          "max": 4.3,
+          "mean": 1.24
+        },
+        "setDocMs": {
+          "median": 2.7,
+          "p95": 6.6,
+          "max": 6.6,
+          "mean": 3.26
+        },
+        "mountMs": {
+          "median": 47.1,
+          "p95": 72.9,
+          "max": 72.9,
+          "mean": 52.1
+        },
+        "layoutMs": {
+          "median": 0,
+          "p95": 0.1,
+          "max": 0.1,
+          "mean": 0.01
+        },
+        "createToFrameMs": {
+          "median": 56.9,
+          "p95": 87.9,
+          "max": 87.9,
+          "mean": 63.21
+        },
+        "serializeMs": {
+          "median": 0.9,
+          "p95": 2.1,
+          "max": 2.1,
+          "mean": 1.03
+        },
+        "serializedSha256": "591bebcea1901f8b6350a49e2b28a94ab2928b903756e8109376aace6b8c36cb"
+      },
+      "keys": {
+        "typeParagraph": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3.2,
+            "p95": 3.5,
+            "max": 5.7,
+            "mean": 3.24
+          },
+          "workMs": {
+            "median": 5.55,
+            "p95": 6.1,
+            "max": 8,
+            "mean": 5.6
+          },
+          "frameMs": {
+            "median": 17.45,
+            "p95": 18.8,
+            "max": 19.8,
+            "mean": 17.19
+          },
+          "correct": true
+        },
+        "typeManyMarks": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3.3,
+            "p95": 3.5,
+            "max": 4,
+            "mean": 3.31
+          },
+          "workMs": {
+            "median": 5.7,
+            "p95": 6.9,
+            "max": 7.3,
+            "mean": 5.77
+          },
+          "frameMs": {
+            "median": 17.7,
+            "p95": 19.3,
+            "max": 20.3,
+            "mean": 17.53
+          },
+          "correct": true
+        },
+        "typeListItem": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3.1,
+            "p95": 3.2,
+            "max": 3.5,
+            "mean": 3.08
+          },
+          "workMs": {
+            "median": 5,
+            "p95": 5.2,
+            "max": 6.8,
+            "mean": 4.98
+          },
+          "frameMs": {
+            "median": 17.2,
+            "p95": 18.2,
+            "max": 18.9,
+            "mean": 17.01
+          },
+          "correct": true
+        },
+        "typeTableCell": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3.1,
+            "p95": 3.3,
+            "max": 3.5,
+            "mean": 3.09
+          },
+          "workMs": {
+            "median": 5.4,
+            "p95": 5.7,
+            "max": 7.1,
+            "mean": 5.37
+          },
+          "frameMs": {
+            "median": 17.5,
+            "p95": 18.6,
+            "max": 19.7,
+            "mean": 17.25
+          },
+          "correct": true
+        },
+        "typeCodeBlock": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3.2,
+            "p95": 3.5,
+            "max": 3.7,
+            "mean": 3.22
+          },
+          "workMs": {
+            "median": 5.5,
+            "p95": 5.8,
+            "max": 7.1,
+            "mean": 5.49
+          },
+          "frameMs": {
+            "median": 17.45,
+            "p95": 19,
+            "max": 20.7,
+            "mean": 17.32
+          },
+          "correct": true
+        },
+        "enter": {
+          "keys": 50,
+          "latencyMs": {
+            "median": 5.1,
+            "p95": 5.5,
+            "max": 7,
+            "mean": 5.18
+          },
+          "workMs": {
+            "median": 9.2,
+            "p95": 9.7,
+            "max": 11.3,
+            "mean": 9.31
+          },
+          "frameMs": {
+            "median": 19.2,
+            "p95": 21,
+            "max": 21.2,
+            "mean": 19.29
+          },
+          "correct": true
+        },
+        "backspace": {
+          "keys": 100,
+          "latencyMs": {
+            "median": 3,
+            "p95": 3.2,
+            "max": 3.7,
+            "mean": 3.01
+          },
+          "workMs": {
+            "median": 5.2,
+            "p95": 5.6,
+            "max": 6,
+            "mean": 5.27
+          },
+          "frameMs": {
+            "median": 17.45,
+            "p95": 18.7,
+            "max": 19.6,
+            "mean": 17.29
+          },
+          "correct": true
+        }
+      }
+    }
+  }
+}
