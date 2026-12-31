@@ -1,18 +1,22 @@
 @layer meowdown.base, meowdown.theme, meowdown.editor;
 
-@import '@prosekit/pm/view/style/prosemirror.css' layer(meowdown.base);
-@import '@prosekit/extensions/list/style.css' layer(meowdown.base);
 @import '@meowdown/embed/x/theme.css' layer(meowdown.base);
 @import '@meowdown/embed/youtube/theme.css' layer(meowdown.base);
 
 /* Spacing and tabs must not depend on the host's CSS reset. Zero specificity,
  * so `meowdown.editor` rules and host styles override it. */
 @layer meowdown.base {
-  :where(.ProseMirror) {
+  :where(:is(.ProseMirror, wg-content)) {
     tab-size: 4;
+    position: relative;
+    overflow-wrap: break-word;
+    white-space: break-spaces;
+    font-variant-ligatures: none;
+    font-feature-settings: 'liga' 0;
   }
 
-  :where(.ProseMirror) :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, figure, hr) {
+  :where(:is(.ProseMirror, wg-content))
+    :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, figure, hr) {
     margin: 0;
   }
 }
@@ -201,7 +205,7 @@
   /* ---------------------------------------------------------------------------
    * Editor surface
    * ------------------------------------------------------------------------- */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     box-sizing: border-box;
     outline: none;
     font-size: 1.0625rem;
@@ -209,11 +213,8 @@
     color: var(--meowdown-text);
     -webkit-font-smoothing: antialiased;
     caret-color: var(--meowdown-caret);
-
-    &[data-meowdown-virtual-caret] {
-      /* The virtual caret (`.md-virtual-caret`) replaces the native caret. */
-      caret-color: transparent;
-    }
+    --meowdown-search-match: var(--meowdown-find-match);
+    --meowdown-search-active: var(--meowdown-find-match-active);
   }
 
   /* ---------------------------------------------------------------------------
@@ -411,94 +412,6 @@
     }
   }
 
-  /* ---------------------------------------------------------------------------
-   * Virtual caret
-   *
-   * A host-owned zero-size in-flow layer near `.ProseMirror` (outside the
-   * contenteditable), so it scrolls with the content and never disturbs the
-   * browser's editing behavior. The caret is positioned against the layer;
-   * the extension sets `hidden` on the caret while it has nothing to draw.
-   *
-   * A positive z-index paints the layer above the positioned `.ProseMirror`
-   * (prosemirror-view sets `position: relative`); at stack level 0 the editor
-   * would win on DOM order and its opaque code backgrounds would cover the
-   * caret.
-   * ------------------------------------------------------------------------- */
-  .md-virtual-caret-layer {
-    position: relative;
-    z-index: 1;
-    width: 0;
-    height: 0;
-    overflow: visible;
-    pointer-events: none;
-  }
-
-  .md-virtual-caret-layer .md-virtual-caret {
-    position: absolute;
-    top: 0;
-    left: 0;
-    /* Pinned so a host `*` box-sizing reset (Tailwind preflight) cannot
-     * change the box math. */
-    box-sizing: border-box;
-    /* Keep `width` and `transform-origin` in sync with `caret-spring.ts`. */
-    width: 2px;
-    margin-left: 0.3px;
-    border-radius: 999px;
-    background: var(--meowdown-caret);
-    pointer-events: none;
-    user-select: none;
-    -webkit-user-select: none;
-    /* Motion runs via Web Animations API `transform` keyframes on the compositor;
-     * height snaps so block switches stay off main-thread layout. */
-    transform-origin: 0 50%;
-    will-change: transform;
-    animation: md-virtual-caret-blink 1.2s ease-in-out infinite;
-  }
-
-  .md-virtual-caret-layer .md-virtual-caret[hidden] {
-    display: none;
-  }
-
-  /* Typing-affinity tails: the foot points to the side a typed character
-   * would join, disambiguating the two coincident positions at a hidden run
-   * boundary. The vertical bar stays exactly on the caret x; the foot is a
-   * round-capped dash extending from the bar toward the pointed side. */
-  .md-virtual-caret-layer .md-virtual-caret[data-tail]::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    width: 6px;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--meowdown-caret);
-  }
-
-  .md-virtual-caret-layer .md-virtual-caret[data-tail='left']::after {
-    right: 0;
-  }
-
-  .md-virtual-caret-layer .md-virtual-caret[data-tail='right']::after {
-    left: 0;
-  }
-
-  /* macOS-style blink: dwell solid, fade out, dwell off, fade back in. */
-  @keyframes md-virtual-caret-blink {
-    0%,
-    40% {
-      opacity: 1;
-    }
-    60%,
-    90% {
-      opacity: 0;
-    }
-    100% {
-      opacity: 1;
-    }
-  }
-
-  /* Surface padding stays on a meowdown-owned class, not `.ProseMirror`: the block
-   * handle's drag preview clones a block into a bare `.ProseMirror` container, which
-   * must not pick up the gutter padding. */
   .meowdown-content {
     padding-top: 1.25rem;
     padding-right: var(--meowdown-gutter);
@@ -508,17 +421,17 @@
 
   /* Render soft line breaks (a literal `\n` kept by the paragraph's
    * `whitespace: 'pre'` spec) as line breaks, while still wrapping long lines. */
-  .ProseMirror p {
+  :is(.ProseMirror, wg-content) p {
     padding-block: var(--meowdown-block-padding);
     white-space: pre-wrap;
   }
 
-  .ProseMirror h1,
-  .ProseMirror h2,
-  .ProseMirror h3,
-  .ProseMirror h4,
-  .ProseMirror h5,
-  .ProseMirror h6 {
+  :is(.ProseMirror, wg-content) h1,
+  :is(.ProseMirror, wg-content) h2,
+  :is(.ProseMirror, wg-content) h3,
+  :is(.ProseMirror, wg-content) h4,
+  :is(.ProseMirror, wg-content) h5,
+  :is(.ProseMirror, wg-content) h6 {
     font-weight: 600;
     line-height: var(--meowdown-heading-line-height);
     letter-spacing: -0.01em;
@@ -534,26 +447,26 @@
     }
   }
 
-  .ProseMirror h1 {
+  :is(.ProseMirror, wg-content) h1 {
     font-size: var(--meowdown-h1-size);
   }
-  .ProseMirror h2 {
+  :is(.ProseMirror, wg-content) h2 {
     font-size: var(--meowdown-h2-size);
   }
-  .ProseMirror h3 {
+  :is(.ProseMirror, wg-content) h3 {
     font-size: var(--meowdown-h3-size);
   }
-  .ProseMirror h4 {
+  :is(.ProseMirror, wg-content) h4 {
     font-size: var(--meowdown-h4-size);
   }
-  .ProseMirror h5 {
+  :is(.ProseMirror, wg-content) h5 {
     font-size: var(--meowdown-h5-size);
   }
-  .ProseMirror h6 {
+  :is(.ProseMirror, wg-content) h6 {
     font-size: var(--meowdown-h6-size);
   }
 
-  .ProseMirror .md-link {
+  :is(.ProseMirror, wg-content) .md-link {
     color: var(--meowdown-accent);
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -561,7 +474,7 @@
     cursor: pointer;
   }
 
-  .ProseMirror mark {
+  :is(.ProseMirror, wg-content) mark {
     background: var(--meowdown-highlight);
     color: inherit;
     border-radius: 2px;
@@ -571,14 +484,14 @@
   }
 
   /* Source range of a staged (pending) replacement. */
-  .ProseMirror .md-pending-replacement {
+  :is(.ProseMirror, wg-content) .md-pending-replacement {
     background: var(--meowdown-selection);
     border-radius: 2px;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
   }
 
-  .ProseMirror code {
+  :is(.ProseMirror, wg-content) code {
     font-family: var(--meowdown-font-mono);
     font-size: 0.9em;
     padding: 0.1em 0.35em;
@@ -587,33 +500,69 @@
     color: inherit;
   }
 
-  .ProseMirror blockquote {
+  :is(.ProseMirror, wg-content) blockquote {
     margin-left: 0;
     padding-left: 1rem;
     border-left: 3px solid var(--meowdown-blockquote-border);
     color: var(--meowdown-muted);
   }
 
-  .ProseMirror ul,
-  .ProseMirror ol {
+  :is(.ProseMirror, wg-content) ul,
+  :is(.ProseMirror, wg-content) ol {
     padding-left: 1.5rem;
   }
-  .ProseMirror ul {
+  :is(.ProseMirror, wg-content) ul {
     list-style: disc;
   }
-  .ProseMirror ol {
+  :is(.ProseMirror, wg-content) ol {
     list-style: decimal;
   }
-  .ProseMirror li {
+  :is(.ProseMirror, wg-content) li {
     margin-top: 0.25em;
   }
 
   /* WebKit fills selection gaps (line ends, half-leading strips) inside every
    * positioned block flow, which draws strips beside unselected text in a list
    * item. It skips flex containers. */
-  .ProseMirror .prosemirror-flat-list {
+  :is(.ProseMirror, wg-content) [data-list-kind] {
+    position: relative;
     display: flex;
     flex-direction: column;
+  }
+
+  :is(.ProseMirror, wg-content) [data-list-kind] > .list-content {
+    margin-inline-start: 1lh;
+  }
+  :is(.ProseMirror, wg-content) [data-list-kind='ordered'] {
+    counter-increment: meowdown-item;
+
+    &:first-child,
+    :not([data-list-kind='ordered']) + & {
+      counter-reset: meowdown-item;
+      counter-set: meowdown-item var(--meowdown-order, 1);
+    }
+
+    & > * {
+      contain: style;
+    }
+
+    &::before {
+      content: counter(meowdown-item) '. ';
+      position: absolute;
+      inset-inline-end: calc(100% - 1lh);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  :is(.ProseMirror, wg-content) [data-list-kind='task'] > .list-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    & > input {
+      margin: 0;
+      cursor: pointer;
+    }
   }
 
   /* A caret must never land inside the marker. iOS trackpad mode otherwise
@@ -621,7 +570,12 @@
    * (WebKit accepts an empty non-editable block as a caret position; UIKit
    * then pushes the caret back out). `-webkit-user-select` is the one Safari
    * honors and the one that inherits to the task checkbox. */
-  .ProseMirror .prosemirror-flat-list > .list-marker {
+  :is(.ProseMirror, wg-content) [data-list-kind] > .list-marker {
+    position: absolute;
+    inset-inline-start: 0;
+    width: 1lh;
+    height: 1lh;
+    text-align: center;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -640,7 +594,7 @@
    * Both resolve on the marker, so `em` and `lh` there mean the body font size
    * and line height. To support another kind of first block, add a rule that
    * sets both inputs. */
-  .ProseMirror .prosemirror-flat-list {
+  :is(.ProseMirror, wg-content) [data-list-kind] {
     /* Paragraph: its padding-top, then one body line. */
     --meowdown-list-first-line-top: var(--meowdown-block-padding);
     --meowdown-list-first-line-height: 1lh;
@@ -707,7 +661,7 @@
    * `.list-marker` box, so the dot and, when collapsed, its halo always share one
    * center (a separate halo element drifts by a sub-pixel). Override prosekit's
    * icon mask so the gradient shows; `--meowdown-bullet` colors the resting dot. */
-  .ProseMirror .prosemirror-flat-list[data-list-kind='bullet'] > .list-marker {
+  :is(.ProseMirror, wg-content) [data-list-kind='bullet'] > .list-marker {
     mask: none;
     -webkit-mask: none;
     background: radial-gradient(
@@ -725,7 +679,7 @@
    * is a square checkbox task. Plain GFM on disk (`+ [ ]` vs `- [ ]`), mirroring
    * reflect-editor.
    * ------------------------------------------------------------------------- */
-  .ProseMirror .prosemirror-flat-list[data-list-kind='task'] {
+  :is(.ProseMirror, wg-content) [data-list-kind='task'] {
     /* Animation: fade the color when an item is (un)checked. */
     transition: color 200ms ease;
 
@@ -735,7 +689,7 @@
     &[data-list-checked] {
       color: color-mix(in srgb, currentColor 50%, transparent);
 
-      & .prosemirror-flat-list[data-list-kind='task'][data-list-checked] {
+      & [data-list-kind='task'][data-list-checked] {
         color: inherit;
       }
 
@@ -756,7 +710,8 @@
         color: color-mix(in srgb, var(--meowdown-mark) 50%, transparent);
       }
 
-      & .list-marker input[type='checkbox'] {
+      & .list-marker input[type='checkbox'],
+      & .list-marker[aria-checked='false']::before {
         border-color: color-mix(in srgb, var(--meowdown-muted) 50%, transparent);
       }
     }
@@ -769,7 +724,12 @@
         transform: scale(1.1);
       }
 
-      & input[type='checkbox'] {
+      &[role='checkbox']::before {
+        content: '';
+      }
+
+      & input[type='checkbox'],
+      &[role='checkbox']::before {
         appearance: none;
         -webkit-appearance: none;
         box-sizing: border-box;
@@ -782,17 +742,19 @@
         transition:
           background-color 150ms ease,
           border-color 150ms ease;
+      }
 
-        &:checked {
-          border-color: transparent;
-          background-color: color-mix(in srgb, var(--meowdown-accent) 50%, transparent);
-          background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' fill-opacity='0.5' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
-        }
+      & input[type='checkbox']:checked,
+      &[aria-checked='true']::before {
+        border-color: transparent;
+        background-color: color-mix(in srgb, var(--meowdown-accent) 50%, transparent);
+        background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' fill-opacity='0.5' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
       }
     }
 
     /* A `+` marker is the circle checkbox task. */
-    &[data-list-marker='+'] > .list-marker input[type='checkbox'] {
+    &[data-list-marker='+'] > .list-marker input[type='checkbox'],
+    & > .list-marker[data-shape='circle']::before {
       border-radius: 100rem;
       width: 1.05rem;
       height: 1.05rem;
@@ -802,15 +764,15 @@
   /* ---------------------------------------------------------------------------
    * Collapsible bullets
    * ------------------------------------------------------------------------- */
-  .ProseMirror .prosemirror-flat-list[data-list-kind='bullet'] {
+  :is(.ProseMirror, wg-content) [data-list-kind='bullet'] {
     /* A foldable bullet's marker is clickable. */
-    &[data-list-collapsable] > .list-marker {
+    &:is([data-list-collapsable], :has(> .list-content > :nth-child(2))) > .list-marker {
       cursor: pointer;
     }
 
     /* Hovering a foldable bullet hints a faint halo around the resting dot, so it
      * reads as foldable. Same gradient as the dot, so it stays concentric. */
-    &[data-list-collapsable] > .list-marker:hover {
+    &:is([data-list-collapsable], :has(> .list-content > :nth-child(2))) > .list-marker:hover {
       background: radial-gradient(
         circle at center,
         var(--meowdown-bullet) 0 var(--meowdown-bullet-radius),
@@ -822,7 +784,7 @@
 
     /* A collapsed bullet reads as a target: the dot recolors to the themed fold
      * color and gains a lighter halo ring, all in one concentric gradient. */
-    &[data-list-collapsable][data-list-collapsed] > .list-marker {
+    &[data-list-collapsed] > .list-marker {
       background: radial-gradient(
         circle at center,
         var(--meowdown-bullet-collapsed) 0 var(--meowdown-bullet-radius),
@@ -833,29 +795,30 @@
     }
 
     /* Hide the descendants of a collapsed bullet, keeping its first block. */
-    &[data-list-collapsable][data-list-collapsed] > .list-content > *:nth-child(n + 2) {
+    &[data-list-collapsed] > .list-content > *:nth-child(n + 2) {
       display: none;
     }
   }
 
-  .ProseMirror pre {
+  :is(.ProseMirror, wg-content) pre {
     margin-block: var(--meowdown-code-block-margin-block);
     padding: var(--meowdown-code-block-padding-block) 1rem;
     border-radius: 0.6rem;
     overflow-x: auto;
+    white-space: pre-wrap;
     background: var(--meowdown-code-bg);
     font-family: var(--meowdown-font-mono);
     font-size: var(--meowdown-code-block-font-size);
     line-height: var(--meowdown-code-block-line-height);
   }
-  .ProseMirror pre code {
+  :is(.ProseMirror, wg-content) pre code {
     padding: 0;
     background: none;
     color: inherit;
     font-size: inherit;
   }
 
-  .ProseMirror hr {
+  :is(.ProseMirror, wg-content) hr {
     margin: 1.5em 0;
     border: none;
     border-top: 1px solid var(--meowdown-hr);
@@ -864,7 +827,7 @@
   /* The wrapper is the non-editable box prosemirror-view gives a leaf node;
    * without this a caret can land beside the `<hr>` inside it, which iOS
    * trackpad mode then bounces out of on every touch move. */
-  .ProseMirror .prosekit-horizontal-rule {
+  :is(.ProseMirror, wg-content) .prosekit-horizontal-rule {
     -webkit-user-select: none;
     user-select: none;
   }
@@ -872,7 +835,7 @@
   /* ---------------------------------------------------------------------------
    * Tables
    * ------------------------------------------------------------------------- */
-  .ProseMirror table {
+  :is(.ProseMirror, wg-content) table {
     margin-block: var(--meowdown-block-padding);
     width: 100%;
     overflow: hidden;
@@ -882,12 +845,12 @@
   /* An unbreakable token (an email in code, a URL) sets its column's
    * min-content width and would push the table wider than the editor, so let
    * it break anywhere. */
-  .ProseMirror :is(td, th) :is(code, .md-link, .md-link-uri) {
+  :is(.ProseMirror, wg-content) :is(td, th) :is(code, .md-link, .md-link-uri) {
     overflow-wrap: anywhere;
   }
 
-  .ProseMirror td,
-  .ProseMirror th {
+  :is(.ProseMirror, wg-content) td,
+  :is(.ProseMirror, wg-content) th {
     box-sizing: border-box;
     padding: 0.4rem 0.75rem;
     border: 1px solid var(--meowdown-table-border);
@@ -895,41 +858,41 @@
     text-align: left;
   }
 
-  .ProseMirror th {
+  :is(.ProseMirror, wg-content) th {
     font-weight: 600;
     color: var(--meowdown-heading);
     background: var(--meowdown-table-header-bg);
   }
 
-  .ProseMirror td[data-align='center'],
-  .ProseMirror th[data-align='center'] {
+  :is(.ProseMirror, wg-content) td[data-align='center'],
+  :is(.ProseMirror, wg-content) th[data-align='center'] {
     text-align: center;
   }
 
-  .ProseMirror td[data-align='right'],
-  .ProseMirror th[data-align='right'] {
+  :is(.ProseMirror, wg-content) td[data-align='right'],
+  :is(.ProseMirror, wg-content) th[data-align='right'] {
     text-align: right;
   }
 
   /* A selected table draws its outline over its outer border, and tints every
    * cell instead of the table: header cells paint their own background over
    * the table's. */
-  .ProseMirror table.ProseMirror-selectednode {
+  :is(.ProseMirror, wg-content) table.wg-selected-node {
     outline-offset: -1px;
     background: none;
   }
 
   /* A one-color gradient is an image layer, so the tint paints over a cell's
    * own `background-color` (the header fill) instead of replacing it. */
-  .ProseMirror table.ProseMirror-selectednode :is(td, th),
-  .ProseMirror .selectedCell {
+  :is(.ProseMirror, wg-content) table.wg-selected-node :is(td, th),
+  :is(.ProseMirror, wg-content) .wg-selected-cell {
     background-image: linear-gradient(
       var(--meowdown-node-selection),
       var(--meowdown-node-selection)
     );
   }
 
-  .ProseMirror .selectedCell {
+  :is(.ProseMirror, wg-content) .wg-selected-cell {
     caret-color: transparent;
   }
 
@@ -937,71 +900,59 @@
    * cell selection is a rectangle, so a side is an edge when its neighbor
    * there is missing or unselected. `double` wins the collapsed-border
    * conflict against the neighbor's solid border. */
-  .ProseMirror tr > .selectedCell:first-child,
-  .ProseMirror :not(.selectedCell) + .selectedCell {
+  :is(.ProseMirror, wg-content) tr > .wg-selected-cell:first-child,
+  :is(.ProseMirror, wg-content) :not(.wg-selected-cell) + .wg-selected-cell {
     border-inline-start: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror tr > .selectedCell:last-child,
-  .ProseMirror .selectedCell:has(+ :not(.selectedCell)) {
+  :is(.ProseMirror, wg-content) tr > .wg-selected-cell:last-child,
+  :is(.ProseMirror, wg-content) .wg-selected-cell:has(+ :not(.wg-selected-cell)) {
     border-inline-end: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror :is(tr:first-child, tr:not(:has(.selectedCell)) + tr) > .selectedCell {
+  :is(.ProseMirror, wg-content)
+    :is(tr:first-child, tr:not(:has(.wg-selected-cell)) + tr)
+    > .wg-selected-cell {
     border-top: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror tr:not(:has(+ tr > .selectedCell)) > .selectedCell {
+  :is(.ProseMirror, wg-content) tr:not(:has(+ tr > .wg-selected-cell)) > .wg-selected-cell {
     border-bottom: 1px double var(--meowdown-node-outline);
   }
 
   /* ---------------------------------------------------------------------------
    * Selection
    * ------------------------------------------------------------------------- */
-  .ProseMirror ::selection {
+  :is(.ProseMirror, wg-content) ::selection {
     background: var(--meowdown-selection);
   }
 
-  .ProseMirror .prosekit-virtual-selection {
-    background: var(--meowdown-selection);
-  }
-
-  /* prosemirror-view adds `ProseMirror-hideselection` whenever the selection is
-   * not "visible" (a node selection). */
-  .ProseMirror.ProseMirror-hideselection {
-    caret-color: transparent;
-  }
-
-  .ProseMirror.ProseMirror-hideselection ::selection {
-    background: transparent;
-  }
-
-  /* Node selection (e.g. from the block handle): thin outline + faint wash,
-   * replacing prosemirror-view's stock blue outline. */
-  .ProseMirror .ProseMirror-selectednode {
+  :is(.ProseMirror, wg-content) .wg-selected-node {
     border-radius: 2px;
     outline: 1px solid var(--meowdown-node-outline);
     background: var(--meowdown-node-selection);
   }
 
-  .ProseMirror pre.ProseMirror-selectednode {
+  :is(.ProseMirror, wg-content) pre.wg-selected-node {
     border-radius: 0.6rem;
   }
 
   /* While dragging via the block handle, keep only the outline on the
    * source block so it does not sit tinted under the drag preview. */
-  .ProseMirror.prosekit-dragging .ProseMirror-selectednode {
+  .meowdown:has([data-dragging]) wg-content .wg-selected-node {
     background: transparent;
   }
 
-  .ProseMirror.prosekit-dragging :is(table.ProseMirror-selectednode :is(td, th), .selectedCell) {
+  .meowdown:has([data-dragging])
+    wg-content
+    :is(table.wg-selected-node :is(td, th), .wg-selected-cell) {
     background-image: none;
   }
 
   /* ---------------------------------------------------------------------------
    * Tags (`#tag`)
    * ------------------------------------------------------------------------- */
-  .ProseMirror .md-tag {
+  :is(.ProseMirror, wg-content) .md-tag {
     padding: 2px 6px;
     border-radius: 6px;
     background: color-mix(in oklab, var(--meowdown-accent) 10%, transparent);
@@ -1015,15 +966,15 @@
    * ------------------------------------------------------------------------- */
 
   /* The cards are the atom previews whose text is meant to be selected. */
-  .ProseMirror .md-image-view-preview meowdown-embed-x,
-  .ProseMirror .md-image-view-preview meowdown-embed-youtube {
+  :is(.ProseMirror, wg-content) .md-image-view-preview meowdown-embed-x,
+  :is(.ProseMirror, wg-content) .md-image-view-preview meowdown-embed-youtube {
     -webkit-user-select: text;
     user-select: text;
   }
 
   /* The X card sizes itself; a `max-width` here would override its own
    * `max-width: 100%` and let it overflow a narrow editor. */
-  .ProseMirror .md-image-view-preview meowdown-embed-youtube {
+  :is(.ProseMirror, wg-content) .md-image-view-preview meowdown-embed-youtube {
     display: block;
     max-width: 550px;
   }
@@ -1031,8 +982,8 @@
   /* The card's poster is absolutely positioned, so nothing gives the
    * shrink-to-fit preview an intrinsic width. `MarkdownView` renders the card
    * without the resizable root and writes a persisted width as inline style. */
-  .ProseMirror .md-image-view-preview:has(> .md-embed-resizable:not([data-width])),
-  .ProseMirror .md-image-view-preview:has(> meowdown-embed-youtube:not([style])) {
+  :is(.ProseMirror, wg-content) .md-image-view-preview:has(> .md-embed-resizable:not([data-width])),
+  :is(.ProseMirror, wg-content) .md-image-view-preview:has(> meowdown-embed-youtube:not([style])) {
     width: 550px;
   }
 
@@ -1041,7 +992,7 @@
    * width when nothing is persisted) and the card fills it. The card's height
    * is its content's, so the height the root writes while dragging is
    * overridden. */
-  .ProseMirror .md-embed-resizable {
+  :is(.ProseMirror, wg-content) .md-embed-resizable {
     position: relative;
     display: block;
     /* New stacking context so the handle's `mix-blend-mode` mixes only with the
@@ -1052,24 +1003,18 @@
     height: auto !important;
   }
 
-  .ProseMirror .md-embed-resizable meowdown-embed-youtube {
+  :is(.ProseMirror, wg-content) .md-embed-resizable meowdown-embed-youtube {
     width: 100%;
     max-width: none;
   }
 
   /* The resize handle tracks pointer moves on `window`; a cross-origin player
    * iframe would swallow them mid-drag, so mute it while resizing. */
-  .ProseMirror .md-embed-resizable[data-resizing] iframe {
+  :is(.ProseMirror, wg-content) .md-embed-resizable[data-resizing] iframe {
     pointer-events: none;
   }
 
-  /* ---------------------------------------------------------------------------
-   * Placeholder text for empty blocks (ProseKit's definePlaceholder)
-   * ------------------------------------------------------------------------- */
-  .ProseMirror .prosekit-placeholder::before {
-    content: attr(data-placeholder);
-    float: left;
-    height: 0;
+  wg-content wg-placeholder {
     pointer-events: none;
     color: var(--meowdown-placeholder, var(--meowdown-muted));
   }
@@ -1077,14 +1022,14 @@
   /* ---------------------------------------------------------------------------
    * Markdown syntax characters (`md-mark`) and link URIs
    * ------------------------------------------------------------------------- */
-  .ProseMirror .md-mark {
+  :is(.ProseMirror, wg-content) .md-mark {
     color: var(--meowdown-mark);
     opacity: 0.7;
   }
 
   /* The URL of a link/image, and a link title */
-  .ProseMirror .md-link-uri,
-  .ProseMirror .md-link-title {
+  :is(.ProseMirror, wg-content) .md-link-uri,
+  :is(.ProseMirror, wg-content) .md-link-title {
     color: var(--meowdown-accent);
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -1096,7 +1041,7 @@
    * range lookup. It is layout-only: `display: contents` keeps it out of the box
    * tree, so it never affects flow or an inner image mark view, while still being a
    * real element a `.show` decoration can land inside. */
-  .ProseMirror .md-pack {
+  :is(.ProseMirror, wg-content) .md-pack {
     display: contents;
   }
 
@@ -1107,7 +1052,7 @@
    * virtual caret. A plain inline box (not an atomic inline-block) restores
    * caret-color resolution without changing wrapping or decoration
    * propagation. */
-  .ProseMirror .md-pack[data-key='noLink'] {
+  :is(.ProseMirror, wg-content) .md-pack[data-key='noLink'] {
     display: inline;
   }
 
@@ -1115,8 +1060,8 @@
    * leaving the box tree (display: none): the caret, click hit-testing, native
    * deletion, and scrolling all assume the text has a box. letter-spacing is
    * zeroed defensively; the current -0.01em is em-based and already collapses. */
-  .ProseMirror[data-mark-mode='hide'],
-  .ProseMirror[data-mark-mode='focus'] {
+  :is(.ProseMirror, wg-content)[data-mark-mode='hide'],
+  :is(.ProseMirror, wg-content)[data-mark-mode='focus'] {
     .md-mark,
     .md-link-uri,
     .md-link-title {
@@ -1130,8 +1075,8 @@
   /* Hide mode is included because math is its one revealable unit: the
    * decoration logic only ever emits `.show` inside a math pack there, so
    * ordinary syntax still never reveals in hide mode. */
-  .ProseMirror[data-mark-mode='focus'],
-  .ProseMirror[data-mark-mode='hide'] {
+  :is(.ProseMirror, wg-content)[data-mark-mode='focus'],
+  :is(.ProseMirror, wg-content)[data-mark-mode='hide'] {
     .md-mark,
     .md-link-uri,
     .md-link-title {
@@ -1144,7 +1089,7 @@
   }
 
   /* atom marks (image, wikilink) */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     .md-atom-view {
       display: contents;
     }
@@ -1160,6 +1105,11 @@
 
       -webkit-user-select: none;
       user-select: none;
+    }
+
+    [data-md-preview]:has(+ [data-md-selected]) {
+      outline: 2px solid var(--meowdown-node-outline);
+      outline-offset: 2px;
     }
 
     .md-atom-view:has(.md-atom-selected) {
@@ -1190,30 +1140,30 @@
    * preview beside it. A match inside an ordinary hidden run (a link
    * destination, a link title, math source) instead reveals itself while it is
    * active, through the same `.show` class focus mode uses. */
-  .ProseMirror {
-    .ProseMirror-search-match {
+  :is(.ProseMirror, wg-content) {
+    [data-search-match] {
       border-radius: 2px;
       background: var(--meowdown-find-match);
       box-decoration-break: clone;
       -webkit-box-decoration-break: clone;
     }
 
-    .ProseMirror-active-search-match {
+    [data-search-match='active'] {
       background: var(--meowdown-find-match-active);
     }
 
-    .md-atom-view:has(.ProseMirror-search-match) > .md-atom-view-preview {
+    [data-md-preview]:has(+ [data-md-source] [data-search-match]) {
       border-radius: 2px;
       box-shadow: 0 0 0 2px var(--meowdown-find-match);
     }
 
-    .md-atom-view:has(.ProseMirror-active-search-match) > .md-atom-view-preview {
+    [data-md-preview]:has(+ [data-md-source] [data-search-match='active']) {
       box-shadow: 0 0 0 2px var(--meowdown-find-match-active);
     }
   }
 
   /* inline math */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     .md-math-view {
       display: contents;
     }
@@ -1231,8 +1181,8 @@
    * The `.show` reveal decoration (caret inside the unit) flips it back:
    * source visible, preview gone. Show mode keeps the source and never
    * renders the preview. */
-  .ProseMirror[data-mark-mode='hide'],
-  .ProseMirror[data-mark-mode='focus'] {
+  :is(.ProseMirror, wg-content)[data-mark-mode='hide'],
+  :is(.ProseMirror, wg-content)[data-mark-mode='focus'] {
     .md-math-view:not(:has(.show)) {
       .md-math-view-content {
         font-size: 0;
@@ -1247,7 +1197,7 @@
   }
 
   /* image */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     .md-image-view {
       max-width: 100%;
       margin-left: 2px;
@@ -1283,7 +1233,8 @@
     .md-embed-menu-button {
       position: absolute;
       top: 0.5rem;
-      right: 0.5rem;
+      right: min(0.5rem, 5%);
+      max-width: 36%;
       z-index: 1;
       display: flex;
       opacity: 0;
@@ -1291,6 +1242,7 @@
       transition: opacity 100ms ease-out;
     }
 
+    .md-image-view-preview:has(+ [data-md-selected]) .md-embed-menu-button,
     .md-image-view-preview:hover .md-embed-menu-button,
     .md-atom-view:has(.md-atom-selected) .md-embed-menu-button,
     .md-embed-menu-button[aria-expanded='true'] {
@@ -1368,7 +1320,7 @@
   }
 
   /* file pill */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     .md-file-view {
       max-width: 100%;
       margin-left: 2px;
@@ -1415,7 +1367,7 @@
   }
 
   /* wikilink */
-  .ProseMirror {
+  :is(.ProseMirror, wg-content) {
     /* A plain inline, not the shared inline-block in .md-atom-view-preview */
     .md-wikilink-view-preview.md-atom-view-preview {
       display: inline;
@@ -1443,5 +1395,50 @@
         background: var(--meowdown-selection);
       }
     }
+  }
+}
+
+wordgard-editor:has(> wg-scroller > wg-content.meowdown-content) {
+  border: none;
+
+  &.wg-focused {
+    outline: none;
+  }
+
+  & wg-cursor.wg-cursor-v {
+    border-left-color: var(--meowdown-caret) !important;
+    border-left-width: 2px;
+    margin-left: -1px;
+    scale: 1 1.2;
+  }
+}
+
+wg-scroller > wg-content.meowdown-content {
+  min-width: 0;
+  padding: revert-layer;
+  white-space: revert-layer;
+  overflow-wrap: revert-layer;
+  word-break: normal;
+
+  & table {
+    table-layout: auto;
+  }
+
+  & :is(td, th) {
+    padding: revert-layer;
+    border: revert-layer;
+    text-align: revert-layer;
+  }
+
+  & .wg-selected-node {
+    outline: revert-layer;
+  }
+
+  & :is(.wg-selected-cell, .wg-selected-table) {
+    background: revert-layer;
+  }
+
+  & [data-list-kind='task'] > .list-marker {
+    display: flex;
   }
 }

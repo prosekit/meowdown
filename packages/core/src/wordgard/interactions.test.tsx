@@ -1,3 +1,5 @@
+import '../style.css'
+
 import '../testing/locator.ts'
 
 import { expect, it, vi } from 'vitest'

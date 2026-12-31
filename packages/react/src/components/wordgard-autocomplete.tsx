@@ -155,7 +155,7 @@ export function AutocompleteMenu({
   const [active, setActive] = useState(0)
   const popupRef = useRef<HTMLDivElement>(null)
   const anchor = useMemo(
-    () => match && getVirtualElementFromRange(editor, { from: match.to, to: match.to }),
+    () => match && getVirtualElementFromRange(editor, { from: match.from, to: match.from }),
     [editor, match],
   )
   function choose(row: MenuRow) {
@@ -225,12 +225,15 @@ export function AutocompleteMenu({
         if (!open) close()
       }}
     >
-      <Popover.Portal>
+      <Popover.Portal container={editor.dom.parentElement}>
         <Popover.Positioner
           className={styles.Positioner}
           anchor={anchor}
           side="bottom"
-          sideOffset={4}
+          sideOffset={8}
+          align="start"
+          alignOffset={-4}
+          collisionPadding={8}
           collisionBoundary={boundary}
           style={{ maxHeight: 'var(--available-height)' }}
         >

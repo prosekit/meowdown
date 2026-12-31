@@ -287,50 +287,29 @@ const listRule = InputRule.define({
 const listShape = Decoration.Tag.shape(ListItem, (tag) => {
   const { kind, marker, checked, collapsed, order } = tag.param
   const attrs: Record<string, string> = { 'data-list-kind': kind, role: 'listitem' }
-  if (collapsed) attrs['data-collapsed'] = 'true'
-  if (kind === 'ordered' && order != null)
-    attrs.style = 'counter-reset: meowdown-item ' + (order - 1)
-  const target: Record<string, string> = { 'data-testid': 'list-marker', contenteditable: 'false' }
+  if (collapsed) attrs['data-list-collapsed'] = ''
+  if (marker) attrs['data-list-marker'] = marker
+  if (checked) attrs['data-list-checked'] = ''
+  if (kind === 'ordered' && order != null) attrs.style = '--meowdown-order: ' + order
+  const target: Record<string, string> = {
+    class: 'list-marker',
+    'data-testid': 'list-marker',
+    contenteditable: 'false',
+  }
   if (kind === 'task') {
     target.role = 'checkbox'
     target['aria-checked'] = String(checked)
     target['data-shape'] = marker === '+' ? 'circle' : 'square'
   }
-  if (kind === 'ordered') target['data-suffix'] = marker === ')' ? ')' : '.'
-  const glyph = kind === 'bullet' ? (collapsed ? '▸' : '•') : kind === 'task' && checked ? '✓' : ''
   return Elt.mk('div', attrs, [
-    Elt.mk('span', target, [glyph]),
-    Elt.mk('div', { 'data-list-content': '' }, [0]),
+    Elt.mk('span', target, []),
+    Elt.mk('div', { class: 'list-content', 'data-list-content': '' }, [0]),
   ])
 })
 
 const listTheme = Wordgard.theme({
-  '[data-list-kind]': { position: 'relative', paddingInlineStart: '1.6em' },
-  '[data-list-kind="ordered"]': { counterIncrement: 'meowdown-item' },
-  '[data-list-kind="ordered"]:not([data-list-kind="ordered"] + [data-list-kind])': {
-    counterReset: 'meowdown-item',
-  },
-  '[data-testid="list-marker"]': {
-    position: 'absolute',
-    insetInlineStart: '0',
-    top: '0',
-    width: '1.35em',
-    textAlign: 'center',
-    cursor: 'pointer',
-    userSelect: 'none',
-    WebkitUserSelect: 'none',
-  },
-  '[data-suffix]::before': { content: 'counter(meowdown-item) attr(data-suffix)' },
-  '[data-shape]': {
-    border: '1px solid currentColor',
-    borderRadius: '0.2em',
-    height: '1em',
-    width: '1em',
-    lineHeight: '1em',
-    marginTop: '0.22em',
-  },
-  '[data-shape="circle"]': { borderRadius: '50%' },
-  '[data-collapsed] > [data-list-content] > :not(:first-child)': { display: 'none' },
+  '[data-list-collapsed] > [data-list-content] > :not(:first-child)': { display: 'none' },
+  '[data-testid="list-marker"]': { display: 'inline-block', width: '1lh', height: '1lh' },
 })
 
 const listClicks = Wordgard.domEventHandler('mousedown', (event, editor) => {

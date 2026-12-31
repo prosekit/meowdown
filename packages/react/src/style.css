@@ -3,6 +3,8 @@
   flex-direction: column;
   flex: 1 0 auto;
 
+  > div:has(> wordgard-editor),
+  wordgard-editor,
   .ProseMirror {
     flex: 1 0 auto;
   }
