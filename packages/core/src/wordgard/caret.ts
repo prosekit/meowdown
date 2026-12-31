@@ -146,6 +146,13 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (transaction.docChanged) updateReferences(transaction)
       const selection = transaction.newSelection
       if (
+        !transaction.docChanged &&
+        !transaction.selection &&
+        !selection.eq(transaction.startState.selection)
+      ) {
+        return { sequential: true, selection: transaction.startState.selection }
+      }
+      if (
         !(selection instanceof GardSelection.Text) ||
         transaction.isUserEvent('input.type.compose') ||
         (!transaction.docChanged && selection.eq(transaction.startState.selection)) ||

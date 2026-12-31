@@ -86,3 +86,9 @@ it('preserves a search match within hidden wikilink syntax', () => {
   }).newSelection
   expect([selection.anchor, selection.head]).toEqual([3, 6])
 })
+
+it('preserves a backward selection during focus updates', () => {
+  const state = setupCaret('Cat').update({ selection: { anchor: 4, head: 2 } }).state
+  const { selection } = state.update({}).state
+  expect([selection.anchor, selection.head]).toEqual([4, 2])
+})
