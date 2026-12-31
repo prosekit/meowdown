@@ -19,7 +19,9 @@ interface PressedClick {
   readonly doc: Plot.Doc
 }
 
-const pressedClicks = new WeakMap<Wordgard, PressedClick>()
+interface ClickRecognizer extends Wordgard.Plugin.Value {
+  pressed: PressedClick | undefined
+}
 
 function getEventPos(view: Wordgard, event: MouseEvent): number {
   return view.posAtCoords({ x: event.clientX, y: event.clientY }).pos
@@ -28,39 +30,42 @@ function getEventPos(view: Wordgard, event: MouseEvent): number {
 // The mark under the pointer can render again between `mousedown` and
 // `mouseup`, and then the browser sends `click` to a common ancestor. So the
 // click is recognized from `mouseup`, whose target is the current element.
-const clickRecognizer: GardState.Extension = [
-  /* @__PURE__ */ Wordgard.domEventObserver('mousedown', (_event, view) => {
-    pressedClicks.delete(view)
-  }),
-  // The lowest precedence sees only a `mousedown` that no other handler consumed.
-  /* @__PURE__ */ GardState.prec.lowest(
-    /* @__PURE__ */ Wordgard.domEventHandler('mousedown', (event, view) => {
-      if (event.button === 0 && event.detail <= 1) {
-        pressedClicks.set(view, {
-          x: event.clientX,
-          y: event.clientY,
-          pos: getEventPos(view, event),
-          doc: view.state.doc,
-        })
-      }
-      return false
+const clickRecognizer = /* @__PURE__ */ Wordgard.Plugin.define(
+  (): ClickRecognizer => ({ pressed: undefined }),
+  (plugin) => [
+    plugin.eventObserver('mousedown', (_event, _view, recognizer) => {
+      recognizer.pressed = undefined
     }),
-  ),
-  /* @__PURE__ */ Wordgard.domEventHandler('mouseup', (event, view) => {
-    const pressed = pressedClicks.get(view)
-    pressedClicks.delete(view)
-    if (
-      !pressed ||
-      event.button !== 0 ||
-      Math.abs(event.clientX - pressed.x) > MAX_CLICK_DISTANCE_PX ||
-      Math.abs(event.clientY - pressed.y) > MAX_CLICK_DISTANCE_PX
-    ) {
-      return false
-    }
-    const pos = view.state.doc === pressed.doc ? pressed.pos : getEventPos(view, event)
-    return view.state.facet(clickHandlers).some((handler) => handler(view, pos, event))
-  }),
-]
+    // The lowest precedence sees only a `mousedown` that no other handler consumed.
+    GardState.prec.lowest(
+      plugin.eventHandler('mousedown', (event, view, recognizer) => {
+        if (event.button === 0 && event.detail <= 1) {
+          recognizer.pressed = {
+            x: event.clientX,
+            y: event.clientY,
+            pos: getEventPos(view, event),
+            doc: view.state.doc,
+          }
+        }
+        return false
+      }),
+    ),
+    plugin.eventHandler('mouseup', (event, view, recognizer) => {
+      const { pressed } = recognizer
+      recognizer.pressed = undefined
+      if (
+        !pressed ||
+        event.button !== 0 ||
+        Math.abs(event.clientX - pressed.x) > MAX_CLICK_DISTANCE_PX ||
+        Math.abs(event.clientY - pressed.y) > MAX_CLICK_DISTANCE_PX
+      ) {
+        return false
+      }
+      const pos = view.state.doc === pressed.doc ? pressed.pos : getEventPos(view, event)
+      return view.state.facet(clickHandlers).some((handler) => handler(view, pos, event))
+    }),
+  ],
+)
 
 const clickHandlers: GardState.Facet<ClickHandler> =
   /* @__PURE__ */ GardState.Facet.define<ClickHandler>({ name: 'meowdown-click' })
@@ -69,7 +74,7 @@ const clickHandlers: GardState.Facet<ClickHandler> =
  * Call `handler` for every single click in the editor content.
  */
 export function defineClickHandler(handler: ClickHandler): GardState.Extension {
-  return [clickRecognizer, clickHandlers.of(handler)]
+  return [clickRecognizer.extension, clickHandlers.of(handler)]
 }
 
 export interface MarkClickConfig<Payload> {

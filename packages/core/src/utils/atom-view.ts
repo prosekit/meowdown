@@ -1,10 +1,9 @@
 import { isElementLike } from '@ocavue/utils'
 import { Decoration, Widget, Wordgard } from 'wordgard/editor'
-import { GardState, type Transaction } from 'wordgard/state'
+import { GardState } from 'wordgard/state'
 
 import { ATOM_VIEW_CLASS, ATOM_VIEW_PREVIEW_CLASS } from '../class-names.ts'
-import { getEditorConfig } from '../extensions/editor-config.ts'
-import { getTextblockNodeChunks } from '../extensions/inline-mark-plugin.ts'
+import { forEachTextblockChunks, getParsedRanges } from '../extensions/inline-mark-plugin.ts'
 import type { InlineMark } from '../extensions/inline-mark.ts'
 import { getChunksAround } from '../extensions/inline-query.ts'
 import type { MarkChunk } from '../extensions/mark-chunk.ts'
@@ -99,23 +98,10 @@ export interface AtomViewSpec<Attrs extends object> {
   propagateEvent?: (event: Event) => boolean
 }
 
-const unitCache = new WeakMap<readonly MarkChunk[], Map<MarkName, readonly AtomUnit[]>>()
-
 /**
  * The units of `name` in one textblock, with offsets from its content start.
  * Two equal adjacent units stay apart, because their `mdPack` marks differ.
  */
-function getAtomUnits(chunks: readonly MarkChunk[], name: MarkName): readonly AtomUnit[] {
-  let byName = unitCache.get(chunks)
-  if (!byName) {
-    byName = new Map<MarkName, readonly AtomUnit[]>()
-    unitCache.set(chunks, byName)
-  }
-  let units = byName.get(name)
-  if (!units) byName.set(name, (units = collectAtomUnits(chunks, name)))
-  return units
-}
-
 function collectAtomUnits(chunks: readonly MarkChunk[], name: MarkName): readonly AtomUnit[] {
   const units: Array<{ from: number; to: number; mark: InlineMark }> = []
   let previousPack: InlineMark | undefined
@@ -144,7 +130,7 @@ export function getAtomUnitAt(state: GardState, pos: number, name: MarkName): At
   const around = getChunksAround(state, pos)
   if (!around) return undefined
   const offset = pos - around.start
-  const units = getAtomUnits(around.chunks, name)
+  const units = collectAtomUnits(around.chunks, name)
   const unit = units.findLast((item) => item.from <= offset && offset <= item.to)
   return unit && { from: unit.from + around.start, to: unit.to + around.start, mark: unit.mark }
 }
@@ -187,22 +173,16 @@ export function getAtomViewSourcePos(view: Wordgard, element: Element): number |
   return view.contentDOM.contains(element) ? view.posAtDOM(element, 0) : undefined
 }
 
-/**
- * The preview of one unit. Every value for the same preview element shares one
- * `key`, so the editor keeps that element while the attributes change.
- */
-interface PreviewValue {
-  readonly key: object
-  readonly mark: InlineMark
+interface TextblockContent {
+  readonly chunks: readonly MarkChunk[]
 }
 
-interface AtomViewState {
-  readonly previews: Decoration.Point.Set
-  readonly wrappers: Decoration.Range.Set
-  /**
-   * The previews that got new attributes in the last change.
-   */
-  readonly updated: readonly PreviewValue[]
+/**
+ * A part of the document with the content of its textblocks. `start` is the
+ * document position of the textblock content.
+ */
+interface TextblockRange extends PositionRange {
+  readonly add: ReadonlyArray<[content: TextblockContent, start: number]>
 }
 
 interface MountedPreview<Attrs extends object> {
@@ -210,65 +190,37 @@ interface MountedPreview<Attrs extends object> {
   readonly preview: AtomPreview<Attrs>
 }
 
-/**
- * The textblocks that `transaction` touched, as sorted ranges in the new document.
- */
-function getChangedTextblockRanges(transaction: Transaction): PositionRange[] {
-  const ranges: PositionRange[] = []
-  const { changes, newDoc, startState } = transaction
-  changes.iterChangedRanges((_fromA, toA, fromB, toB) => {
-    let from = fromB
-    let to = toB
-    // A textblock whose opening token was replaced can lose its inline marks.
-    const oldTextblock = startState.doc.resolve(toA).textblockParent
-    if (oldTextblock) to = Math.max(to, changes.mapPos(oldTextblock.end, 1))
-    newDoc.iterate(fromB, toB, (node, position) => {
-      if (!node.isPlot) return false
-      if (!node.isTextblock) return true
-      from = Math.min(from, position)
-      to = Math.max(to, position + node.length)
-      return false
-    })
-    const last = ranges.at(-1)
-    if (last && last.to >= from) last.to = Math.max(last.to, to)
-    else ranges.push({ from, to })
-  })
-  return ranges
+interface PreviewElement<Attrs extends object> extends HTMLElement {
+  mountedPreview?: MountedPreview<Attrs>
 }
 
 /**
- * Visit the chunks of every textblock that touches the range. `start` is the
- * document position of the textblock content.
+ * One preview across the changes of its attributes. The editor keeps the
+ * preview element while the key stays the same.
  */
-function forEachTextblock(
-  state: GardState,
-  { from, to }: PositionRange,
-  visit: (chunks: readonly MarkChunk[], start: number) => void,
-): void {
-  state.doc.iterate(from, to, (node, position, parent, index) => {
-    if (!node.isPlot) return false
-    if (!node.isTextblock) return true
-    visit(getTextblockNodeChunks(state, node, parent, index), position + 1)
-    return false
-  })
+interface PreviewKey<Attrs extends object> {
+  /**
+   * The elements of this preview that are in a document, one for each editor.
+   */
+  readonly elements: Set<PreviewElement<Attrs>>
 }
 
-/**
- * The textblocks that `transaction` parsed again without a document change, as
- * sorted ranges.
- */
-function getRestyledTextblockRanges({ startState, state }: Transaction): PositionRange[] {
-  const ranges: PositionRange[] = []
-  state.doc.iterate((node, position, parent, index) => {
-    if (!node.isPlot) return false
-    if (!node.isTextblock) return true
-    const previous = getTextblockNodeChunks(startState, node, parent, index)
-    if (getTextblockNodeChunks(state, node, parent, index) !== previous) {
-      ranges.push({ from: position, to: position + node.length })
-    }
-    return false
-  })
-  return ranges
+interface PreviewValue<Attrs extends object> {
+  readonly key: PreviewKey<Attrs>
+  readonly mark: InlineMark
+}
+
+type PreviewDecoration<Attrs extends object> = Decoration.Point & {
+  readonly previewValue: PreviewValue<Attrs>
+}
+
+interface AtomViewState<Attrs extends object> {
+  readonly previews: Decoration.Point.Set
+  readonly wrappers: Decoration.Range.Set
+  /**
+   * The previews that got new attributes in the last change.
+   */
+  readonly updated: ReadonlyArray<PreviewValue<Attrs>>
 }
 
 /**
@@ -291,38 +243,39 @@ function getRestyledTextblockRanges({ startState, state }: Transaction): Positio
 export function defineAtomView<Attrs extends object>(
   spec: AtomViewSpec<Attrs>,
 ): GardState.Extension {
-  const mountedByView = new WeakMap<Wordgard, WeakMap<object, MountedPreview<Attrs>>>()
-  const previewByElement = new WeakMap<Element | Text, AtomPreview<Attrs>>()
-
-  const widget = Widget.define<PreviewValue>({
-    render: (value, view) => {
+  const widget = Widget.define<PreviewValue<Attrs>>({
+    render: ({ mark }, view) => {
       let preview: AtomPreview<Attrs>
       try {
-        preview = spec.render(value.mark.attrs as Attrs, view)
+        preview = spec.render(mark.attrs as Attrs, view)
       } catch (error) {
         reportError(error)
         return document.createElement('span')
       }
-      let mounted = mountedByView.get(view)
-      if (!mounted) mountedByView.set(view, (mounted = new WeakMap()))
-      mounted.set(value.key, { mark: value.mark, preview })
-      previewByElement.set(preview.dom, preview)
-      return preview.dom
+      const element: PreviewElement<Attrs> = preview.dom
+      element.mountedPreview = { mark, preview }
+      return element
     },
     eq: (left, right) => left.key === right.key,
-    connect: (_value, element) => runGuarded(() => previewByElement.get(element)?.connect?.()),
-    disconnect: (_value, element) => {
-      runGuarded(() => previewByElement.get(element)?.disconnect?.())
+    connect: ({ key }, node) => {
+      const element = node as PreviewElement<Attrs>
+      key.elements.add(element)
+      runGuarded(() => element.mountedPreview?.preview.connect?.())
+    },
+    disconnect: ({ key }, node) => {
+      const element = node as PreviewElement<Attrs>
+      key.elements.delete(element)
+      runGuarded(() => element.mountedPreview?.preview.disconnect?.())
     },
     propagateEvent: spec.propagateEvent ?? true,
   })
 
-  const valueByDecoration = new WeakMap<Decoration.Point, PreviewValue>()
-
-  const createPreviewDecoration = (value: PreviewValue): Decoration.Point => {
-    const decoration = Decoration.Point.widget(widget.of(value), { side: 1, trackMode: undefined })
-    valueByDecoration.set(decoration, value)
-    return decoration
+  const createPreviewDecoration = (previewValue: PreviewValue<Attrs>): PreviewDecoration<Attrs> => {
+    const decoration = Decoration.Point.widget(widget.of(previewValue), {
+      side: 1,
+      trackMode: undefined,
+    })
+    return Object.assign(decoration, { previewValue })
   }
 
   // Wordgard renders adjacent wrappers with equal attributes as one element.
@@ -345,29 +298,28 @@ export function defineAtomView<Attrs extends object>(
     scope: 'all',
   })
 
-  // Replace the decorations in `ranges`. `value` is already mapped to the
-  // document of `state`.
+  // Replace the decorations in `ranges`. `value` is already mapped to the new
+  // document.
   const rebuild = (
-    value: AtomViewState,
-    state: GardState,
-    ranges: readonly PositionRange[],
-  ): AtomViewState => {
-    const previews: Array<[Decoration.Point, number]> = []
+    value: AtomViewState<Attrs>,
+    ranges: readonly TextblockRange[],
+  ): AtomViewState<Attrs> => {
+    const previews: Array<[PreviewDecoration<Attrs>, number]> = []
     const wrappers: Array<[Decoration.Range, number, number]> = []
-    const updated: PreviewValue[] = []
+    const updated: Array<PreviewValue<Attrs>> = []
 
     for (const range of ranges) {
-      const previous = new Map<number, Decoration.Point>()
+      const previous = new Map<number, PreviewDecoration<Attrs>>()
       const cursor = value.previews.cursor(range.from)
       while (cursor.value && cursor.from <= range.to) {
-        previous.set(cursor.from, cursor.value)
+        previous.set(cursor.from, cursor.value as PreviewDecoration<Attrs>)
         cursor.next()
       }
 
-      forEachTextblock(state, range, (chunks, start) => {
+      for (const [{ chunks }, start] of range.add) {
         let slot = 0
         let previousEnd = -1
-        for (const unit of getAtomUnits(chunks, spec.name)) {
+        for (const unit of collectAtomUnits(chunks, spec.name)) {
           const from = unit.from + start
           const to = unit.to + start
           const pos = from + PREVIEW_OFFSET
@@ -382,7 +334,7 @@ export function defineAtomView<Attrs extends object>(
 
           const { mark } = unit
           const decoration = previous.get(pos)
-          const old = decoration && valueByDecoration.get(decoration)
+          const old = decoration?.previewValue
           if (decoration && old?.mark.eq(mark)) {
             previews.push([decoration, pos])
           } else if (old && spec.canUpdate?.(old.mark.attrs as Attrs, mark.attrs as Attrs)) {
@@ -390,24 +342,21 @@ export function defineAtomView<Attrs extends object>(
             updated.push(next)
             previews.push([createPreviewDecoration(next), pos])
           } else {
-            previews.push([createPreviewDecoration({ key: {}, mark }), pos])
+            previews.push([createPreviewDecoration({ key: { elements: new Set() }, mark }), pos])
           }
         }
-      })
+      }
     }
 
+    const replace = ranges.map(({ from, to }) => ({ from, to }))
     return {
-      previews: value.previews.modify({ replace: ranges, add: previews }),
-      wrappers: value.wrappers.modify({ replace: ranges, add: wrappers }),
+      previews: value.previews.modify({ replace, add: previews }),
+      wrappers: value.wrappers.modify({ replace, add: wrappers }),
       updated,
     }
   }
 
-  const getDocRange = (state: GardState): PositionRange => {
-    return { from: 0, to: state.doc.contentLength }
-  }
-
-  const field: GardState.Field<AtomViewState> = GardState.Field.define({
+  const field: GardState.Field<AtomViewState<Attrs>> = GardState.Field.define({
     name: `meowdown-atom-view-${spec.name}`,
     create: (state) => {
       const empty = {
@@ -415,25 +364,23 @@ export function defineAtomView<Attrs extends object>(
         wrappers: Decoration.Range.none,
         updated: [],
       }
-      return rebuild(empty, state, [getDocRange(state)])
+      const to = state.doc.contentLength
+      const add: Array<[content: TextblockContent, start: number]> = []
+      forEachTextblockChunks(state, 0, to, (chunks, start) => {
+        add.push([{ chunks }, start])
+      })
+      return rebuild(empty, [{ from: 0, to, add }])
     },
     update: (value, transaction) => {
-      const { state, startState, docChanged, changes } = transaction
-      // A configuration change or an effect can parse unchanged text again.
-      const isRestyled =
-        transaction.effects.length > 0 || getEditorConfig(state) !== getEditorConfig(startState)
-      if (!docChanged && !isRestyled) return value
-      const mapped = docChanged
-        ? {
-            previews: value.previews.map(changes),
-            wrappers: value.wrappers.map(changes),
-            updated: [],
-          }
-        : value
-      if (!isRestyled) return rebuild(mapped, state, getChangedTextblockRanges(transaction))
-      if (docChanged) return rebuild(mapped, state, [getDocRange(state)])
-      const ranges = getRestyledTextblockRanges(transaction)
-      return ranges.length > 0 || value.updated.length > 0 ? rebuild(value, state, ranges) : value
+      const { docChanged, changes } = transaction
+      const ranges = getParsedRanges(transaction)
+      if (!docChanged && ranges.length === 0) return value
+      const mapped = {
+        previews: value.previews.map(changes),
+        wrappers: value.wrappers.map(changes),
+        updated: [],
+      }
+      return rebuild(mapped, ranges)
     },
     provide: (self) => [
       Decoration.Point.source.of((state) => state.field(self).previews),
@@ -443,14 +390,14 @@ export function defineAtomView<Attrs extends object>(
 
   const updatePlugin = Wordgard.Plugin.define(() => ({
     update: ({ editor, transactions }) => {
-      const mounted = mountedByView.get(editor)
-      if (!mounted) return
       for (const transaction of transactions) {
         for (const { key, mark } of transaction.state.field(field, false)?.updated ?? []) {
-          const entry = mounted.get(key)
-          if (!entry || entry.mark === mark) continue
-          entry.mark = mark
-          runGuarded(() => entry.preview.update?.(mark.attrs as Attrs))
+          for (const element of key.elements) {
+            const mounted = element.mountedPreview
+            if (!mounted || mounted.mark === mark || !editor.contentDOM.contains(element)) continue
+            mounted.mark = mark
+            runGuarded(() => mounted.preview.update?.(mark.attrs as Attrs))
+          }
         }
       }
     },

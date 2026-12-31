@@ -1,7 +1,6 @@
 import { gfmParser, LEZER_NODE_IDS, type SyntaxNode } from '@meowdown/markdown'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
-
 import type { Node, Plot } from 'wordgard/doc'
 import type { Transaction } from 'wordgard/state'
 
@@ -17,7 +16,7 @@ export type ReferenceDefinitions = ReadonlyMap<string, ReferenceDefinition>
 
 export interface ReferenceDefinitionIndex {
   definitions: ReferenceDefinitions
-  nodes: ReadonlySet<Plot>
+  nodes: ReadonlyMap<Plot, ReferenceDefinition>
 }
 
 const MAX_DEFINITION_LENGTH = 1_024
@@ -84,23 +83,33 @@ function isDefinitionTextblock(node: Plot, parent: Plot | null, index: number): 
   return node.type === Paragraph.type && isDefinitionContainer(parent, index)
 }
 
-const definitionCache = new WeakMap<Plot, ReferenceDefinition | undefined>()
-
-function getDefinition(
-  node: Plot,
-  parent: Plot | null,
-  index: number,
-): ReferenceDefinition | undefined {
-  if (!isDefinitionTextblock(node, parent, index)) return
-  if (definitionCache.has(node)) return definitionCache.get(node)
-
-  const definition = parseReferenceDefinition(node.textContent())
-  definitionCache.set(node, definition)
-  return definition
+// Rejects most paragraphs without joining their text.
+function startsWithBracket(textblock: Plot): boolean {
+  const first = textblock.content.at(0)
+  if (!first?.isLeaf || !first.isText) return first != null
+  const text = (first.param as string).trimStart()
+  return text === '' || text.startsWith('[')
 }
 
 export function isReferenceDefinitionNode(node: Plot, parent: Plot | null, index: number): boolean {
-  return getDefinition(node, parent, index) != null
+  return (
+    isDefinitionTextblock(node, parent, index) &&
+    startsWithBracket(node) &&
+    parseReferenceDefinition(node.textContent()) != null
+  )
+}
+
+/**
+ * Like {@link isReferenceDefinitionNode}, for a node of the document that
+ * `definitionIndex` describes.
+ */
+export function isIndexedReferenceDefinition(
+  definitionIndex: ReferenceDefinitionIndex,
+  node: Plot,
+  parent: Plot | null,
+  index: number,
+): boolean {
+  return definitionIndex.nodes.has(node) && isDefinitionTextblock(node, parent, index)
 }
 
 function isOpaque(node: Node): boolean {
@@ -112,17 +121,25 @@ function isOpaque(node: Node): boolean {
   )
 }
 
-export function collectReferenceDefinitions(doc: Plot): ReferenceDefinitionIndex {
+/**
+ * Collect the definitions in `doc`. The nodes that `previous` already holds are
+ * not parsed again.
+ */
+export function collectReferenceDefinitions(
+  doc: Plot,
+  previous?: ReferenceDefinitionIndex,
+): ReferenceDefinitionIndex {
   const definitions = new Map<string, ReferenceDefinition>()
-  const nodes = new Set<Plot>()
+  const nodes = new Map<Plot, ReferenceDefinition>()
 
   doc.iterate((node, _position, parent, index) => {
     if (isOpaque(node) || !node.isPlot) return false
     if (!node.isTextblock) return true
+    if (!isDefinitionTextblock(node, parent, index) || !startsWithBracket(node)) return false
 
-    const definition = getDefinition(node, parent, index)
+    const definition = previous?.nodes.get(node) ?? parseReferenceDefinition(node.textContent())
     if (definition != null) {
-      nodes.add(node)
+      nodes.set(node, definition)
       if (!definitions.has(definition.key)) {
         definitions.set(definition.key, definition)
       }
@@ -133,7 +150,12 @@ export function collectReferenceDefinitions(doc: Plot): ReferenceDefinitionIndex
   return { definitions, nodes }
 }
 
-function rangeHasDefinitionCandidate(doc: Plot, from: number, to: number): boolean {
+function rangeHasDefinition(
+  doc: Plot,
+  from: number,
+  to: number,
+  isDefinition: (textblock: Plot) => boolean,
+): boolean {
   let found = false
   doc.iterate(
     Math.max(0, from - 1),
@@ -141,26 +163,26 @@ function rangeHasDefinitionCandidate(doc: Plot, from: number, to: number): boole
     (node, _position, parent, index) => {
       if (found || isOpaque(node) || !node.isPlot) return false
       if (!node.isTextblock) return true
-      if (
-        isDefinitionTextblock(node, parent, index) &&
-        (definitionCache.has(node)
-          ? definitionCache.get(node) != null
-          : mayBeReferenceDefinition(node.textContent()))
-      ) {
-        found = true
-      }
+      if (isDefinitionTextblock(node, parent, index) && isDefinition(node)) found = true
       return false
     },
   )
   return found
 }
 
-function transactionTouchesDefinitions(transaction: Transaction): boolean {
+function transactionTouchesDefinitions(
+  previous: ReferenceDefinitionIndex,
+  transaction: Transaction,
+): boolean {
   let touched = false
   transaction.changes.iterChangedRanges((oldStart, oldEnd, newStart, newEnd) => {
     touched ||=
-      rangeHasDefinitionCandidate(transaction.startState.doc, oldStart, oldEnd) ||
-      rangeHasDefinitionCandidate(transaction.newDoc, newStart, newEnd)
+      rangeHasDefinition(transaction.startState.doc, oldStart, oldEnd, (textblock) => {
+        return previous.nodes.has(textblock)
+      }) ||
+      rangeHasDefinition(transaction.newDoc, newStart, newEnd, (textblock) => {
+        return startsWithBracket(textblock) && mayBeReferenceDefinition(textblock.textContent())
+      })
   })
   return touched
 }
@@ -168,7 +190,7 @@ function transactionTouchesDefinitions(transaction: Transaction): boolean {
 function isSameIndex(left: ReferenceDefinitionIndex, right: ReferenceDefinitionIndex): boolean {
   if (left.nodes.size !== right.nodes.size) return false
   if (left.definitions.size !== right.definitions.size) return false
-  for (const node of left.nodes) {
+  for (const node of left.nodes.keys()) {
     if (!right.nodes.has(node)) return false
   }
   for (const [key, definition] of left.definitions) {
@@ -182,7 +204,8 @@ export function updateReferenceDefinitions(
   transaction: Transaction,
   doc: Plot,
 ): ReferenceDefinitionIndex {
-  if (!transaction.docChanged || !transactionTouchesDefinitions(transaction)) return previous
-  const current = collectReferenceDefinitions(doc)
+  if (!transaction.docChanged || !transactionTouchesDefinitions(previous, transaction))
+    return previous
+  const current = collectReferenceDefinitions(doc, previous)
   return isSameIndex(previous, current) ? previous : current
 }

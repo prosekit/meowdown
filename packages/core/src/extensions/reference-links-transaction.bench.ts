@@ -180,19 +180,19 @@ test('reference index scan', async ({ bench }) => {
   const docWithTwentyDefinitions = createIndexDocument(1_000, 20)
   const docWithThousandDefinitions = createIndexDocument(1_000, 1_000)
   const largeDoc = createIndexDocument(4_000, 20)
-  collectReferenceDefinitions(docWithTwentyDefinitions)
-  collectReferenceDefinitions(docWithThousandDefinitions)
-  collectReferenceDefinitions(largeDoc)
+  const indexOfTwentyDefinitions = collectReferenceDefinitions(docWithTwentyDefinitions)
+  const indexOfThousandDefinitions = collectReferenceDefinitions(docWithThousandDefinitions)
+  const indexOfLargeDoc = collectReferenceDefinitions(largeDoc)
 
   await bench.compare(
     bench('1000 blocks, 20 definitions', () => {
-      collectReferenceDefinitions(docWithTwentyDefinitions)
+      collectReferenceDefinitions(docWithTwentyDefinitions, indexOfTwentyDefinitions)
     }),
     bench('1000 blocks, 1000 definitions', () => {
-      collectReferenceDefinitions(docWithThousandDefinitions)
+      collectReferenceDefinitions(docWithThousandDefinitions, indexOfThousandDefinitions)
     }),
     bench('4000 blocks, 20 definitions', () => {
-      collectReferenceDefinitions(largeDoc)
+      collectReferenceDefinitions(largeDoc, indexOfLargeDoc)
     }),
   )
 })

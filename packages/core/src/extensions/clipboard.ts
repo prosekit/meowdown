@@ -156,17 +156,13 @@ function serializePlainText(slice: MarkedSlice, mode: MarkMode): string {
   return docToMarkdown(getNodeBuilders().doc(...content)).replace(/\n+$/, '')
 }
 
-/**
- * Serialize a slice to the clipboard flavors a `MarkdownEditor` copy writes
- * (`text` for `text/plain`, `html` for `text/html`) without an editor.
- * `getChunks` gives the inline marks of the slice's textblocks.
- */
-export function serializeClipboardSlice(original: MarkedSlice, mode: MarkMode): ClipboardContent {
-  // Follows `serializeForClipboard`:
-  // https://code.haverbeke.berlin/prosemirror/prosemirror-view/src/tag/1.44.3/src/clipboard.ts#L6-L41
-  const slice = transformCopiedSlice(original)
-  const text = serializePlainText(slice, mode) || getNodesText(slice.content, '\n\n')
+function serializeText(slice: MarkedSlice, mode: MarkMode): string {
+  return serializePlainText(slice, mode) || getNodesText(slice.content, '\n\n')
+}
 
+// Follows `serializeForClipboard`:
+// https://code.haverbeke.berlin/prosemirror/prosemirror-view/src/tag/1.44.3/src/clipboard.ts#L6-L41
+function serializeHTML(slice: MarkedSlice): string {
   const context: Array<string | NodeJSONAttrs | null> = []
   let { content, openStart, openEnd } = slice
   while (openStart > 1 && openEnd > 1 && content.length === 1) {
@@ -192,7 +188,17 @@ export function serializeClipboardSlice(original: MarkedSlice, mode: MarkMode): 
     'data-pm-slice',
     `${openStart} ${openEnd}${depth} ${JSON.stringify(context)}`,
   )
-  return { text, html: wrap.innerHTML }
+  return wrap.innerHTML
+}
+
+/**
+ * Serialize a slice to the clipboard flavors a `MarkdownEditor` copy writes
+ * (`text` for `text/plain`, `html` for `text/html`) without an editor.
+ * `getChunks` gives the inline marks of the slice's textblocks.
+ */
+export function serializeClipboardSlice(original: MarkedSlice, mode: MarkMode): ClipboardContent {
+  const slice = transformCopiedSlice(original)
+  return { text: serializeText(slice, mode), html: serializeHTML(slice) }
 }
 
 /**
@@ -207,18 +213,11 @@ export function serializeClipboardRange(
   return serializeClipboardSlice(sliceRange(state, from, to), getMarkMode(state))
 }
 
-const selectionContentCache = new WeakMap<GardState, ClipboardContent>()
-
 /**
  * Serialize the selected content, the way a copy does.
  */
 export function serializeClipboardSelection(state: GardState): ClipboardContent {
-  let content = selectionContentCache.get(state)
-  if (!content) {
-    content = serializeClipboardSlice(sliceSelection(state), getMarkMode(state))
-    selectionContentCache.set(state, content)
-  }
-  return content
+  return serializeClipboardSlice(sliceSelection(state), getMarkMode(state))
 }
 
 function isMeowdownClipboardHTML(html: string): boolean {
@@ -404,19 +403,19 @@ const dropContent = /* @__PURE__ */ Wordgard.dropHandler.of((wg, event, position
  */
 export function defineClipboard(): GardState.Extension {
   // Wordgard filters the HTML and the parsed slice in separate steps of one read.
-  const pendingSlices = new WeakMap<GardState, Slice>()
+  let pending: { state: GardState; slice: Slice } | undefined
   return [
     Wordgard.clipboardOutputHTMLFilter.of((_html, state) => {
-      return serializeClipboardSelection(state).html
+      return serializeHTML(transformCopiedSlice(sliceSelection(state)))
     }),
     Wordgard.clipboardTextSerializer.of((_slice, state) => {
-      return serializeClipboardSelection(state).text
+      return serializeText(transformCopiedSlice(sliceSelection(state)), getMarkMode(state))
     }),
     Wordgard.clipboardInputHTMLFilter.of((html, state) => {
       if (isInCodeBlock(state.sel.from) && !isMeowdownClipboardHTML(html)) return html
       const slice = htmlToSlice(html)
       if (!slice) return html
-      pendingSlices.set(state, toWordgardSlice(slice))
+      pending = { state, slice: toWordgardSlice(slice) }
       return ''
     }),
     Wordgard.clipboardTextParser.of((text, state) => {
@@ -424,8 +423,8 @@ export function defineClipboard(): GardState.Extension {
       return toWordgardSlice(markdownToSlice(text))
     }),
     Wordgard.clipboardInputFilter.of((parsed, state) => {
-      const slice = pendingSlices.get(state) ?? parsed
-      pendingSlices.delete(state)
+      const slice = pending?.state === state ? pending.slice : parsed
+      pending = undefined
       return fitSliceForContext(slice, state.sel.from)
     }),
     GardState.prec.lowest([pasteContent, dropContent]),

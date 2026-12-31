@@ -57,9 +57,20 @@ function canMoveVertically(wg: Wordgard, forward: boolean): boolean {
   return target != null && !isOnSameLine(wg, selection, target)
 }
 
+interface LastKeyDown extends Wordgard.Plugin.Value {
+  event: KeyboardEvent | undefined
+}
+
 // A key binding receives no event, and its precedence is what lets an open menu
 // take the arrow keys first. An observer runs before every key binding.
-const lastKeyDown = /* @__PURE__ */ new WeakMap<Wordgard, KeyboardEvent>()
+const keyDownPlugin = /* @__PURE__ */ Wordgard.Plugin.define(
+  (): LastKeyDown => ({ event: undefined }),
+  (plugin) => {
+    return plugin.eventObserver('keydown', (event, _wg, lastKeyDown) => {
+      lastKeyDown.event = event
+    })
+  },
+)
 
 /**
  * Call `onExitBoundary` when an arrow key press would leave the document boundary.
@@ -69,15 +80,13 @@ export function defineExitBoundaryHandler(
 ): GardState.Extension {
   const exitBoundary = (wg: Wordgard, direction: 'up' | 'down'): boolean => {
     const handler = getExitBoundaryHandler(wg.state)
-    const event = lastKeyDown.get(wg)
+    const event = wg.plugin(keyDownPlugin)?.event
     if (!handler || !event) return false
     if (canMoveVertically(wg, direction === 'down')) return false
     return handler({ direction, event }) !== false
   }
   return [
-    Wordgard.domEventObserver('keydown', (event, wg) => {
-      lastKeyDown.set(wg, event)
-    }),
+    keyDownPlugin.extension,
     GardState.prec.low([
       KeyBinding.of({ key: 'ArrowUp', run: (wg) => exitBoundary(wg, 'up') }).extension,
       KeyBinding.of({ key: 'ArrowDown', run: (wg) => exitBoundary(wg, 'down') }).extension,

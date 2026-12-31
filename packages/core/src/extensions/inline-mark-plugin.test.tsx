@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
-import type { GardState } from 'wordgard/state'
+import { GardState } from 'wordgard/state'
 
 import { findText } from '../testing/find-text.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
 import { replaceText } from '../testing/replace-text.ts'
 
-import { normalizeListAttrs, textToLeaves } from './builders.ts'
+import { getNodeBuilders, normalizeListAttrs, textToLeaves } from './builders.ts'
 import type { EditorConfig } from './editor-config-types.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
@@ -504,6 +504,32 @@ describe('inlineMarkPlugin', () => {
     setFirstListKind(fixture, 'bullet')
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.state, 'Doc')).toBe('/docs')
+  })
+
+  it('drops a definition that becomes the text of a task', () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'task' }, n.paragraph('task'), n.paragraph('[doc]: /docs')),
+        n.paragraph('Read [Doc].'),
+      ),
+    )
+    expect(getLinkHref(fixture.state, 'Doc')).toBe('/docs')
+
+    fixture.view.dispatch({ changes: { from: 1, to: 7 } })
+    flushPendingRestyle(fixture.view)
+    expect(getLinkHref(fixture.state, 'Doc')).toBeUndefined()
+  })
+
+  it('reads the marks of a state without the editor extension', () => {
+    const n = getNodeBuilders()
+    const state = GardState.create({
+      doc: n.doc(n.paragraph('Read [Doc] in **bold**'), n.paragraph('[doc]: /docs')),
+    })
+
+    expect(getLinkHref(state, 'Doc')).toBe('/docs')
+    expect(marksAt(state, findText(state.doc, 'bold') + 1)).toEqual(['mdPack', 'mdStrong'])
   })
 })
 

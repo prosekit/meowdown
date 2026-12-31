@@ -132,9 +132,10 @@ describe('collectReferenceDefinitions', () => {
 
   it('reuses cached definitions for unchanged paragraph nodes', () => {
     const doc = markdownToDoc('[doc]: /docs')
-    const first = collectReferenceDefinitions(doc).definitions.get('DOC')
-    const second = collectReferenceDefinitions(doc).definitions.get('DOC')
-    expect(second).toBe(first)
+    const first = collectReferenceDefinitions(doc)
+    const second = collectReferenceDefinitions(doc, first)
+    expect(first.definitions.has('DOC')).toBe(true)
+    expect(second.definitions.get('DOC')).toBe(first.definitions.get('DOC'))
   })
 })
 
