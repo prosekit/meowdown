@@ -460,6 +460,65 @@ describe('code block Mermaid preview', () => {
   })
 })
 
+describe('arrow keys next to a rendered block', () => {
+  const MATH_SOURCE = '$$\nx^2\n$$'
+  const MERMAID_SOURCE = '```mermaid\nflowchart LR\n  A --> B\n```'
+
+  async function pressAndType(source: string, keys: string[]): Promise<string | undefined> {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <ProseKitEditor ref={ref} markMode="hide" initialMarkdown={`a\n\n${source}\n\nz`} />,
+    )
+    await expect.element(pmRoot.locate('pre')).not.toBeVisible()
+    ref.current?.focus()
+    for (const key of keys) await userEvent.keyboard(key)
+    await userEvent.keyboard('q')
+    return ref.current?.getMarkdown()
+  }
+
+  it('ArrowDown passes a math block', async () => {
+    const markdown = await pressAndType(MATH_SOURCE, ['{ArrowDown}'])
+    expect(markdown).toBe(`a\n\n${MATH_SOURCE}\n\nqz\n`)
+  })
+
+  it('ArrowRight passes a math block', async () => {
+    const markdown = await pressAndType(MATH_SOURCE, ['{ArrowRight}', '{ArrowRight}'])
+    expect(markdown).toBe(`a\n\n${MATH_SOURCE}\n\nqz\n`)
+  })
+
+  it('ArrowUp and ArrowLeft pass a math block', async () => {
+    const markdown = await pressAndType(MATH_SOURCE, [
+      '{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}',
+      '{ArrowUp}',
+      '{ArrowDown}',
+      '{ArrowLeft}',
+      '{ArrowLeft}',
+    ])
+    expect(markdown).toBe(`aq\n\n${MATH_SOURCE}\n\nz\n`)
+  })
+
+  it('ArrowDown passes a Mermaid block', async () => {
+    const markdown = await pressAndType(MERMAID_SOURCE, ['{ArrowDown}'])
+    expect(markdown).toBe(`a\n\n${MERMAID_SOURCE}\n\nqz\n`)
+  })
+
+  it('ArrowRight passes a Mermaid block', async () => {
+    const markdown = await pressAndType(MERMAID_SOURCE, ['{ArrowRight}', '{ArrowRight}'])
+    expect(markdown).toBe(`a\n\n${MERMAID_SOURCE}\n\nqz\n`)
+  })
+
+  it('ArrowUp and ArrowLeft pass a Mermaid block', async () => {
+    const markdown = await pressAndType(MERMAID_SOURCE, [
+      '{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}',
+      '{ArrowUp}',
+      '{ArrowDown}',
+      '{ArrowLeft}',
+      '{ArrowLeft}',
+    ])
+    expect(markdown).toBe(`aq\n\n${MERMAID_SOURCE}\n\nz\n`)
+  })
+})
+
 describe('code block node selection', () => {
   const codeBlock = page.getByTestId('code-block')
   const dragHandle = page.getByTestId('block-handle-drag')

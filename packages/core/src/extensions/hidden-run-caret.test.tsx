@@ -1,8 +1,11 @@
+import { isFirefox } from '@meowdown/vitest/helpers'
+import { sleep } from '@ocavue/utils'
 import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
+import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { findText } from '../testing/find-text.ts'
 import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.ts'
@@ -491,5 +494,196 @@ describe('hide mode typing at coincident positions', () => {
     await userEvent.keyboard('x')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo **bold**x┃ bar"`)
     expect(docToMarkdown(fixture.doc)).toBe('foo **bold**x bar\n')
+  })
+})
+
+function setupMarkdown(mode: MarkMode, markdown: string): Fixture {
+  const fixture = setupFixture({ extensionOptions: { markMode: mode } })
+  fixture.set(markdownToDoc(markdown, { nodes: fixture.n }))
+  fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.atStart(fixture.doc)))
+  fixture.view.focus()
+  return fixture
+}
+
+async function press(key: string, times = 1): Promise<void> {
+  for (let i = 0; i < times; i++) await userEvent.keyboard(key)
+}
+
+async function pressLineEnd(): Promise<void> {
+  await userEvent.keyboard(isApple ? '{Meta>}{ArrowRight}{/Meta}' : '{End}')
+}
+
+async function pressShiftLineEnd(): Promise<void> {
+  await userEvent.keyboard(
+    isApple ? '{Shift>}{Meta>}{ArrowRight}{/Meta}{/Shift}' : '{Shift>}{End}{/Shift}',
+  )
+}
+
+async function pressDocEnd(): Promise<void> {
+  await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+}
+
+function getHeadText(fixture: Fixture): string {
+  return fixture.state.selection.$head.parent.textContent
+}
+
+describe('typing after the syntax around the caret changes', () => {
+  it('types at the caret after a style that holds another style unwraps', async () => {
+    using fixture = setupMarkdown('focus', 'aa **bold *in* side** b')
+    await pressLineEnd()
+    await press('{Backspace}', 4)
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('aa **bold *in* sideX\n')
+  })
+
+  it('types at the caret in hide mode after a style that holds code unwraps', async () => {
+    using fixture = setupMarkdown('hide', 'a *b `c` d* e')
+    await pressLineEnd()
+    await press('{Backspace}', 3)
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('a b `c` dX\n')
+  })
+})
+
+describe('vertical motion across hidden or revealed syntax', () => {
+  it('ArrowDown leaves a line that starts with a revealed style', async () => {
+    using fixture = setupMarkdown('focus', 'xxxx\n\n**a** b\n\nzzzz')
+    await press('{ArrowDown}', 2)
+    expect(getHeadText(fixture)).toBe('zzzz')
+  })
+
+  it('ArrowDown leaves the first line from inside a style', async () => {
+    using fixture = setupMarkdown('hide', '**a** b\n\nzzzz')
+    await press('{ArrowRight}', 3)
+    await press('{ArrowDown}')
+    expect(getHeadText(fixture)).toBe('zzzz')
+  })
+
+  it('ArrowUp goes up to the document start', async () => {
+    using fixture = setupMarkdown('hide', 'xxxxxxxx\n\nab **cd**\n\nzzzzzzzz')
+    // `prosemirror-view` can revert a caret move that comes right after a focus.
+    await sleep(200)
+    await pressDocEnd()
+    await press('{ArrowUp}', 4)
+    expect(fixture.selectionSnapshot).toBe('\n┃xxxxxxxx\nab **cd**\nzzzzzzzz\n')
+  })
+
+  it('ArrowUp leaves a line that starts with inline math', async () => {
+    using fixture = setupMarkdown('hide', 'xx\n\n$a^2$ y\n\nzz')
+    // `prosemirror-view` can revert a caret move that comes right after a focus.
+    await sleep(200)
+    await pressDocEnd()
+    await press('{ArrowUp}', 2)
+    expect(getHeadText(fixture)).toBe('xx')
+  })
+
+  it('ArrowDown visits every kind of line once', async () => {
+    using fixture = setupMarkdown(
+      'hide',
+      '# **h**\n\n[link](https://a.co) x\n\n`code` x\n\n- **item**\n\n> **quote**\n\nend',
+    )
+    const texts = [getHeadText(fixture)]
+    for (let i = 0; i < 5; i++) {
+      await press('{ArrowDown}')
+      texts.push(getHeadText(fixture))
+    }
+    expect(texts).toEqual([
+      '**h**',
+      '[link](https://a.co) x',
+      '`code` x',
+      '**item**',
+      '**quote**',
+      'end',
+    ])
+  })
+
+  it('ArrowDown crosses soft breaks next to hidden syntax', async () => {
+    using fixture = setupMarkdown('hide', '**a** b\n**c** d\ne\n\nzz')
+    await press('{ArrowDown}', 3)
+    expect(getHeadText(fixture)).toBe('zz')
+  })
+
+  it('Shift+ArrowDown extends the selection by one line for each press', async () => {
+    using fixture = setupMarkdown('hide', '**a** b\n\n**c** d\n\nzzzz')
+    await press('{Shift>}{ArrowDown}{/Shift}')
+    expect(getHeadText(fixture)).toBe('**c** d')
+    await press('{Shift>}{ArrowDown}{/Shift}')
+    expect(getHeadText(fixture)).toBe('zzzz')
+  })
+})
+
+describe('line-boundary motion at hidden syntax', () => {
+  async function expectLineEnd(line: string): Promise<void> {
+    {
+      using fixture = setupMarkdown('hide', line)
+      await pressLineEnd()
+      expect(fixture.state.selection.empty).toBe(true)
+      expect(fixture.state.selection.head).toBe(1 + line.length)
+      await press('{Enter}')
+      await userEvent.keyboard('n')
+      expect(docToMarkdown(fixture.doc)).toBe(`${line}\n\nn\n`)
+    }
+    {
+      using fixture = setupMarkdown('hide', line)
+      await pressShiftLineEnd()
+      const { from, to } = fixture.state.selection
+      expect([from, to]).toEqual([1, 1 + line.length])
+    }
+    if (isApple) {
+      using fixture = setupMarkdown('hide', line)
+      await pressLineEnd()
+      await userEvent.keyboard('{Meta>}{Backspace}{/Meta}')
+      expect(fixture.doc.textContent).toBe('')
+    }
+  }
+
+  it('covers a line of bold and text', async () => {
+    await expectLineEnd('**bold** bb')
+  })
+
+  it('covers a line of a link and text', async () => {
+    await expectLineEnd('[link](https://a.co) x')
+  })
+
+  // TODO: Cmd+Backspace in Firefox deletes only the last character of the hidden source.
+  it.skipIf(isFirefox())('covers a line of a wikilink', async () => {
+    await expectLineEnd('[[Daily journal]]')
+  })
+
+  it('covers a line of a bold run', async () => {
+    await expectLineEnd('**bold**')
+  })
+
+  it('covers a line of a code run', async () => {
+    await expectLineEnd('`code`')
+  })
+
+  it('covers a line of a link', async () => {
+    await expectLineEnd('[link](https://a.co)')
+  })
+
+  it('goes to the end of a wikilink line in focus mode', async () => {
+    using fixture = setupMarkdown('focus', '[[Daily journal]]')
+    await pressLineEnd()
+    await press('{Enter}')
+    await userEvent.keyboard('n')
+    expect(docToMarkdown(fixture.doc)).toBe('[[Daily journal]]\n\nn\n')
+  })
+})
+
+describe('a pointer next to hidden syntax', () => {
+  it('selects a one-letter styled word with a double click', async () => {
+    using fixture = setupMarkdown('hide', 'a **b**')
+    const position = findText(fixture.doc, 'b')
+    await page.locate('.ProseMirror strong').dblClick()
+    const { from, to } = fixture.state.selection
+    expect([from, to]).toEqual([position, position + 1])
+  })
+
+  it('goes into the style after a click on the first letter of a run', async () => {
+    using fixture = setupMarkdown('focus', 'aa **bold**')
+    const coords = fixture.view.coordsAtPos(findText(fixture.doc, 'bold'), 1)
+    await clickAt(fixture, coords.left + 1, (coords.top + coords.bottom) / 2)
+    expect(fixture.selectionSnapshot).toBe('aa **┃bold**')
   })
 })

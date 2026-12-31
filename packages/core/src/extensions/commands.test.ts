@@ -131,6 +131,15 @@ describe('insertMarkdown', () => {
       """
     `)
   })
+
+  it('continues the last inserted block with the text after the caret', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('Hello<a>World')))
+    editor.commands.insertMarkdown('# Title\n\n- item')
+    editor.commands.insertText({ text: '!' })
+    expect(docToMarkdown(fixture.doc)).toBe('Hello\n\n# Title\n\n- item!World\n')
+  })
 })
 
 describe('insertTrigger', () => {
@@ -591,5 +600,62 @@ describe('selectTextBetween', () => {
     editor.commands.selectTextBetween(doc.resolve(doc.content.size), doc.resolve(0))
     expect(fixture.state.selection.anchor).toBe(9)
     expect(fixture.state.selection.head).toBe(1)
+  })
+})
+
+describe('setBlockType', () => {
+  it('changes every selected textblock', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('a<a>'), n.blockquote(n.paragraph('b<b>')), n.paragraph('c')))
+    expect(editor.commands.setHeading({ level: 2 })).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('## a\n\n> ## b\n\nc\n')
+    expect(editor.commands.setParagraph()).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('a\n\n> b\n\nc\n')
+  })
+})
+
+describe('setNodeAttrs', () => {
+  it('updates the closest ancestor and keeps its other attributes', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.list({ kind: 'task', marker: '*' }, n.paragraph('a<a>'))))
+    expect(editor.commands.setNodeAttrs({ type: 'list', attrs: { checked: true } })).toBe(true)
+    expect(fixture.doc.child(0).attrs).toMatchObject({
+      kind: 'task',
+      marker: '*',
+      checked: true,
+    })
+    expect(editor.commands.setNodeAttrs({ type: 'heading', attrs: { level: 1 } })).toBe(false)
+  })
+})
+
+describe('insertHorizontalRule', () => {
+  it('splits the paragraph at the caret', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo<a>bar')))
+    expect(editor.commands.insertHorizontalRule()).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('foo\n\n---\n\nbar\n')
+  })
+
+  it('replaces an empty paragraph', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo'), n.paragraph('<a>'), n.paragraph('bar')))
+    expect(editor.commands.insertHorizontalRule()).toBe(true)
+    editor.commands.insertText({ text: 'x' })
+    expect(docToMarkdown(fixture.doc)).toBe('foo\n\n---\n\nxbar\n')
+  })
+})
+
+describe('insertDefaultBlock', () => {
+  it('opens an empty paragraph after the current block', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.heading({ level: 1 }, 'a<a>'), n.paragraph('b')))
+    expect(editor.commands.insertDefaultBlock()).toBe(true)
+    editor.commands.insertText({ text: 'x' })
+    expect(docToMarkdown(fixture.doc)).toBe('# a\n\nx\n\nb\n')
   })
 })

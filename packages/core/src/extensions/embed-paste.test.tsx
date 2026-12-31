@@ -1,3 +1,4 @@
+import type { YouTubeVideo } from '@post-embed/types'
 import { pasteText } from '@prosekit/core/test'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -149,6 +150,43 @@ describe('undo restores the raw link', () => {
     expect(editor.state.doc.textContent.startsWith(EMBED)).toBe(true)
     expect(editor.state.doc.textContent).toContain('"snapshot"')
     await expect.element(youtubeEmbed).toBeInTheDocument()
+  })
+
+  it('undo removes a late snapshot together with the embed', async () => {
+    const pending = Promise.withResolvers<YouTubeVideo>()
+    using fixture = setupFixture({
+      extensionOptions: { embedPaste: true, resolveYouTubeVideo: () => pending.promise },
+    })
+    const { editor, n, view } = fixture
+    fixture.set(n.doc(n.paragraph('<a>'), n.paragraph('tail')))
+    view.focus()
+    pasteText(view, YT)
+    await expect.element(youtubeEmbed).toBeInTheDocument()
+
+    pending.resolve(createYouTubeVideo())
+    await expect.poll(() => fixture.doc.textContent).toContain('"snapshot"')
+    editor.commands.undo()
+    expect(fixture.doc.child(0).textContent).toBe(YT)
+    editor.commands.redo()
+    expect(fixture.doc.child(0).textContent).toMatch(/"snapshot".*-->$/)
+    expect(fixture.doc.child(1).textContent).toBe('tail')
+  })
+
+  it('types behind a snapshot that arrives after the paste', async () => {
+    const pending = Promise.withResolvers<YouTubeVideo>()
+    using fixture = setupFixture({
+      extensionOptions: { embedPaste: true, resolveYouTubeVideo: () => pending.promise },
+    })
+    const { n, view } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    view.focus()
+    pasteText(view, YT)
+    await expect.element(youtubeEmbed).toBeInTheDocument()
+
+    pending.resolve(createYouTubeVideo())
+    await expect.poll(() => fixture.doc.textContent).toContain('"snapshot"')
+    await userEvent.keyboard('Z')
+    expect(fixture.doc.textContent).toMatch(/"snapshot".*-->Z$/)
   })
 
   it('takes exactly two undo steps (proves the two-transaction split)', () => {

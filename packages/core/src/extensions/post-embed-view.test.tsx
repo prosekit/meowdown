@@ -1,5 +1,6 @@
 import type { XPostMediaClickEvent } from '@meowdown/embed/x'
 import type { YouTubeVideoClickEvent } from '@meowdown/embed/youtube'
+import { readClipboard } from '@meowdown/vitest/clipboard'
 import { noop } from '@ocavue/utils'
 import type { XPost } from '@post-embed/types'
 import { describe, expect, it, vi } from 'vitest'
@@ -11,6 +12,7 @@ import { createTweet } from '../testing/tweet-fixture.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 
+import { updateEditorConfig } from './editor-config.ts'
 import type { EditorExtensionOptions } from './extension.ts'
 import type { ImageOptions } from './image.ts'
 import { formatMagicComment, parseMagicComment } from './magic-comment.ts'
@@ -353,5 +355,36 @@ describe('YouTube video resize', () => {
     endResize(320)
     await expect.element(videoResizable).toHaveAttribute('data-width', '320')
     expect(docToMarkdown(editor.state.doc).trim()).toBe(`${VIDEO}<!-- {"width":320} -->`)
+  })
+})
+
+describe('text inside a card', () => {
+  async function dragAcrossPost(): Promise<void> {
+    const text = xPostEmbed.getByText('just setting up my twttr')
+    await expect.element(text).toBeVisible()
+    const { width, height } = text.element().getBoundingClientRect()
+    await userEvent.dragAndDrop(text, text, {
+      sourcePosition: { x: 1, y: height / 2 },
+      targetPosition: { x: width - 1, y: height / 2 },
+    })
+  }
+
+  it('is selected by a drag and copied in a read-only editor', async () => {
+    using fixture = setup(TWEET, { resolveXPost: () => createXPost() })
+    updateEditorConfig(fixture.editor, { readOnly: true })
+    await dragAcrossPost()
+    expect(getSelection()?.toString()).toBe('just setting up my twttr')
+    await userEvent.copy()
+    const { text } = await readClipboard()
+    expect(text).toBe('just setting up my twttr')
+  })
+
+  // TODO: `prosemirror-view` 1.43+ prevents the native `mousedown` in an
+  // editable view and sets a document selection instead.
+  it.fails('is selected by a drag in an editable editor', async () => {
+    using fixture = setup(TWEET, { resolveXPost: () => createXPost() })
+    void fixture
+    await dragAcrossPost()
+    expect(getSelection()?.toString()).toBe('just setting up my twttr')
   })
 })

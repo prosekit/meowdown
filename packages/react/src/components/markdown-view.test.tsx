@@ -549,6 +549,22 @@ describe('MarkdownView', () => {
     await expect.element(view.locate('blockquote')).toHaveTextContent('quote')
   })
 
+  it('aligns table columns', async () => {
+    await renderView('| a | b | c | d |\n| :-- | :-: | --: | --- |\n| 1 | 2 | 3 | 4 |')
+    const headers = view.locate('th')
+    const cells = view.locate('td')
+    await expect.element(headers.nth(0)).toHaveStyle({ textAlign: 'left' })
+    await expect.element(headers.nth(1)).toHaveStyle({ textAlign: 'center' })
+    await expect.element(headers.nth(2)).toHaveStyle({ textAlign: 'right' })
+    await expect.element(headers.nth(3)).toHaveStyle({ textAlign: 'left' })
+    await expect.element(cells.nth(0)).toHaveAttribute('data-align', 'left')
+    await expect.element(cells.nth(1)).toHaveAttribute('data-align', 'center')
+    await expect.element(cells.nth(2)).toHaveAttribute('data-align', 'right')
+    await expect.element(cells.nth(3)).not.toHaveAttribute('data-align')
+    await expect.element(cells.nth(1)).toHaveStyle({ textAlign: 'center' })
+    await expect.element(cells.nth(2)).toHaveStyle({ textAlign: 'right' })
+  })
+
   it('folds a collapsed bullet, like the editor', async () => {
     await renderView('+ parent\n  - child')
     await expect.element(view.locate('[data-list-collapsed]')).toMatchTextContent('parent')
@@ -932,5 +948,112 @@ describe('MarkdownView parity with the editor', () => {
     await expect.element(staticPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
 
     expect(canonicalize(staticPreview.element())).toBe(canonicalize(editorPreview.element()))
+  })
+
+  async function expectBlockParity(markdown: string, selector: string) {
+    await render(
+      <div data-testid="parity-editor">
+        <ProseKitEditor initialMarkdown={markdown} markMode="hide" readOnly />
+      </div>,
+    )
+    await render(
+      <div data-testid="parity-static">
+        <MarkdownView markdown={markdown} />
+      </div>,
+    )
+    await expect.element(editorHost.locate(selector).first()).toBeInTheDocument()
+    await expect.element(staticHost.locate(selector).first()).toBeInTheDocument()
+
+    const editorRoot = editorHost.locate('.ProseMirror').element()
+    const staticRoot = staticHost.locate('.ProseMirror').element()
+    expect(canonicalize(staticRoot)).toBe(canonicalize(editorRoot))
+  }
+
+  it('matches the editor for a table', async () => {
+    await expectBlockParity(
+      '| **a** | b | c |\n| :-- | :-: | --- |\n| 1 | *2* | |\n| 3 | 4 | 5 |',
+      'td em',
+    )
+  })
+
+  it('matches the editor for a nested list', async () => {
+    await expectBlockParity('- One\n  - Two\n    - [ ] **Three**\n    - [x] Four\n- Five', 'strong')
+  })
+
+  it('matches the editor for a collapsed list', async () => {
+    await expectBlockParity('+ **One**\n  - Two\n- Three', 'strong')
+  })
+
+  it('matches the editor for a blockquote', async () => {
+    await expectBlockParity('> **One**\n>\n> > Two\n>\n> - Three', 'strong')
+  })
+
+  // The editor wraps the image with a resize handle and a menu button, so
+  // compare the image and its hidden source.
+  it('matches the editor for an image', async () => {
+    const markdown = 'before ![photo](photo.svg) after'
+    const resolveImageUrl = () => PHOTO_URL
+    await render(
+      <div data-testid="parity-editor">
+        <ProseKitEditor
+          initialMarkdown={markdown}
+          resolveImageUrl={resolveImageUrl}
+          markMode="hide"
+          readOnly
+        />
+      </div>,
+    )
+    await render(
+      <div data-testid="parity-static">
+        <MarkdownView markdown={markdown} resolveImageUrl={resolveImageUrl} />
+      </div>,
+    )
+    for (const host of [editorHost, staticHost]) {
+      const image = host.getByTestId('image-preview').locate('img')
+      await expect.element(image).toHaveAttribute('src', PHOTO_URL)
+      await expect.element(image).toHaveAttribute('alt', 'photo')
+      await expect.element(host.locate('p')).toHaveTextContent(markdown)
+      await vi.waitFor(() => {
+        const { width, height } = image.element().getBoundingClientRect()
+        expect({ width, height }).toEqual({ width: 100, height: 100 })
+      })
+    }
+  })
+
+  // The stroke attributes of the icon are on its `path` elements in the editor,
+  // and on the `svg` element in the view, so compare the pill without its icon.
+  it('matches the editor for a file pill', async () => {
+    const markdown = 'before [report.pdf](assets/report.pdf) after'
+    const resolveFileInfo = () => ({ size: 1_400_000 })
+    await render(
+      <div data-testid="parity-editor">
+        <ProseKitEditor
+          initialMarkdown={markdown}
+          resolveFileLink={returnTrue}
+          resolveFileInfo={resolveFileInfo}
+          markMode="hide"
+          readOnly
+        />
+      </div>,
+    )
+    await render(
+      <div data-testid="parity-static">
+        <MarkdownView
+          markdown={markdown}
+          resolveFileLink={returnTrue}
+          resolveFileInfo={resolveFileInfo}
+        />
+      </div>,
+    )
+    const [editorHtml, staticHtml] = await Promise.all(
+      [editorHost, staticHost].map(async (host) => {
+        await expect.element(host.getByTestId('file-pill-size')).toHaveTextContent('1.4 MB')
+        await expect.element(host.getByTestId('file-pill').locate('svg')).toBeVisible()
+        const root = host.locate('.ProseMirror').element().cloneNode(true) as Element
+        for (const icon of root.querySelectorAll('svg')) icon.remove()
+        return canonicalize(root)
+      }),
+    )
+    expect(staticHtml).toBe(editorHtml)
   })
 })

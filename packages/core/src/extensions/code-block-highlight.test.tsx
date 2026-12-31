@@ -21,4 +21,19 @@ describe('defineCodeBlockSyntaxHighlight', () => {
     fixture.set(n.doc(n.codeBlock({ language: 'definitely-not-a-language' }, 'plain text here')))
     await expect.element(page.locate('.ProseMirror pre')).toHaveTextContent('plain text here')
   })
+
+  it('highlights the code again when the language changes', async () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock({ language: 'definitely-not-a-language' }, 'const<a> answer')))
+    await expect.element(page.locate('.ProseMirror pre')).toHaveTextContent('const answer')
+    const tokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
+    expect(tokens.elements()).toHaveLength(0)
+
+    editor.commands.setCodeBlockAttrs({ language: 'js' })
+    await expect.element(tokens.first(), { timeout: 15000 }).toHaveTextContent('const')
+
+    editor.commands.setCodeBlockAttrs({ language: 'definitely-not-a-language' })
+    await expect.element(tokens).not.toBeInTheDocument()
+  })
 })

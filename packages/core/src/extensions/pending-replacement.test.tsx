@@ -218,3 +218,50 @@ describe('pending replacement', () => {
     expect(docToMarkdown(fixture.doc)).toBe(before)
   })
 })
+
+describe('accepting a multi-block result', () => {
+  function replaceWithList(text: string): string {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- two')
+    editor.commands.acceptPendingReplacement()
+    return docToMarkdown(fixture.doc)
+  }
+
+  it('splits a paragraph around a multi-block result', () => {
+    expect(replaceWithList('say <a>hello<b> end')).toBe('say \n\n- one\n- two\n\n end\n')
+  })
+
+  it('puts a multi-block result above the rest of the paragraph', () => {
+    expect(replaceWithList('<a>hello<b> end')).toBe('- one\n- two\n\n end\n')
+  })
+
+  it('puts a multi-block result below the start of the paragraph', () => {
+    expect(replaceWithList('say <a>hello<b>')).toBe('say \n\n- one\n- two\n')
+  })
+
+  it('undoes a multi-block result in one step', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('say <a>hello<b> end')))
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- two')
+    editor.commands.acceptPendingReplacement()
+    editor.commands.undo()
+    expect(docToMarkdown(fixture.doc)).toBe('say hello end\n')
+  })
+
+  it('replaces a range that spans several blocks', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('keep <a>one'), n.paragraph('two'), n.paragraph('three<b> tail')))
+
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('# title')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('keep \n\n# title\n\n tail\n')
+  })
+})

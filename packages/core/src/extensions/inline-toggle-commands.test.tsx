@@ -229,3 +229,48 @@ describe('other constructs', () => {
     }
   })
 })
+
+describe('a declined toggle key', () => {
+  async function toggleAndType(key: string, code: string): Promise<string[]> {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock({ language: 'js' }, code)))
+    fixture.view.focus()
+    await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`)
+    const toggled = fixture.doc.textContent
+    await userEvent.keyboard('q')
+    return [toggled, fixture.doc.textContent]
+  }
+
+  it('Mod-b in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('b', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-i in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('i', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-e in a code block leaves the text and the typing alone', async () => {
+    expect(await toggleAndType('e', '<a>const')).toEqual(['const', 'qconst'])
+  })
+
+  it('Mod-b in a code block inside a list item leaves the typing alone', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('x'), n.codeBlock('<a>const'))))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}')
+    await userEvent.keyboard('q')
+    expect(docToMarkdown(fixture.doc)).toBe('- x\n\n  ```\n  qconst\n  ```\n')
+  })
+
+  it('Mod-i before an unclosed delimiter leaves the text and the typing alone', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>*caa x')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}i{/ControlOrMeta}')
+    await userEvent.keyboard('a')
+    expect(fixture.doc.textContent).toBe('a*caa x')
+  })
+})
