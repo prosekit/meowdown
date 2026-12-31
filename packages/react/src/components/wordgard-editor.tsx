@@ -134,7 +134,6 @@ export function MarkdownEditor({
 }: EditorProps) {
   const options = { linkPaste: true, embedPaste: true, substitution: true, ...props }
   const hostRef = useRef<HTMLDivElement>(null)
-  const initialRef = useRef({ ...options, markMode: mode })
   const mountedRef = useRef<EditorHandle | undefined>(undefined)
   const [handle, setHandle] = useState<EditorHandle>()
   const [selection, setSelection] = useState<SelectionMenuContext>()
@@ -150,6 +149,7 @@ export function MarkdownEditor({
     (payload) => tagRef.current?.(payload),
     [],
   )
+  const initialRef = useRef({ ...options, markMode: mode, onTagClick: handleTagClick })
   useLayoutEffect(() => {
     tagRef.current = options.onTagClick
   }, [options.onTagClick])
@@ -166,7 +166,6 @@ export function MarkdownEditor({
     if (!parent) return
     const mounted = mountEditor(parent, {
       ...initialRef.current,
-      onTagClick: handleTagClick,
       onSearchChange: (status) => searchRef.current?.(status),
       onExitBoundary: (payload) => (boundaryRef.current ? boundaryRef.current(payload) : false),
       onDocChange: () => onChangeRef.current?.(),
@@ -186,7 +185,7 @@ export function MarkdownEditor({
       mounted.destroy()
       mountedRef.current = undefined
     }
-  }, [openSelectionMenu, handleTagClick])
+  }, [openSelectionMenu])
   const queryRef = useRef(options.searchQuery)
   useLayoutEffect(() => {
     if (queryRef.current === options.searchQuery) return

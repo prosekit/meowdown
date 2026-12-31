@@ -44,8 +44,22 @@ export function markdownToDoc(markdown: string, options: MarkdownToDocOptions = 
   return astToDoc(parseMarkdownAst(markdown, options), options.schema)
 }
 
+const serializedBlocks = new WeakMap<Node, MarkdownBlock>()
+
+function cachedBlock(node: Node) {
+  let block = serializedBlocks.get(node)
+  if (!block) {
+    block = readBlock(node)
+    serializedBlocks.set(node, block)
+  }
+  return block
+}
+
 export function docToMarkdown(node: Node, options: DocToMarkdownOptions = {}): string {
-  return serializeMarkdownAst(docToAst(node), options)
+  return serializeMarkdownAst(
+    node.isPlot && node.isDoc ? readDocument(node, cachedBlock) : docToAst(node),
+    options,
+  )
 }
 
 export function paragraphMarkdownToDoc(
@@ -139,16 +153,18 @@ function buildNode(node: Exclude<MarkdownNode, MarkdownDocument>): Node {
 export function docToAst(node: Plot.Doc): MarkdownDocument
 export function docToAst(node: Node): MarkdownNode
 export function docToAst(node: Node): MarkdownNode {
-  if (node.isPlot && node.isDoc) {
-    const first = node.firstChild
-    if (first?.isLeaf && first.is(Frontmatter)) {
-      return { type: 'document', ...first.param, children: node.content.slice(1).map(readBlock) }
-    }
-    return { type: 'document', children: node.content.map(readBlock) }
-  }
+  if (node.isPlot && node.isDoc) return readDocument(node, readBlock)
   if (node.type === TableRow.type) return readRow(node)
   if (node.type === BlockCell.type || node.type === BlockHeaderCell.type) return readCell(node)
   return readBlock(node)
+}
+
+function readDocument(doc: Plot, convert: (node: Node) => MarkdownBlock): MarkdownDocument {
+  const first = doc.firstChild
+  if (first?.isLeaf && first.is(Frontmatter)) {
+    return { type: 'document', ...first.param, children: doc.content.slice(1).map(convert) }
+  }
+  return { type: 'document', children: doc.content.map(convert) }
 }
 
 function readBlock(node: Node): MarkdownBlock {
