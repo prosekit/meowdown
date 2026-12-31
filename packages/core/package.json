@@ -25,6 +25,11 @@
     "./style.css": {
       "development": "./src/style.css",
       "default": "./dist/style.css"
+    },
+    "./wordgard": {
+      "development": "./src/wordgard.ts",
+      "types": "./dist/wordgard.d.ts",
+      "default": "./dist/wordgard.js"
     }
   },
   "files": [

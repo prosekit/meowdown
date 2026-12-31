@@ -1,5 +1,5 @@
 export type { CollisionBoundary } from './components/collision-boundary.ts'
-export { MarkdownEditor, type EditorMode, type EditorProps } from './components/editor.tsx'
+export { MarkdownEditor, type EditorMode, type EditorProps } from './components/wordgard-editor.tsx'
 
 export {
   MarkdownView,
@@ -26,10 +26,8 @@ export {
 } from './hooks/use-lightbox.ts'
 export type { TimeFormat } from './utils/date-format.ts'
 export type {
-  EditorHandle,
   EditorStateSnapshot,
   PendingReplacementResolveHandler,
-  SelectionHint,
   SelectionMenuContext,
   SelectionMenuItem,
   SelectionMenuSearchHandler,
@@ -49,3 +47,4 @@ export type {
   YouTubeVideoResolver,
 } from '@meowdown/core'
 export { useEditor, useExtension, useKeymap, type ReactNodeViewComponent } from '@prosekit/react'
+export type { EditorHandle, SelectionHint } from '@meowdown/core/wordgard'
