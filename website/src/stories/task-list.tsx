@@ -1,16 +1,16 @@
 import './stories.css'
 
-import { Priority } from '@meowdown/core'
-import { MarkdownView, MarkdownEditor, useKeymap, type EditorHandle } from '@meowdown/react'
+import { GardState, KeyBinding } from '@meowdown/core/wordgard'
+import { MarkdownView, MarkdownEditor, useExtension, type EditorHandle } from '@meowdown/react'
 import { clsx } from 'clsx/lite'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useMounted } from '../lib/use-mounted.ts'
 
-// Both the preview and the one-line editor render a .ProseMirror root; the
+// Both the preview and the one-line editor render a .meowdown-content root; the
 // zeroed reading gutter keeps the row compact and the swap jump-free.
 const taskContentClass =
-  'min-w-0 flex-1 cursor-pointer text-sm leading-6 [&_p]:m-0 [&_.ProseMirror]:p-0!'
+  'min-w-0 flex-1 cursor-pointer text-sm leading-6 [&_p]:m-0 [&_.meowdown-content]:p-0!'
 
 interface Task {
   id: number
@@ -25,8 +25,6 @@ const INITIAL_TASKS: Task[] = [
   { id: 4, text: 'Ship [[Daily notes]] to #beta', done: false },
 ]
 
-// Children of MarkdownEditor render inside the ProseKit context, which is what
-// lets useKeymap claim keys; high priority outranks the editor's own bindings.
 function TaskKeymap({
   onCommit,
   onCancel,
@@ -36,28 +34,39 @@ function TaskKeymap({
   onCancel: () => void
   onMove: (delta: -1 | 1) => void
 }): null {
-  const keymap = useMemo(
-    () => ({
-      Enter: () => {
-        onCommit()
-        return true
-      },
-      Escape: () => {
-        onCancel()
-        return true
-      },
-      ArrowUp: () => {
-        onMove(-1)
-        return true
-      },
-      ArrowDown: () => {
-        onMove(1)
-        return true
-      },
-    }),
-    [onCommit, onCancel, onMove],
-  )
-  useKeymap(keymap, { priority: Priority.high })
+  const keymap = useMemo(() => {
+    return GardState.prec.high([
+      KeyBinding.of({
+        key: 'Enter',
+        run: () => {
+          onCommit()
+          return true
+        },
+      }),
+      KeyBinding.of({
+        key: 'Escape',
+        run: () => {
+          onCancel()
+          return true
+        },
+      }),
+      KeyBinding.of({
+        key: 'ArrowUp',
+        run: () => {
+          onMove(-1)
+          return true
+        },
+      }),
+      KeyBinding.of({
+        key: 'ArrowDown',
+        run: () => {
+          onMove(1)
+          return true
+        },
+      }),
+    ])
+  }, [onCommit, onCancel, onMove])
+  useExtension(keymap)
   return null
 }
 

@@ -2,7 +2,7 @@ import type {
   ImageClickHandler,
   XPostMediaClickHandler,
   YouTubeVideoClickHandler,
-} from '@meowdown/core'
+} from '@meowdown/core/wordgard'
 import { useLightbox, type LightboxItem } from '@meowdown/react'
 import type { XPostMedia } from '@post-embed/types'
 import { useCallback } from 'react'

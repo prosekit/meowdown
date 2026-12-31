@@ -1,4 +1,4 @@
-import type { ExitBoundaryHandler } from '@meowdown/core'
+import type { ExitBoundaryHandler } from '@meowdown/core/wordgard'
 import { MarkdownView, MarkdownEditor, type EditorHandle } from '@meowdown/react'
 import { getId } from '@ocavue/utils'
 import { clsx } from 'clsx/lite'

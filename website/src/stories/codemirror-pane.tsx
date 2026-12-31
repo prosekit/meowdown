@@ -92,7 +92,7 @@ export function CodeMirrorPane({
     })
   }, [readOnly, viewRef])
 
-  // The .cm-content gutter matches .ProseMirror's so the two panes align.
+  // The .cm-content gutter matches .meowdown-content's so the two panes align.
   return (
     <div
       ref={containerRef}

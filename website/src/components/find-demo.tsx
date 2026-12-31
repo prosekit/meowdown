@@ -1,4 +1,4 @@
-import { getIsComposing, type SearchStatus } from '@meowdown/core'
+import type { SearchStatus } from '@meowdown/core/wordgard'
 import { useKeymap, type EditorHandle } from '@meowdown/react'
 import {
   useCallback,
@@ -53,7 +53,7 @@ export function useFindDemo(handleRef: RefObject<EditorHandle | null>): FindDemo
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      if (getIsComposing()) return
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
       if (event.key === 'Escape') {
         event.preventDefault()
         close()

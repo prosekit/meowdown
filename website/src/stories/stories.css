@@ -11,11 +11,3 @@
 @plugin '@egoist/tailwindcss-icons';
 
 @custom-variant dark (&:where(.dark, .dark *));
-
-/* aria-ui positioners are hidden while closed by an inline `display: none`
- * that the popover JS applies; under astrobook's `client:load` hydration the
- * very first closed state can slip through before that write, so back it up
- * in CSS. */
-[popover][data-state='closed'] {
-  display: none;
-}

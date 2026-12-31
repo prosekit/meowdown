@@ -5,7 +5,7 @@ import type {
   ImageClickHandler,
   XPostMediaClickHandler,
   YouTubeVideoClickHandler,
-} from '@meowdown/core'
+} from '@meowdown/core/wordgard'
 import { MarkdownEditor, type EditorHandle } from '@meowdown/react'
 import { clsx } from 'clsx/lite'
 import { useCallback, useMemo, useRef } from 'react'
