@@ -26,9 +26,11 @@ interface RevealState {
   readonly decorations: Decoration.Range.Set
 }
 
+// The highest rank, so that it lands inside every mark element: the stylesheet
+// reveals a syntax run with `:has(.show)`.
 const showDecoration = /* @__PURE__ */ Decoration.Range.wrapper('span', {
   attributes: { class: SHOW_CLASS },
-  rank: 0,
+  rank: 100,
   scope: 'all',
 })
 
@@ -54,7 +56,6 @@ function updateRevealState(prev: RevealState, transaction: Transaction): RevealS
   const state = transaction.state
   const mode = getMarkMode(state)
   if (mode !== prev.mode) return createRevealState(state, mode)
-  if (!transaction.docChanged && transaction.selection == null) return prev
   const ranges = mode === 'show' ? [] : getRevealedPackRanges(state, mode)
   if (prev.ranges.length === 0 && ranges.length === 0) return prev
   const isSameReveal =
@@ -66,11 +67,12 @@ function updateRevealState(prev: RevealState, transaction: Transaction): RevealS
       )
     })
   if (!isSameReveal) return createRevealState(state, mode)
+  if (!transaction.docChanged) return prev
   return {
     mode,
     ranges,
     token: prev.token,
-    decorations: transaction.docChanged ? createRevealDecorations(ranges) : prev.decorations,
+    decorations: createRevealDecorations(ranges),
   }
 }
 
@@ -152,3 +154,5 @@ export function defineMarkMode(): GardState.Extension {
     Wordgard.contentAttributes.of((view) => ({ 'data-mark-mode': getMarkMode(view.state) })),
   ]
 }
+
+export { getMarkMode } from './mark-mode-config.ts'
