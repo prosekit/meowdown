@@ -52,6 +52,9 @@ describe('LinkMenu', () => {
     await expect.element(popover.getByText('example.com')).toBeVisible()
     await expect.element(popover.getByText('A useful example page.')).toBeVisible()
     await expect.element(popover.getByText('Replace URL with its title?')).toBeVisible()
+    await expect
+      .element(popover.getByRole('button', { name: 'Replace URL with its title' }))
+      .toHaveStyle({ transitionDuration: '0s' })
   })
 
   it('clamps a long description cleanly without leaking the next line into padding', async () => {

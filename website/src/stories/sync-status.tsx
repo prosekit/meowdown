@@ -19,7 +19,7 @@ export function SyncStatusPill({ status }: { status: SyncStatus }) {
         aria-hidden="true"
         className={clsx(
           'size-1.5 rounded-full',
-          editing ? 'animate-pulse bg-amber-500' : 'bg-emerald-500',
+          editing ? 'motion-safe:animate-pulse bg-amber-500' : 'bg-emerald-500',
         )}
       />
       {status === 'editing' ? 'Editing' : 'Saved'}

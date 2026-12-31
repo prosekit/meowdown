@@ -212,6 +212,10 @@
     filter 100ms ease,
     transform 100ms ease-out;
 
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
   &:hover {
     filter: brightness(1.05);
   }
