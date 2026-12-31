@@ -70,6 +70,18 @@ describe('editing Markdown through the public handle', () => {
     expect(handle.getMarkdown()).toBe('[[Note]] text\n')
   })
 
+  it.runIf(isChromium())('preserves a delayed Chinese composition after hidden bold', async () => {
+    const handle = await setupEditor('A **bold** B', 'end')
+    handle.setSelection({ type: 'text', anchor: 11, head: 11 })
+    await sleep(90)
+    await compose('n')
+    await sleep(90)
+    await compose('ni')
+    await sleep(90)
+    await cdp().send('Input.insertText', { text: '你' })
+    expect(handle.getMarkdown()).toBe('A **bold**你 B\n')
+  })
+
   it('replaces the selected wikilink with one keystroke in a nested list', async () => {
     const handle = await setupEditor('- parent\n  - a[[Note]]b\n', 'end')
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
