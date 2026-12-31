@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
+import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import {
@@ -61,8 +63,8 @@ describe('pending replacement', () => {
     editor.commands.appendPendingReplacementText('goodbye **friend**')
     expect(editor.commands.acceptPendingReplacement()).toBe(true)
 
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).textContent).toBe('say goodbye **friend** end')
+    expect(fixture.doc.content.length).toBe(1)
+    expect(fixture.doc.textContent()).toBe('say goodbye **friend** end')
     expect(getPendingReplacement(fixture.state)).toBeNull()
   })
 
@@ -77,6 +79,54 @@ describe('pending replacement', () => {
     editor.commands.acceptPendingReplacement()
 
     expect(docToMarkdown(fixture.doc)).toBe('- one\n- two\n')
+  })
+
+  it.each([
+    ['say <a>hello<b> end', 'say \n\n- one\n- two\n\n end\n'],
+    ['<a>hello<b> end', '- one\n- two\n\n end\n'],
+    ['say <a>hello<b>', 'say \n\n- one\n- two\n'],
+  ])('splits the paragraph %s around a multi-block result', (text, expected) => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- two')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe(expected)
+    editor.commands.undo()
+    expect(fixture.doc.content).toHaveLength(1)
+  })
+
+  it('replaces a range that spans several blocks', () => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('keep <a>one'), n.paragraph('two'), n.paragraph('three<b> tail')))
+
+    editor.commands.startPendingReplacement({ ...selectionRange(fixture), mode: 'replace' })
+    editor.commands.appendPendingReplacementText('# title')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('keep \n\n# title\n\n tail\n')
+  })
+
+  it('keeps the table when a multi-block result replaces text in a cell', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(markdownToDoc('| a | b |\n| --- | --- |\n| hello | d |\n'))
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({ from, to: from + 5, mode: 'replace' })
+    editor.commands.appendPendingReplacementText('one\n\ntwo')
+    editor.commands.acceptPendingReplacement()
+
+    const markdown = docToMarkdown(fixture.doc)
+    expect(getPendingReplacement(fixture.state)).toBeNull()
+    expect(markdown).toContain('| a')
+    expect(markdown).toContain('one')
+    expect(markdown).toContain('two')
+    expect(markdown).not.toContain('hello')
   })
 
   it('accepts with a mode override (insert-below on a replace stage)', () => {
@@ -130,10 +180,10 @@ describe('pending replacement', () => {
 
     const pending = getPendingReplacement(fixture.state)
     expect(pending?.text).toBe('goodbye')
-    expect(pending && fixture.doc.textBetween(pending.from, pending.to)).toBe('hello')
+    expect(pending && fixture.doc.textContent({ from: pending.from, to: pending.to })).toBe('hello')
 
     editor.commands.acceptPendingReplacement()
-    expect(fixture.doc.child(0).textContent).toBe('Xsay goodbye end')
+    expect(fixture.doc.textContent()).toBe('Xsay goodbye end')
   })
 
   it('discards a replace stage when its source range is deleted', () => {
@@ -147,7 +197,7 @@ describe('pending replacement', () => {
     editor.commands.insertText({ text: '!' })
 
     expect(getPendingReplacement(fixture.state)).toBeNull()
-    expect(fixture.doc.child(0).textContent).toBe('say ! end')
+    expect(fixture.doc.textContent()).toBe('say ! end')
   })
 
   it('restarting the stage resets the accumulated text (retry)', () => {
