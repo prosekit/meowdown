@@ -1,20 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { Leaf } from 'wordgard/doc'
 
-import { WIKILINK_VIEW_LABEL_CLASS } from '../class-names.ts'
-import { resolveWikilinkAlias, setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/caret-fixture.ts'
+import type { WikilinkHoverHandler } from '../wordgard/interactions.ts'
+import { resolveWikilinkAlias } from '../wordgard/links-fixture.ts'
 
-import { updateEditorConfig } from './editor-config.ts'
-import { defineWikilinkHoverHandler, type WikilinkHoverHandler } from './wikilink-hover.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-
-function applyHoverable(markdown: string, onHoverChange: WikilinkHoverHandler) {
-  const fixture = setupFixture({ extensionOptions: { resolveWikilink: resolveWikilinkAlias } })
-  fixture.editor.use(defineWikilinkHoverHandler(onHoverChange))
-  fixture.set(fixture.n.doc(fixture.n.paragraph(markdown)))
-  updateEditorConfig(fixture.editor, { markMode: 'hide' })
-  return fixture
+const root = page.locate('wg-content')
+function applyHoverable(initialMarkdown: string, onWikilinkHover: WikilinkHoverHandler) {
+  return setupFixture({
+    extensionOptions: {
+      initialMarkdown,
+      onWikilinkHover,
+      resolveWikilink: resolveWikilinkAlias,
+      markMode: 'hide',
+    },
+  })
 }
 
 function targets(onHoverChange: ReturnType<typeof vi.fn<WikilinkHoverHandler>>) {
@@ -36,12 +37,13 @@ describe('wikilink hover callback', () => {
     const onHoverChange = vi.fn<WikilinkHoverHandler>()
     using fixture = applyHoverable('see [[Note|Wide alias]] here', onHoverChange)
     void fixture
-    const preview = pmRoot.getByTestId('wikilink')
-    const label = preview.locate(`.${WIKILINK_VIEW_LABEL_CLASS}`)
+    const preview = root.getByTestId('wikilink')
+    const label = document.createElement('span')
+    preview.element().append(label)
 
     await preview.hover()
     vi.runOnlyPendingTimers()
-    label.element().dispatchEvent(
+    label.dispatchEvent(
       new MouseEvent('mouseover', {
         bubbles: true,
         relatedTarget: preview.element(),
@@ -61,7 +63,7 @@ describe('wikilink hover callback', () => {
       onHoverChange,
     )
     void fixture
-    const links = pmRoot.getByTestId('wikilink')
+    const links = root.getByTestId('wikilink')
 
     await links.nth(0).hover()
     vi.runOnlyPendingTimers()
@@ -74,9 +76,11 @@ describe('wikilink hover callback', () => {
     const onHoverChange = vi.fn<WikilinkHoverHandler>()
     using fixture = applyHoverable('before [[Note]] after', onHoverChange)
 
-    await pmRoot.getByTestId('wikilink').hover()
+    await root.getByTestId('wikilink').hover()
     vi.runOnlyPendingTimers()
     fixture.set(fixture.n.doc(fixture.n.paragraph('before after')))
+    fixture.view.flush()
+    await Promise.resolve()
 
     expect(targets(onHoverChange)).toEqual(['Note', undefined])
   })
@@ -85,9 +89,11 @@ describe('wikilink hover callback', () => {
     const onHoverChange = vi.fn<WikilinkHoverHandler>()
     using fixture = applyHoverable('[[Alpha]]', onHoverChange)
 
-    await pmRoot.getByTestId('wikilink').hover()
+    await root.getByTestId('wikilink').hover()
     vi.runOnlyPendingTimers()
     fixture.set(fixture.n.doc(fixture.n.paragraph('[[Beta]]')))
+    fixture.view.flush()
+    await Promise.resolve()
 
     expect(targets(onHoverChange)).toEqual(['Alpha', undefined])
   })
@@ -96,9 +102,11 @@ describe('wikilink hover callback', () => {
     const onHoverChange = vi.fn<WikilinkHoverHandler>()
     using fixture = applyHoverable('before [[Note]]', onHoverChange)
 
-    await pmRoot.getByTestId('wikilink').hover()
+    await root.getByTestId('wikilink').hover()
     vi.runOnlyPendingTimers()
-    fixture.view.dispatch(fixture.state.tr.insertText('new ', 1))
+    fixture.view.dispatch({ changes: { from: 1, insert: [Leaf.text('new ')] } })
+    fixture.view.flush()
+    await Promise.resolve()
 
     expect(targets(onHoverChange)).toEqual(['Note'])
   })
@@ -108,7 +116,7 @@ describe('wikilink hover callback', () => {
     {
       using fixture = applyHoverable('[[Note]]', onHoverChange)
       void fixture
-      await pmRoot.getByTestId('wikilink').hover()
+      await root.getByTestId('wikilink').hover()
       vi.runOnlyPendingTimers()
     }
 

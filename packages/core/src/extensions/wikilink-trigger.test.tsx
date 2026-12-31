@@ -1,10 +1,12 @@
-import { AutocompleteRule, defineAutocomplete } from '@prosekit/extensions/autocomplete'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import { defineWikilinkTrigger } from './wikilink-trigger.ts'
+import { setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import {
+  defineWikilinkTrigger,
+  trackTrigger,
+  type TriggerMatch,
+} from '../wordgard/links-trigger.ts'
 
 // In `userEvent.keyboard` a literal `[` must be escaped by doubling it.
 const pressBracket = () => userEvent.keyboard('[[')
@@ -13,22 +15,18 @@ const pressModShiftK = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}k{/Shif
 
 function setup(): Fixture {
   const fixture = setupFixture()
-  fixture.editor.use(defineWikilinkTrigger())
+  fixture.editor.install(defineWikilinkTrigger())
   return fixture
 }
 
 function trackWikilinkMatches(fixture: Fixture): string[] {
   const matches: string[] = []
-  fixture.editor.use(
-    defineAutocomplete(
-      new AutocompleteRule({
-        regex: /\[\[[^[\]]*$/u,
-        followCursor: true,
-        onEnter: ({ match }) => {
-          matches.push(match[0])
-        },
-      }),
-    ),
+  let match: TriggerMatch | undefined
+  fixture.editor.install(
+    trackTrigger('wikilink', (update) => {
+      match = update(match)
+      if (match) matches.push(fixture.doc.textContent(match))
+    }),
   )
   return matches
 }

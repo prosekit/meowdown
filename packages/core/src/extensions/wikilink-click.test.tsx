@@ -1,19 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import { findWikilinkAt, type WikilinkClickHandler } from '../wordgard/interactions.ts'
+import { resolveWikilinkAlias } from '../wordgard/links-fixture.ts'
 
-import { updateEditorConfig } from './editor-config.ts'
-import { findWikilinkAt, type WikilinkClickHandler } from './wikilink-click.ts'
-
-const pmRoot = page.locate('.ProseMirror')
+const root = page.locate('wg-content')
 
 describe('findWikilinkAt', () => {
   it('finds the wikilink covering a position', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('see [[Note]] here')))
-    const pos = fixture.doc.textContent.indexOf('Note') + 1
+    const pos = fixture.doc.textContent().indexOf('Note') + 1
     expect(findWikilinkAt(fixture.state, pos)?.target).toBe('Note')
   })
 
@@ -28,7 +27,7 @@ describe('findWikilinkAt', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('[[Alpha]][[Beta]]')))
-    const { textContent } = fixture.doc
+    const textContent = fixture.doc.textContent()
     const alphaPos = textContent.indexOf('Alpha') + 1
     const betaPos = textContent.indexOf('Beta') + 1
     expect(findWikilinkAt(fixture.state, alphaPos)?.target).toBe('Alpha')
@@ -46,15 +45,18 @@ describe('wikilink click callback', () => {
   ): void {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph(markdown)))
-    // After `set`: `setContent` rebuilds the state, resetting the mode.
-    updateEditorConfig(editor, { markMode: 'hide', onWikilinkClick })
+    editor.updateOptions({
+      markMode: 'hide',
+      resolveWikilink: resolveWikilinkAlias,
+      onWikilinkClick,
+    })
   }
 
   it('fires with the target when the label is clicked', async () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setupFixture()
     applyClickable(fixture, 'see [[Note]] here', onWikilinkClick)
-    const label = pmRoot.getByTestId('wikilink')
+    const label = root.getByTestId('wikilink')
     await expect.element(label).toBeInTheDocument()
     await userEvent.click(label)
     await vi.waitFor(() => {
@@ -68,7 +70,7 @@ describe('wikilink click callback', () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setupFixture()
     applyClickable(fixture, 'see [[Note]] here', onWikilinkClick)
-    const label = pmRoot.getByTestId('wikilink')
+    const label = root.getByTestId('wikilink')
     await expect.element(label).toBeInTheDocument()
     await userEvent.keyboard('{ControlOrMeta>}')
     await userEvent.click(label)
@@ -84,8 +86,8 @@ describe('wikilink click callback', () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setupFixture()
     applyClickable(fixture, 'see [[Note]] here', onWikilinkClick)
-    await expect.element(pmRoot.getByTestId('wikilink')).toBeInTheDocument()
-    await userEvent.click(pmRoot.getByTestId('wikilink'))
+    await expect.element(root.getByTestId('wikilink')).toBeInTheDocument()
+    await userEvent.click(root.getByTestId('wikilink'))
     await vi.waitFor(() => expect(onWikilinkClick).toHaveBeenCalled())
     expect(onWikilinkClick.mock.calls[0][0].event).toBeInstanceOf(MouseEvent)
   })
@@ -94,8 +96,8 @@ describe('wikilink click callback', () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setupFixture()
     applyClickable(fixture, 'hello [[Note]] world', onWikilinkClick)
-    await expect.element(pmRoot.getByTestId('wikilink')).toBeInTheDocument()
-    await userEvent.click(pmRoot.getByText('hello', { exact: false }))
+    await expect.element(root.getByTestId('wikilink')).toBeInTheDocument()
+    await userEvent.click(root.getByText('hello', { exact: false }))
     expect(onWikilinkClick).not.toHaveBeenCalled()
   })
 
@@ -107,7 +109,7 @@ describe('wikilink click callback', () => {
       '[[Alpha|An alias much wider than its source]][[Beta|Another very wide alias]]',
       onWikilinkClick,
     )
-    const links = pmRoot.getByTestId('wikilink')
+    const links = root.getByTestId('wikilink')
     await expect.element(links.nth(0)).toBeInTheDocument()
     await userEvent.click(links.nth(0))
     await userEvent.click(links.nth(1))

@@ -365,3 +365,4 @@ export { getTextblockDisplayText } from './wordgard/inline-runs.ts'
 export * from './wordgard/embed.ts'
 export type XPostMediaClickHandler = NonNullable<EditorOptions['onXPostMediaClick']>
 export type YouTubeVideoClickHandler = NonNullable<EditorOptions['onYouTubeVideoClick']>
+export * from './wordgard/links-trigger.ts'

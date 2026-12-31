@@ -360,15 +360,18 @@ export function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): H
   }
 
   const update = (view: Wordgard): void => {
-    send({
-      type: 'update',
-      isAttached: (element) => view.dom.contains(element),
-      resolve: (element) => {
-        return element.isConnected && view.dom.contains(element)
-          ? findPayloadForElement(view, element)
-          : undefined
-      },
-      isSamePayload: config.isSamePayload,
+    if (phase.kind === 'idle') return
+    queueMicrotask(() => {
+      send({
+        type: 'update',
+        isAttached: (element) => view.dom.contains(element),
+        resolve: (element) => {
+          return element.isConnected && view.dom.contains(element)
+            ? findPayloadForElement(view, element)
+            : undefined
+        },
+        isSamePayload: config.isSamePayload,
+      })
     })
   }
 

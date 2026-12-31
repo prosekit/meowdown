@@ -1,12 +1,13 @@
 import { Popover } from '@base-ui/react/popover'
 import {
-  Wordgard,
+  openWikilink,
+  trackTrigger,
+  replaceText,
+  type TriggerMatch as Match,
+  type TriggerKind as Kind,
   Leaf,
-  CodeBlock,
   GardSelection,
   getVirtualElementFromRange,
-  getInlineRuns,
-  type GardState,
 } from '@meowdown/core/wordgard'
 import { use, useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react'
 
@@ -15,17 +16,8 @@ import { useEditor, useExtension } from '../hooks/wordgard.ts'
 import styles from './autocomplete-menu.module.css'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
 
-const triggers = {
-  tag: /(?<!\S)#[\da-z]+$/iu,
-  slash: /(?<!\S)\/(?!\/)(\S.*)?$/u,
-  wikilink: /(?:\[\[[^[\]]*|(?<!\S)@(?:[^[\]\s][^[\]]*)?)$/u,
-}
-type Kind = keyof typeof triggers
-interface Match {
-  from: number
-  to: number
-  query: string
-}
+export { insertTrigger, replaceText } from '@meowdown/core/wordgard'
+
 export interface MenuRow {
   id?: string | undefined
   label: string
@@ -35,73 +27,6 @@ export interface MenuRow {
   onSelect?: VoidFunction | undefined
 }
 
-function matchTrigger(state: GardState, kind: Kind): Match | undefined {
-  const { selection } = state
-  const block = state.sel.head.textblockParent
-  if (!selection.empty || !block || block.type === CodeBlock.type || state.readOnly) return
-  const before = block.node.textContent().slice(0, selection.head - block.start)
-  const match = triggers[kind].exec(before)
-  if (!match) return
-  const query =
-    kind === 'wikilink'
-      ? match[0].replace(/^(?:\[\[|@)/, '').trim()
-      : match[0]
-          .slice(1)
-          .toLowerCase()
-          .replaceAll(/[^\p{L}\p{N} ]/gu, '')
-  return { from: block.start + match.index, to: selection.head, query }
-}
-
-export function replaceText(editor: Wordgard, from: number, to: number, text: string) {
-  editor.dispatch({
-    changes: { from, to, insert: text ? [Leaf.text(text)] : [] },
-    selection: GardSelection.cursor(from + text.length),
-    scrollIntoView: true,
-  })
-}
-
-export function insertTrigger(editor: Wordgard, trigger: string) {
-  const { state } = editor
-  const block = state.sel.from.textblockParent
-  if (!block || block.type === CodeBlock.type || state.readOnly || state.selection.to > block.end)
-    return false
-  const { from, to } = state.selection
-  const prefix = /\S$/u.test(block.node.textContent().slice(0, from - block.start)) ? ' ' : ''
-  replaceText(editor, from, to, prefix + trigger)
-  return true
-}
-
-function isWikilinkTrigger(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k')
-    return true
-  return event.key === '[' && !event.ctrlKey && !event.metaKey && !event.altKey
-}
-
-function openWikilink(editor: Wordgard, event: KeyboardEvent) {
-  if (!isWikilinkTrigger(event)) return false
-  const { state } = editor
-  const { selection } = state
-  if (!(selection instanceof GardSelection.Text) || state.readOnly) return false
-  if (event.key === '[' && selection.empty) return false
-  const block = state.sel.from.textblockParent
-  if (!block || block.type === CodeBlock.type || selection.to > block.end) return false
-  let query = ''
-  const text = block.node.textContent()
-  let cursor = selection.from - block.start
-  const end = selection.to - block.start
-  for (const { mark, from, to } of getInlineRuns(block.node)) {
-    if (from >= end || to <= cursor) continue
-    if (mark.name === 'mdMark' || mark.name === 'mdLinkUri' || mark.name === 'mdLinkTitle') {
-      query += text.slice(cursor, from)
-      cursor = to
-    }
-  }
-  query += text.slice(cursor, end)
-  if (query.startsWith('[[')) return false
-  replaceText(editor, selection.from, selection.to, '[[' + query.replace(/^\[/, ''))
-  return true
-}
-
 export function useAutocomplete<Item>(
   kind: Kind,
   search?: (query: string) => Item[] | Promise<Item[]>,
@@ -109,12 +34,7 @@ export function useAutocomplete<Item>(
   const [match, setMatch] = useState<Match>()
   const [response, setResponse] = useState<{ match: Match; items: Item[] }>()
   const extension = useMemo(() => {
-    return Wordgard.transactionListener.of((transactions, editor) => {
-      const changed = transactions.some((transaction) => transaction.docChanged)
-      if (!changed && transactions[0]?.startState.selection.eq(editor.state.selection)) return
-      const next = matchTrigger(editor.state, kind)
-      setMatch((previous) => (changed || previous?.from === next?.from ? next : undefined))
-    })
+    return trackTrigger(kind, setMatch)
   }, [kind])
   useExtension(extension)
   useEffect(() => {

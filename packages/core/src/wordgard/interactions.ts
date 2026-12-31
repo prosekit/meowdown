@@ -148,6 +148,20 @@ function activateAtom(state: GardState, options: InteractionOptions, activation:
   }
 }
 
+export function findTagAt(state: GardState, pos: number, options: InlineOptions = {}) {
+  const block = state.doc.resolve(pos).textblockParent
+  if (!block) return
+  const tag = getInlineRuns(block.node, options, state.doc).find((run) => {
+    return run.mark.name === 'mdTag' && block.start + run.from <= pos && pos <= block.start + run.to
+  })
+  if (tag)
+    return {
+      from: block.start + tag.from,
+      to: block.start + tag.to,
+      tag: block.node.textContent().slice(tag.from, tag.to).replace(/^#/, ''),
+    }
+}
+
 function followLink(editor: Wordgard, event: KeyboardEvent, options: InteractionOptions) {
   if (event.key !== 'Enter' || event.shiftKey || editor.composing || event.isComposing) return false
   const { state } = editor
@@ -155,17 +169,9 @@ function followLink(editor: Wordgard, event: KeyboardEvent, options: Interaction
   if (activateAtom(state, options, { event, mod })) return true
   if (!mod) return false
   const pos = state.selection.head
-  const block = state.doc.resolve(pos).textblockParent
-  if (!block) return false
-  const tag = getInlineRuns(block.node, options, state.doc).find((run) => {
-    return run.mark.name === 'mdTag' && block.start + run.from < pos && pos < block.start + run.to
-  })
-  if (tag && options.onTagClick) {
-    options.onTagClick({
-      event,
-      mod,
-      tag: block.node.textContent().slice(tag.from, tag.to).replace(/^#/, ''),
-    })
+  const hit = findTagAt(state, pos, options)
+  if (hit && hit.from < pos && pos < hit.to && options.onTagClick) {
+    options.onTagClick({ event, mod, tag: hit.tag })
     return true
   }
   const link = getLinkUnitAt(state, pos, options)

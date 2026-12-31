@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import type { FileClickHandler } from './file-click.ts'
-import type { FollowLinkHandlers } from './follow-link.ts'
-import type { ImageClickHandler } from './image-click.ts'
-import type { LinkClickHandler } from './link-click.ts'
-import type { TagClickHandler } from './tag-click.ts'
-import type { WikilinkClickHandler } from './wikilink-click.ts'
+import { setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import type {
+  FileClickHandler,
+  InteractionOptions,
+  ImageClickHandler,
+  LinkClickHandler,
+  TagClickHandler,
+  WikilinkClickHandler,
+} from '../wordgard/interactions.ts'
+import { ListItem } from '../wordgard/schema.ts'
 
 const pressModEnter = () => userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
 
@@ -17,7 +19,7 @@ function pressModShiftEnter() {
   return userEvent.keyboard('{ControlOrMeta>}{Shift>}{Enter}{/Shift}{/ControlOrMeta}')
 }
 
-function setup(handlers: FollowLinkHandlers): Fixture {
+function setup(handlers: InteractionOptions): Fixture {
   const fixture = setupFixture({ extensionOptions: handlers })
   return fixture
 }
@@ -87,7 +89,11 @@ describe('defineFollowLinkHandler', () => {
     using fixture = setup({ onWikilinkClick })
     const { n } = fixture
     fixture.set(
-      n.doc(n.list({ kind: 'task', checked: false }, n.paragraph('see [[Note]]<a> here'))),
+      n.doc(
+        ListItem.of({ kind: 'task', checked: false, collapsed: false, marker: '-' }).create([
+          n.paragraph('see [[Note]]<a> here'),
+        ]),
+      ),
     )
     fixture.view.focus()
     await userEvent.keyboard('{ArrowLeft}')
@@ -101,7 +107,11 @@ describe('defineFollowLinkHandler', () => {
     using fixture = setup({ onWikilinkClick })
     const { n } = fixture
     fixture.set(
-      n.doc(n.list({ kind: 'task', checked: false }, n.paragraph('se<a>e [[Note]] here'))),
+      n.doc(
+        ListItem.of({ kind: 'task', checked: false, collapsed: false, marker: '-' }).create([
+          n.paragraph('se<a>e [[Note]] here'),
+        ]),
+      ),
     )
     fixture.view.focus()
     await pressModEnter()
@@ -257,9 +267,7 @@ describe('defineFollowLinkHandler', () => {
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('A')
 
-    expect(fixture.doc.toString()).toMatchInlineSnapshot(
-      `"doc(paragraph("see "), paragraph("A here"))"`,
-    )
+    expect(fixture.doc.eq(n.doc(n.paragraph('see '), n.paragraph('A here')))).toBe(true)
   })
 
   it('Enter on a selected wikilink inside a list item does not split the item', async () => {

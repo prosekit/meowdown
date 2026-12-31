@@ -53,6 +53,10 @@ function decoration(mark: InlineMark, options: InlineOptions, from: number) {
 function createPreview(options: InlineOptions) {
   return Widget.define<AtomMark | Extract<InlineMark, { name: 'mdMath' }>>({
     eq(left, right) {
+      if (left.name === 'mdWikilink' && right.name === 'mdWikilink')
+        return (
+          left.attrs.target === right.attrs.target && left.attrs.display === right.attrs.display
+        )
       if (left.name !== 'mdImage' || right.name !== 'mdImage') return left === right
       const keys = ['src', 'alt', 'title', 'width', 'height', 'syntax', 'wikiTarget'] as const
       return keys.every((key) => left.attrs[key] === right.attrs[key])

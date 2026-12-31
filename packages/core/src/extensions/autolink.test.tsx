@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/caret-fixture.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const root = page.locate('wg-content')
 
 describe('autolink rendering', () => {
   it('renders a scheme autolink as a link', async () => {
@@ -11,7 +11,7 @@ describe('autolink rendering', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('see https://example.com here')))
     await expect
-      .element(pmRoot.getByRole('link', { name: 'https://example.com' }))
+      .element(root.getByRole('link', { name: 'https://example.com' }))
       .toBeInTheDocument()
   })
 
@@ -19,7 +19,7 @@ describe('autolink rendering', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('go to google.com now')))
-    await expect.element(pmRoot.getByRole('link', { name: 'google.com' })).toBeInTheDocument()
+    await expect.element(root.getByRole('link', { name: 'google.com' })).toBeInTheDocument()
   })
 
   it('renders a bare custom-scheme URI as a link', async () => {
@@ -27,7 +27,7 @@ describe('autolink rendering', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('see x-custom-schema://ABCD here')))
     await expect
-      .element(pmRoot.getByRole('link', { name: 'x-custom-schema://ABCD' }))
+      .element(root.getByRole('link', { name: 'x-custom-schema://ABCD' }))
       .toBeInTheDocument()
   })
 
@@ -38,7 +38,7 @@ describe('autolink rendering', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('see https://exa<a>mple.com here')))
     await expect
-      .element(pmRoot.getByRole('link', { name: 'https://example.com' }))
+      .element(root.getByRole('link', { name: 'https://example.com' }))
       .toBeInTheDocument()
   })
 
@@ -46,7 +46,7 @@ describe('autolink rendering', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('go to goo<a>gle.com now')))
-    await expect.element(pmRoot.getByRole('link', { name: 'google.com' })).toBeInTheDocument()
+    await expect.element(root.getByRole('link', { name: 'google.com' })).toBeInTheDocument()
   })
 })
 
@@ -59,7 +59,7 @@ describe('noLink unit', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('go to www.example.com<!-- {"noLink":true} --> now')))
-    const address = pmRoot.getByText('www.example.com', { exact: false })
+    const address = root.getByText('www.example.com', { exact: false })
     await expect.element(address).toBeInTheDocument()
     expect(address.element().getClientRects().length).toBeGreaterThan(0)
   })

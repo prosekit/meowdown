@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import {
-  getSelectionSnapshot,
-  resolveWikilinkAlias,
-  setupFixture,
-  type Fixture,
-} from '../testing/index.ts'
+import { getSelectionSnapshot, setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import type { MarkMode } from '../wordgard/caret-fixture.ts'
+import { resolveWikilinkAlias } from '../wordgard/links-fixture.ts'
+import { replaceText } from '../wordgard/links-trigger.ts'
 
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-const label = pmRoot.getByTestId('wikilink')
+const root = page.locate('wg-content')
+const label = root.getByTestId('wikilink')
 
 const ALL_MODES: MarkMode[] = ['hide', 'focus', 'show']
 
@@ -28,10 +24,8 @@ function setupAfterA(mode: MarkMode): Fixture {
   return fixture
 }
 
-// `editor.commands.insertText` is exactly what the wikilink menu's `onSelect`
-// runs once an item is chosen.
 function insertWikilink(fixture: Fixture, source: string): void {
-  fixture.editor.commands.insertText({ text: source })
+  replaceText(fixture.view, fixture.state.selection.from, fixture.state.selection.to, source)
 }
 
 // The whole point of the fix: after inserting a wikilink, the caret is a real
@@ -46,40 +40,40 @@ describe.each(ALL_MODES)('typing after an inserted wikilink in %s mode', (mode) 
   it('types the next character after the wikilink, not before it', async () => {
     using fixture = setupAfterA(mode)
     insertWikilink(fixture, '[[Note]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[Note]]B')
+    expect(fixture.doc.textContent()).toBe('A[[Note]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[Note]]B┃"`)
   })
 
   it('keeps typing after the wikilink across several characters', async () => {
     using fixture = setupAfterA(mode)
     insertWikilink(fixture, '[[Note]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('Bar')
-    expect(fixture.doc.textContent).toBe('A[[Note]]Bar')
+    expect(fixture.doc.textContent()).toBe('A[[Note]]Bar')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[Note]]Bar┃"`)
   })
 
   it('types after an alias wikilink, after its label', async () => {
     using fixture = setupAfterA(mode)
     insertWikilink(fixture, '[[target|Alias]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[target|Alias]]B')
+    expect(fixture.doc.textContent()).toBe('A[[target|Alias]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[target|Alias]]B┃"`)
   })
 
   it('types after the second of two adjacent wikilinks', async () => {
     using fixture = setupAfterA(mode)
     insertWikilink(fixture, '[[One]][[Two]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[One]][[Two]]B')
+    expect(fixture.doc.textContent()).toBe('A[[One]][[Two]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[One]][[Two]]B┃"`)
   })
 })
@@ -92,10 +86,10 @@ describe.each(ALL_MODES)('typing before an inserted wikilink in %s mode', (mode)
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('A<a>[[Note]]C')))
     fixture.view.focus()
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('AX[[Note]]C')
+    expect(fixture.doc.textContent()).toBe('AX[[Note]]C')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"AX┃[[Note]]C"`)
   })
 })
@@ -115,37 +109,37 @@ function setupParagraph(mode: MarkMode, text: string): Fixture {
 describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s mode', (mode) => {
   it('types before a lone wikilink', async () => {
     using fixture = setupParagraph(mode, '<a>[[Note]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B[[Note]]')
+    expect(fixture.doc.textContent()).toBe('B[[Note]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃[[Note]]"`)
   })
 
   it('keeps typing before the wikilink across several characters', async () => {
     using fixture = setupParagraph(mode, '<a>[[Note]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('Bar')
-    expect(fixture.doc.textContent).toBe('Bar[[Note]]')
+    expect(fixture.doc.textContent()).toBe('Bar[[Note]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"Bar┃[[Note]]"`)
   })
 
   it('types before a leading wikilink followed by text', async () => {
     using fixture = setupParagraph(mode, '<a>[[Note]]C')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B[[Note]]C')
+    expect(fixture.doc.textContent()).toBe('B[[Note]]C')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃[[Note]]C"`)
   })
 
   it('types between two adjacent wikilinks', async () => {
     using fixture = setupParagraph(mode, '[[One]]<a>[[Two]]')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('[[One]]B[[Two]]')
+    expect(fixture.doc.textContent()).toBe('[[One]]B[[Two]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"[[One]]B┃[[Two]]"`)
   })
 })
@@ -155,37 +149,37 @@ describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s 
 describe.each(ALL_MODES)('typing over a selected wikilink in %s mode', (mode) => {
   it('replaces a selected lone wikilink', async () => {
     using fixture = setupParagraph(mode, '[[Note]]<a>')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('{ArrowLeft}')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"❰[[Note]]❱"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B')
+    expect(fixture.doc.textContent()).toBe('B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃"`)
   })
 
   it('replaces a selected leading wikilink followed by text', async () => {
     using fixture = setupParagraph(mode, '[[Note]]<a>C')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('{ArrowLeft}')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"❰[[Note]]❱C"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('BC')
+    expect(fixture.doc.textContent()).toBe('BC')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃C"`)
   })
 
   it('replaces a selected wikilink in the middle of text', async () => {
     using fixture = setupParagraph(mode, 'A[[Note]]<a>C')
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(root).toBeVisible()
 
     await userEvent.keyboard('{ArrowLeft}')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A❰[[Note]]❱C"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('ABC')
+    expect(fixture.doc.textContent()).toBe('ABC')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"AB┃C"`)
   })
 })

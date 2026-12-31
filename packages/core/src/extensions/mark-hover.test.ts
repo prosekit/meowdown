@@ -1,7 +1,7 @@
 import { noop, returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 
-import { transitionHover, type HoverPhase } from './mark-hover.ts'
+import { transitionHover, type HoverPhase } from '../wordgard/interactions-hover.ts'
 
 interface Mark {
   readonly payload: string | undefined
