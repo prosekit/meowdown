@@ -6,6 +6,20 @@
 /* Spacing and tabs must not depend on the host's CSS reset. Zero specificity,
  * so `meowdown.editor` rules and host styles override it. */
 @layer meowdown.base {
+  @keyframes md-virtual-caret-blink {
+    0%,
+    40% {
+      opacity: 1;
+    }
+    60%,
+    90% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+
   :where(:is(.ProseMirror, wg-content)) {
     tab-size: 4;
     position: relative;

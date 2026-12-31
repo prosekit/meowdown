@@ -458,20 +458,41 @@ describe('MarkdownEditor', () => {
   })
 
   it('disables the caret glide with caretGlide={false}', async () => {
-    const ref = createRef<EditorHandle>()
-    const screen = await render(
-      <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
-    )
-    ref.current?.focus()
-    await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'true')
-    await screen.rerender(<MarkdownEditor handleRef={ref} caretGlide={false} />)
-    await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'false')
-    const caret = page.getByTestId('virtual-caret')
-    await expect.element(caret).toBeVisible()
-    const before = caret.element().getBoundingClientRect().left
-    await userEvent.keyboard('{ArrowLeft}')
-    await expect.poll(() => caret.element().getBoundingClientRect().left).toBeLessThan(before)
-    await expect.element(caret).toHaveStyle({ transitionDuration: '0s' })
+    const originalMatchMedia = window.matchMedia.bind(window)
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
+    })
+    try {
+      const ref = createRef<EditorHandle>()
+      const screen = await render(
+        <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
+      )
+      ref.current?.focus()
+      const caret = page.getByTestId('virtual-caret')
+      await expect.element(caret).toBeVisible()
+      const caretElement = caret.element() as HTMLElement
+      const animateSpy = vi.spyOn(caretElement, 'animate')
+
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+      await screen.rerender(
+        <MarkdownEditor
+          handleRef={ref}
+          initialMarkdown="Hello world"
+          initialSelection="end"
+          caretGlide={false}
+        />,
+      )
+      await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'false')
+      animateSpy.mockClear()
+      const beforeDisabled = caretElement.style.transform
+      await userEvent.keyboard('{ArrowLeft}')
+      await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
+      expect(animateSpy).not.toHaveBeenCalled()
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
   })
 
   it('renders children inside the Wordgard context in rich modes', async () => {

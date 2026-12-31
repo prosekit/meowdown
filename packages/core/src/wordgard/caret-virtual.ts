@@ -29,14 +29,16 @@ const theme = Wordgard.theme({
     borderRadius: '999px',
     background: 'var(--meowdown-caret,currentColor)',
     transformOrigin: '0 50%',
-    animation: 'steps(1) wg-blink 1.2s infinite',
+    willChange: 'transform',
+    animation: 'md-virtual-caret-blink 1.2s ease-in-out infinite',
   },
   '.md-virtual-caret[data-tail]::after': {
     content: '""',
     position: 'absolute',
     bottom: 0,
     height: '2px',
-    width: '4px',
+    width: '6px',
+    borderRadius: '999px',
     background: 'inherit',
   },
   '.md-virtual-caret[data-tail="left"]::after': { right: 0 },
@@ -56,8 +58,7 @@ function shouldSnap(last: CaretPosition | undefined, next: CaretPosition, root: 
     root.dataset.caretGlide === 'false' ||
     getIsPointerSelection() ||
     last.revealed !== next.revealed ||
-    last.head === next.head ||
-    Math.abs(next.y - last.y) > next.height * 0.5 ||
+    (last.head === next.head && (last.x !== next.x || last.y !== next.y)) ||
     shouldSnapCaret(next.x - last.x, next.y - last.y, next.height, last.height)
   )
 }
@@ -128,7 +129,7 @@ function mountCaret(view: Wordgard) {
     if (last?.head !== head)
       for (const animation of caret.getAnimations())
         if (animation instanceof CSSAnimation) animation.currentTime = 0
-    if (!last || last.x !== x || last.y !== y) motion.move(x, y, snap, !tail)
+    motion.move(x, y, snap, !tail)
     if (tail && !getIsTouchInput()) caret.dataset.tail = tail
     else delete caret.dataset.tail
     if (last?.height !== position.height) caret.style.height = position.height + 'px'
