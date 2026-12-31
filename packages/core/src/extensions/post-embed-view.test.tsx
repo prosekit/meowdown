@@ -5,20 +5,21 @@ import type { XPost } from '@post-embed/types'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
 import { createTweet } from '../testing/tweet-fixture.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
+import type { EditorOptions } from '../wordgard.ts'
+import { setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { resizeTo } from '../wordgard/media-fixture.ts'
+import type { ImageOptions } from '../wordgard/media.ts'
 
-import type { EditorExtensionOptions } from './extension.ts'
-import type { ImageOptions } from './image.ts'
 import { formatMagicComment, parseMagicComment } from './magic-comment.ts'
 
-const pmRoot = page.locate('.ProseMirror')
-const xPostEmbed = pmRoot.getByTestId('x-post-embed')
+const editorRoot = page.locate('wg-content')
+const xPostEmbed = editorRoot.getByTestId('x-post-embed')
 const xPostCard = xPostEmbed.locate('[data-meowdown-embed="x"]')
-const videoEmbed = pmRoot.getByTestId('youtube-video-embed')
+const videoEmbed = editorRoot.getByTestId('youtube-video-embed')
 const videoCard = videoEmbed.locate('[data-meowdown-embed="youtube"]')
 const videoResizable = videoEmbed.getByTestId('embed-resizable')
 
@@ -30,16 +31,18 @@ function setup(markdown: string, options: ImageOptions): Fixture {
   const fixture = setupFixture({ extensionOptions: options })
   const { n } = fixture
   fixture.set(n.doc(n.paragraph(markdown)))
+  fixture.view.flush()
   return fixture
 }
 
 describe('post embed clicks', () => {
   // An editor whose post embeds render from the given resolvers and report
   // image clicks to `onImageClick`.
-  function setupClickable(markdown: string, options: EditorExtensionOptions): Fixture {
+  function setupClickable(markdown: string, options: EditorOptions): Fixture {
     const fixture = setupFixture({ extensionOptions: options })
     const { n } = fixture
     fixture.set(n.doc(n.paragraph(markdown)))
+    fixture.view.flush()
     return fixture
   }
 
@@ -96,6 +99,7 @@ describe('X post media clicks', () => {
       },
     })
     fixture.set(fixture.n.doc(fixture.n.paragraph(TWEET)))
+    fixture.view.flush()
     const image = xPostCard.locate('[data-media] img')
     await expect.element(image).toBeInTheDocument()
     await userEvent.click(image)
@@ -120,6 +124,7 @@ describe('X post media clicks', () => {
       },
     })
     fixture.set(fixture.n.doc(fixture.n.paragraph(TWEET)))
+    fixture.view.flush()
     await userEvent.click(xPostCard.getByRole('button', { name: 'Play video' }))
     expect(onXPostMediaClick).toHaveBeenCalledTimes(1)
     await expect.element(xPostCard.locate('video')).toBeInTheDocument()
@@ -130,6 +135,7 @@ describe('X post media clicks', () => {
       extensionOptions: { resolveXPost: createMediaPost, mediaUrlProtocols: ['data:'] },
     })
     fixture.set(fixture.n.doc(fixture.n.paragraph(TWEET)))
+    fixture.view.flush()
     await userEvent.click(xPostCard.getByRole('button', { name: 'Play video' }))
     await expect.element(xPostCard.locate('video')).toBeInTheDocument()
   })
@@ -145,6 +151,7 @@ describe('YouTube video clicks', () => {
     })
     const { n } = fixture
     fixture.set(n.doc(n.paragraph(VIDEO)))
+    fixture.view.flush()
     await userEvent.click(play)
     expect(onYouTubeVideoClick).toHaveBeenCalledTimes(1)
     expect(onYouTubeVideoClick.mock.calls[0][0].detail).toMatchObject({
@@ -152,7 +159,7 @@ describe('YouTube video clicks', () => {
       embedUrl: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&playsinline=1',
       element: play.element(),
     })
-    expect(pmRoot.locate('iframe').query()).toBeNull()
+    expect(editorRoot.locate('iframe').query()).toBeNull()
   })
 
   it('keeps the card default when the handler does not prevent it', async () => {
@@ -162,6 +169,7 @@ describe('YouTube video clicks', () => {
     })
     const { n } = fixture
     fixture.set(n.doc(n.paragraph(VIDEO)))
+    fixture.view.flush()
     await userEvent.click(play)
     expect(onYouTubeVideoClick).toHaveBeenCalledTimes(1)
     await expect.element(videoCard.locate('iframe')).toBeInTheDocument()
@@ -190,7 +198,7 @@ describe('X post embed', () => {
     const text = xPostCard.getByText('just setting up my twttr')
     await expect.element(text).toBeInTheDocument()
     expect(getComputedStyle(text.element()).userSelect).not.toBe('none')
-    expect(pmRoot.locate('iframe').query()).toBeNull()
+    expect(editorRoot.locate('iframe').query()).toBeNull()
   })
 
   it('shows the loading card until a promise settles', async () => {
@@ -239,7 +247,7 @@ describe('YouTube video embed', () => {
     using fixture = setup(VIDEO, { resolveYouTubeVideo: () => createYouTubeVideo() })
     void fixture
     await expect.element(videoCard.getByText('Big Buck Bunny')).toBeInTheDocument()
-    expect(pmRoot.locate('iframe').query()).toBeNull()
+    expect(editorRoot.locate('iframe').query()).toBeNull()
   })
 
   it('fetches through the default resolver when none is configured', async () => {
@@ -265,7 +273,7 @@ describe('host data and snapshot persistence', () => {
   // schema writes the fields in its own order, so tests compare the parsed
   // object, not the string.
   function written(fixture: Fixture, prefix: string) {
-    const markdown = docToMarkdown(fixture.editor.state.doc).trim()
+    const markdown = docToMarkdown(fixture.doc).trim()
     const comment = markdown.startsWith(prefix) ? markdown.slice(prefix.length) : ''
     return { markdown, comment, snapshot: parseMagicComment(comment)?.snapshot }
   }
@@ -275,10 +283,10 @@ describe('host data and snapshot persistence', () => {
     async (source) => {
       const resolve = vi.fn(() => createXPost('Current host data'))
       using fixture = setup(source, { resolveXPost: resolve })
-      const before = docToMarkdown(fixture.editor.state.doc).trim()
+      const before = docToMarkdown(fixture.doc).trim()
       await expect.element(xPostCard.getByText('Current host data')).toBeInTheDocument()
       expect(resolve).toHaveBeenCalledOnce()
-      expect(docToMarkdown(fixture.editor.state.doc).trim()).toBe(before)
+      expect(docToMarkdown(fixture.doc).trim()).toBe(before)
     },
   )
 
@@ -297,9 +305,9 @@ describe('host data and snapshot persistence', () => {
 
   it('writes nothing when the resolver has no snapshot', async () => {
     using fixture = setup(TWEET, { resolveXPost: noop })
-    const { editor } = fixture
+
     await expect.element(xPostCard.locate('[data-fallback]')).toBeInTheDocument()
-    expect(docToMarkdown(editor.state.doc).trim()).toBe(TWEET)
+    expect(docToMarkdown(fixture.doc).trim()).toBe(TWEET)
   })
 })
 
@@ -307,12 +315,6 @@ describe('host data and snapshot persistence', () => {
 // card keeps its content height, so no height is persisted.
 describe('YouTube video resize', () => {
   const resolveYouTubeVideo = () => createYouTubeVideo()
-
-  function endResize(width: number): void {
-    videoResizable
-      .element()
-      .dispatchEvent(new CustomEvent('resizeEnd', { detail: { width, height: 100 } }))
-  }
 
   it('applies a persisted width to the card', async () => {
     using fixture = setup(`${VIDEO}<!-- {"width":320} -->`, { resolveYouTubeVideo })
@@ -325,21 +327,21 @@ describe('YouTube video resize', () => {
   // No snapshot from the resolver, so the width is the only thing written.
   it('writes a width comment when resized', async () => {
     using fixture = setup(VIDEO, { resolveYouTubeVideo: noop })
-    const { editor } = fixture
+
     await expect.element(videoResizable).toBeInTheDocument()
-    endResize(200)
+    await resizeTo(videoResizable, 200)
     await expect.element(videoResizable).toHaveAttribute('data-width', '200')
-    expect(docToMarkdown(editor.state.doc).trim()).toBe(`${VIDEO}<!-- {"width":200} -->`)
+    expect(docToMarkdown(fixture.doc).trim()).toBe(`${VIDEO}<!-- {"width":200} -->`)
   })
 
   it('keeps the saved snapshot when resized', async () => {
     const snapshot = { kind: 'youtube-video', data: createYouTubeVideo() }
     using fixture = setup(`${VIDEO}${formatMagicComment({ snapshot })}`, { resolveYouTubeVideo })
-    const { editor } = fixture
+
     await expect.element(videoResizable).toBeInTheDocument()
-    endResize(200)
+    await resizeTo(videoResizable, 200)
     await expect.element(videoResizable).toHaveAttribute('data-width', '200')
-    expect(docToMarkdown(editor.state.doc).trim()).toBe(
+    expect(docToMarkdown(fixture.doc).trim()).toBe(
       `${VIDEO}${formatMagicComment({ width: 200, snapshot })}`,
     )
   })
@@ -348,10 +350,10 @@ describe('YouTube video resize', () => {
     using fixture = setup(`${VIDEO}<!-- {"width":100,"height":75} -->`, {
       resolveYouTubeVideo: noop,
     })
-    const { editor } = fixture
+
     await expect.element(videoResizable).toHaveAttribute('data-width', '100')
-    endResize(320)
+    await resizeTo(videoResizable, 320)
     await expect.element(videoResizable).toHaveAttribute('data-width', '320')
-    expect(docToMarkdown(editor.state.doc).trim()).toBe(`${VIDEO}<!-- {"width":320} -->`)
+    expect(docToMarkdown(fixture.doc).trim()).toBe(`${VIDEO}<!-- {"width":320} -->`)
   })
 })

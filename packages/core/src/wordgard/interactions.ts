@@ -204,7 +204,7 @@ function activatePointer(event: MouseEvent, options: InteractionOptions) {
       options.onImageClick?.({
         event,
         mod,
-        src: image.getAttribute('src') ?? '',
+        src: element.dataset.src ?? image.getAttribute('src') ?? '',
         alt: image.alt,
         element: image,
       })

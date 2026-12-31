@@ -2,18 +2,16 @@ import { noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { setupFixture, traceKeyAt, traceKeySelection, type Fixture } from '../testing/index.ts'
-import { replaceText } from '../testing/replace-text.ts'
+import { setupFixture, traceKeySelection, type Fixture } from '../wordgard/caret-fixture.ts'
+import type { MarkMode } from '../wordgard/caret-fixture.ts'
+import type { FileLinkResolver } from '../wordgard/inline-parser.ts'
+import type { FileClickHandler, LinkClickHandler } from '../wordgard/interactions.ts'
+import { traceKeyAt, replaceText } from '../wordgard/media-fixture.ts'
+import type { FileInfoResolver } from '../wordgard/media.ts'
 
-import type { FileClickHandler } from './file-click.ts'
-import type { FileInfoResolver } from './file-view.ts'
-import type { FileLinkResolver } from './inline-text-to-mark-chunks.ts'
-import type { LinkClickHandler } from './link-click.ts'
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-const pill = pmRoot.getByTestId('file-pill')
-const pillSize = pmRoot.getByTestId('file-pill-size')
+const editorRoot = page.locate('wg-content')
+const pill = editorRoot.getByTestId('file-pill')
+const pillSize = editorRoot.getByTestId('file-pill-size')
 
 const claimAssets: FileLinkResolver = ({ href }) => href.startsWith('assets/')
 
@@ -28,6 +26,7 @@ function setup(
   })
   const { n } = fixture
   fixture.set(n.doc(n.paragraph(markdown)))
+  fixture.view.flush()
   fixture.view.focus()
   return fixture
 }
@@ -38,13 +37,13 @@ describe('file pill rendering', () => {
     await expect.element(pill).toBeInTheDocument()
     await expect.element(pill).toHaveTextContent('report.pdf')
     // The pill is a view only: the markdown text is untouched.
-    expect(fixture.doc.textContent).toBe('[report.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](assets/report.pdf)')
   })
 
   it('leaves an unclaimed link as a regular link', async () => {
     using fixture = setup('[docs](https://example.com)')
     void fixture
-    await expect.element(pmRoot.getByRole('link')).toBeInTheDocument()
+    await expect.element(editorRoot.getByRole('link')).toBeInTheDocument()
     expect(pill.query()).toBeNull()
   })
 
@@ -136,7 +135,7 @@ describe('file pill update', () => {
     replaceText(fixture.view, 'report.pdf', '123456.pdf')
     await expect.element(pill).toHaveTextContent('123456.pdf')
     expect(pill.element()).toBe(pillBefore)
-    expect(fixture.doc.textContent).toBe('[123456.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[123456.pdf](assets/report.pdf)')
   })
 
   it('rebuilds the pill when the href is edited', async () => {
@@ -159,7 +158,7 @@ describe('file pill update', () => {
     await vi.waitFor(() => {
       expect(pill.query()).toBeNull()
     })
-    expect(fixture.doc.textContent).toBe('[report.pdf](ssets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](ssets/report.pdf)')
   })
 })
 
@@ -215,6 +214,7 @@ describe('file pill click callback', () => {
     })
     const { n } = fixture
     fixture.set(n.doc(n.paragraph(markdown)))
+    fixture.view.flush()
     return fixture
   }
 
@@ -237,7 +237,7 @@ describe('file pill click callback', () => {
     using fixture = setupClickable('hello [report.pdf](assets/report.pdf)', onFileClick)
     void fixture
     await expect.element(pill).toBeInTheDocument()
-    await userEvent.click(pmRoot.getByText('hello', { exact: false }))
+    await userEvent.click(editorRoot.getByText('hello', { exact: false }))
     expect(onFileClick).not.toHaveBeenCalled()
   })
 
@@ -255,7 +255,7 @@ describe('file pill click callback', () => {
     await vi.waitFor(() => expect(onFileClick).toHaveBeenCalledTimes(1))
     expect(onLinkClick).not.toHaveBeenCalled()
 
-    await userEvent.click(pmRoot.getByRole('link'))
+    await userEvent.click(editorRoot.getByRole('link'))
     await vi.waitFor(() => expect(onLinkClick).toHaveBeenCalledTimes(1))
     expect(onFileClick).toHaveBeenCalledTimes(1)
   })
@@ -266,9 +266,9 @@ describe('file pill click callback', () => {
     void fixture
     // `getByTitle` finds the pill preview alone; the raw source text in the
     // content holder would also match `getByText`.
-    await expect.element(pmRoot.getByTitle('a.pdf')).toBeInTheDocument()
-    await userEvent.click(pmRoot.getByTitle('a.pdf'))
-    await userEvent.click(pmRoot.getByTitle('b.zip'))
+    await expect.element(editorRoot.getByTitle('a.pdf')).toBeInTheDocument()
+    await userEvent.click(editorRoot.getByTitle('a.pdf'))
+    await userEvent.click(editorRoot.getByTitle('b.zip'))
     await vi.waitFor(() => expect(onFileClick).toHaveBeenCalledTimes(2))
     expect(onFileClick.mock.calls.map(([payload]) => payload.href)).toEqual([
       'assets/a.pdf',

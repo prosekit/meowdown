@@ -29,9 +29,9 @@ export function findText(doc: Plot.Doc, needle: string) {
   return result
 }
 
-export function getSelectionSnapshot(state: GardState, mode?: MarkMode) {
+export function getSelectionSnapshot(state: GardState, mode?: MarkMode, options?: EditorOptions) {
   const { from, to } = state.selection
-  const tail = mode === 'hide' ? getCaretTail(state, from) : undefined
+  const tail = mode === 'hide' ? getCaretTail(state, from, options) : undefined
   const cursor = tail === 'left' ? '⎦' : tail === 'right' ? '⎣' : '┃'
   const lines: string[] = []
   state.doc.iterate((node, pos) => {
@@ -90,7 +90,7 @@ export function setupFixture({
       return view.state.doc
     },
     get selectionSnapshot() {
-      return getSelectionSnapshot(view.state, extensionOptions.markMode)
+      return getSelectionSnapshot(view.state, extensionOptions.markMode, extensionOptions)
     },
     set(doc: Plot.Doc) {
       const changes: { from: number; to: number }[] = []

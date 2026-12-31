@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { ATOM_VIEW_CLASS } from '../class-names.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../wordgard/caret-fixture.ts'
+import type {
+  FileClickHandler,
+  ImageClickHandler,
+  WikilinkClickHandler,
+} from '../wordgard/interactions.ts'
+import type { ImageOptions } from '../wordgard/media.ts'
 
-import { updateEditorConfig } from './editor-config.ts'
-import type { FileClickHandler } from './file-click.ts'
-import type { ImageClickHandler } from './image-click.ts'
-import type { ImageOptions } from './image.ts'
 import type { WikiEmbedResolution } from './wiki-embed.ts'
-import type { WikilinkClickHandler } from './wikilink-click.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 function setup(
   markdown: string,
@@ -27,14 +27,15 @@ function setup(
   })
   const { n } = fixture
   fixture.set(n.doc(n.paragraph(markdown)))
+  fixture.view.flush()
   return fixture
 }
 
 describe('wiki embed editor integration', () => {
   it('keeps unresolved embeds literal and editable', async () => {
     using fixture = setup('before ![[missing.png]] after', undefined)
-    expect(fixture.dom.querySelector(`.${ATOM_VIEW_CLASS}`)).toBeNull()
-    await expect.element(pmRoot).toHaveTextContent('before ![[missing.png]] after')
+    expect(fixture.dom.querySelector('[data-md-preview]')).toBeNull()
+    await expect.element(editorRoot).toHaveTextContent('before ![[missing.png]] after')
   })
 
   it('uses image rendering and image click hooks', async () => {
@@ -44,9 +45,9 @@ describe('wiki embed editor integration', () => {
       { kind: 'image' },
       { resolveImageUrl: () => 'https://example.com/photo.png' },
     )
-    updateEditorConfig(fixture.editor, { onImageClick })
+    fixture.editor.patchConfig({ onImageClick })
 
-    const image = pmRoot.getByAltText('Photo')
+    const image = editorRoot.getByAltText('Photo')
     await expect.element(image).toBeInTheDocument()
     // The image never loads, so it keeps its minimum size, where the menu
     // button covers the center. Click its top-left corner instead.
@@ -59,9 +60,9 @@ describe('wiki embed editor integration', () => {
   it('uses file pills and file click hooks', async () => {
     const onFileClick = vi.fn<FileClickHandler>()
     using fixture = setup('![[docs/report.pdf|Quarterly]]', { kind: 'file' })
-    updateEditorConfig(fixture.editor, { onFileClick })
+    fixture.editor.patchConfig({ onFileClick })
 
-    const pill = pmRoot.getByTestId('file-pill')
+    const pill = editorRoot.getByTestId('file-pill')
     await expect.element(pill).toHaveTextContent('Quarterly')
     await userEvent.click(pill)
     expect(onFileClick).toHaveBeenCalledWith(
@@ -72,9 +73,9 @@ describe('wiki embed editor integration', () => {
   it('uses wikilink chips and wikilink click hooks for note fallbacks', async () => {
     const onWikilinkClick = vi.fn<WikilinkClickHandler>()
     using fixture = setup('![[Projects/Plan|Launch plan]]', { kind: 'note' })
-    updateEditorConfig(fixture.editor, { onWikilinkClick })
+    fixture.editor.patchConfig({ onWikilinkClick })
 
-    const chip = pmRoot.getByTestId('wikilink')
+    const chip = editorRoot.getByTestId('wikilink')
     await expect.element(chip).toHaveTextContent('Launch plan')
     await userEvent.click(chip)
     expect(onWikilinkClick).toHaveBeenCalledWith(

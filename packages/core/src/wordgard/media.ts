@@ -62,6 +62,9 @@ export interface MediaOptions extends ImageOptions, FileViewOptions {
   onYouTubeVideoClick?: ((event: YouTubeVideoClickEvent) => void) | undefined
 }
 
+type ImageAttrs = Extract<InlineMark, { name: 'mdImage' }>['attrs']
+const imageUpdates = new WeakMap<HTMLElement, (attrs: ImageAttrs) => void>()
+
 export function renderFile(
   element: HTMLElement,
   attrs: Extract<InlineMark, { name: 'mdFile' }>['attrs'],
@@ -79,9 +82,10 @@ export function renderFile(
   size.className = FILE_VIEW_SIZE_CLASS
   size.dataset.testid = 'file-pill-size'
   element.append(buildFileIcon(), name, size)
-  if (options.resolveFileInfo)
+  const { resolveFileInfo } = options
+  if (resolveFileInfo)
     void Promise.resolve()
-      .then(() => options.resolveFileInfo?.(attrs.href))
+      .then(() => resolveFileInfo(attrs.href))
       .then((info) => {
         if (info?.size != null && Number.isFinite(info.size) && info.size >= 0)
           size.textContent = formatFileSize(info.size)
@@ -91,11 +95,12 @@ export function renderFile(
 
 export function renderImage(
   element: HTMLElement,
-  attrs: Extract<InlineMark, { name: 'mdImage' }>['attrs'],
+  attrs: ImageAttrs,
   options: MediaOptions,
   editor: Wordgard,
 ) {
-  const { src, width } = attrs
+  const { src } = attrs
+  element.dataset.src = src
   element.className = IMAGE_VIEW_PREVIEW_CLASS + ' ' + ATOM_VIEW_PREVIEW_CLASS
   function resolve() {
     if (!editor.contentDOM.contains(element)) return
@@ -158,8 +163,15 @@ export function renderImage(
 
     const root = resizable(true, save, editor)
     root.prepend(card)
-    if (width) setSize(root, width, null)
-    else root.style.width = '550px'
+    function resize({ width }: ImageAttrs) {
+      if (width) setSize(root, width, null)
+      else {
+        delete root.dataset.width
+        root.style.width = '550px'
+      }
+    }
+    resize(attrs)
+    imageUpdates.set(element, resize)
     card.style.width = '100%'
     element.append(root, button)
     return
@@ -169,13 +181,15 @@ export function renderImage(
 
 function renderBitmap(
   element: HTMLElement,
-  attrs: Extract<InlineMark, { name: 'mdImage' }>['attrs'],
+  attrs: ImageAttrs,
   options: MediaOptions,
   editor: Wordgard,
   button: HTMLElement,
   save: (patch: MagicComment) => void,
 ) {
-  const { src, width, height } = attrs
+  const { src } = attrs
+  let { width, height } = attrs
+  element.addEventListener('mousedown', (event) => event.preventDefault())
   const root = resizable(false, save, editor)
   root.dataset.loading = ''
   setSize(root, width, height)
@@ -184,12 +198,24 @@ function renderBitmap(
   image.title = attrs.title
   image.onload = () => {
     delete root.dataset.loading
+    sizeImage()
+  }
+  function sizeImage() {
     if (width && height) return
     const ratio = image.naturalWidth / image.naturalHeight
     if (!Number.isFinite(ratio) || ratio <= 0) return
     const displayHeight = width ? width / ratio : Math.min(image.naturalHeight, 500)
     setSize(root, width ?? displayHeight * ratio, displayHeight)
   }
+  imageUpdates.set(element, (next) => {
+    if (image.alt !== next.alt) image.alt = next.alt
+    if (image.title !== next.title) image.title = next.title
+    if (width === next.width && height === next.height) return
+    width = next.width
+    height = next.height
+    setSize(root, width, height)
+    sizeImage()
+  })
   image.onerror = () => {
     delete root.dataset.loading
   }
@@ -199,18 +225,43 @@ function renderBitmap(
       delete element.dataset.testid
       return
     }
+    element.dataset.testid = 'image-preview'
     image.src = url
     root.prepend(image)
     if (!root.parentElement) element.append(root, button)
   }
-  if (!options.resolveImageUrl) {
-    show(defaultResolveImageUrl(src))
-    return
+  function failed(error: unknown) {
+    reportError(error)
+    show(undefined)
   }
-  if (width && height) element.append(root, button)
-  void Promise.resolve()
-    .then(() => options.resolveImageUrl?.(src))
-    .then(show, () => show(undefined))
+  try {
+    const url = (options.resolveImageUrl ?? defaultResolveImageUrl)(src)
+    if (typeof url === 'string' || url === undefined) show(url)
+    else {
+      if (width && height) element.append(root, button)
+      else delete element.dataset.testid
+      void url.then(show, failed)
+    }
+  } catch (error) {
+    failed(error)
+  }
+}
+
+export function updateMedia(element: HTMLElement, editor: Wordgard, options: InlineOptions) {
+  const from = editor.posAtDOM(element, 0)
+  const { doc } = editor.state
+  const block = doc.resolve(from).textblockParent
+  if (!block) return
+  const mark = getInlineRuns(block.node, options, doc).find(
+    (run) => block.start + run.from === from && run.mark.name === element.dataset.mdPreview,
+  )?.mark
+  if (mark?.name === 'mdFile') {
+    const name = element.querySelector('.' + FILE_VIEW_NAME_CLASS)
+    if (name && name.textContent !== mark.attrs.name)
+      name.textContent = element.title = mark.attrs.name
+  } else if (mark?.name === 'mdImage') {
+    imageUpdates.get(element)?.(mark.attrs)
+  }
 }
 
 function setSize(root: HTMLElement, width: number | null, height: number | null) {
@@ -220,8 +271,10 @@ function setSize(root: HTMLElement, width: number | null, height: number | null)
   }
   if (height) {
     root.dataset.height = String(Math.ceil(height))
-    if (width) root.style.aspectRatio = width + '/' + height
-    else root.style.height = height + 'px'
+    if (width) {
+      root.style.aspectRatio = width + '/' + height
+      root.dataset.aspectRatio = String(width / height)
+    } else root.style.height = height + 'px'
   }
 }
 
@@ -241,6 +294,7 @@ function resizable(video: boolean, save: (patch: MagicComment) => void, editor: 
     handle.setPointerCapture(event.pointerId)
     const rect = root.getBoundingClientRect()
     const max = editor.contentDOM.clientWidth
+    const ratio = Number(root.dataset.aspectRatio) || rect.width / rect.height
     root.dataset.resizing = ''
     const controller = new AbortController()
     const { signal } = controller
@@ -250,7 +304,7 @@ function resizable(video: boolean, save: (patch: MagicComment) => void, editor: 
         const width = Math.round(
           Math.max(42, Math.min(max, rect.width + move.clientX - event.clientX)),
         )
-        setSize(root, width, video ? null : Math.round((width * rect.height) / rect.width))
+        setSize(root, width, video ? null : Math.round(width / ratio))
       },
       { signal },
     )

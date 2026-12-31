@@ -1,126 +1,101 @@
-import { returnTrue, returnFalse } from '@ocavue/utils'
-import { createEditor, definePlugin } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
+import { returnTrue } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { setupFixture } from '../testing/index.ts'
-
-import { getEditorConfig } from './editor-config-getter.ts'
-import type { EditorConfig } from './editor-config-types.ts'
-import { updateEditorConfig } from './editor-config.ts'
-import { defineEditorExtension } from './extension.ts'
-import type { FileInfo } from './file-view.ts'
-import { getMarkMode } from './mark-mode-config.ts'
-
-const pmRoot = page.locate('.ProseMirror')
+import { configuredEditor } from '../wordgard/config-fixture.ts'
+import type { FileInfo } from '../wordgard/media.ts'
+const root = page.locate('wg-content')
 const claimFiles = returnTrue
-
 describe('editor configuration', () => {
   it('does no work for empty or equal patches', () => {
-    using fixture = setupFixture({ extensionOptions: { markMode: 'hide', readOnly: true } })
-    const { editor } = fixture
+    using fixture = configuredEditor({ markMode: 'hide', readOnly: true })
+    const { editor, handle } = fixture
     const state = editor.state
-    const config = getEditorConfig(state)
-    const dispatch = vi.spyOn(editor.view, 'dispatch')
-    const updateState = vi.spyOn(editor.view, 'updateState')
-    updateEditorConfig(editor, {})
-    updateEditorConfig(editor, config)
-    updateEditorConfig(editor, { ...config, onFileClick: undefined })
-    expect(getEditorConfig(editor.state)).toBe(config)
+    const config = handle.getOptions()
+    const dispatch = vi.spyOn(editor, 'dispatch')
+    handle.patchConfig({})
+    handle.patchConfig(config)
+    handle.patchConfig({ ...config, onFileClick: undefined })
+    expect(handle.getOptions()).toBe(config)
     expect(editor.state).toBe(state)
     expect(dispatch).not.toHaveBeenCalled()
-    expect(updateState).not.toHaveBeenCalled()
   })
-
-  it('initializes a separate controller for editors sharing an extension', () => {
-    const extension = defineEditorExtension({ markMode: 'hide' })
-    const first = createEditor({ extension })
-    const second = createEditor({ extension })
+  it('initializes a separate controller for editors sharing options', () => {
+    const options = { markMode: 'hide' } as const
+    using first = configuredEditor(options)
+    using second = configuredEditor(options)
     const onFileClick = vi.fn()
-    updateEditorConfig(first, { markMode: 'hide', onFileClick })
-    expect(getEditorConfig(first.state).onFileClick).toBe(onFileClick)
-    expect(getEditorConfig(second.state).onFileClick).toBeUndefined()
+    first.handle.patchConfig({ onFileClick })
+    expect(first.handle.getOptions().onFileClick).toBe(onFileClick)
+    expect(second.handle.getOptions().onFileClick).toBeUndefined()
   })
-
-  it('reinitializes configuration when setContent creates a new state', () => {
-    const editor = createEditor({ extension: defineEditorExtension({ markMode: 'hide' }) })
-    updateEditorConfig(editor, { markMode: 'show', onFileClick: vi.fn() })
-    editor.setContent(editor.nodes.doc(editor.nodes.paragraph('replacement')))
-    expect(getEditorConfig(editor.state).markMode).toBe('hide')
-    expect(getEditorConfig(editor.state).onFileClick).toBeUndefined()
-    expect(getMarkMode(editor.state)).toBe('hide')
+  it('resets configuration to the initial settings on request', () => {
+    using fixture = configuredEditor({ markMode: 'hide' })
+    fixture.handle.patchConfig({ markMode: 'show', onFileClick: vi.fn() })
+    fixture.handle.setMarkdown('replacement')
+    fixture.handle.resetConfig()
+    expect(fixture.handle.getOptions().markMode).toBe('hide')
+    expect(fixture.handle.getOptions().onFileClick).toBeUndefined()
   })
-
-  it('applies configuration before mount and keeps it across a view remount', () => {
-    using fixture = setupFixture({ mount: false })
-    const { editor } = fixture
-    updateEditorConfig(editor, { markMode: 'hide', readOnly: true })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    try {
-      editor.mount(container)
-      expect(editor.view.editable).toBe(false)
-      expect(getMarkMode(editor.state)).toBe('hide')
-      editor.unmount()
-      editor.mount(container)
-      expect(editor.view.editable).toBe(false)
-      expect(getMarkMode(editor.state)).toBe('hide')
-    } finally {
-      editor.unmount()
-      container.remove()
+  it('applies configuration before mount and keeps it across a view remount', async () => {
+    using fixture = configuredEditor({}, false)
+    fixture.handle.patchConfig({ markMode: 'hide', readOnly: true })
+    for (let i = 0; i < 2; i++) {
+      document.body.append(fixture.parent)
+      await expect.element(root).toHaveAttribute('data-mark-mode', 'hide')
+      await expect.element(root).toHaveAttribute('contenteditable', 'false')
+      fixture.parent.remove()
     }
   })
-
   it('updates and clears file callbacks without dispatching or refreshing the view', async () => {
     const first = vi.fn()
     const second = vi.fn()
-    const config: EditorConfig = { resolveFileLink: claimFiles, onFileClick: first }
-    using fixture = setupFixture({ extensionOptions: config })
-    const { editor, n } = fixture
-    fixture.set(
-      n.doc(n.paragraph('[report.pdf](assets/report.pdf)'), n.paragraph('Other paragraph')),
-    )
-    await userEvent.click(pmRoot.getByTestId('file-pill'))
+    const config = { resolveFileLink: claimFiles, onFileClick: first }
+    using fixture = configuredEditor({
+      ...config,
+      initialMarkdown: '[report.pdf](assets/report.pdf)\n\nOther paragraph',
+    })
+    const { editor, handle } = fixture
+    await userEvent.click(root.getByTestId('file-pill'))
     expect(first).toHaveBeenCalledOnce()
-    await userEvent.click(pmRoot.getByText('Other paragraph'))
+    await userEvent.click(root.getByText('Other paragraph'))
     const state = editor.state
-    const dispatch = vi.spyOn(editor.view, 'dispatch')
-    const updateState = vi.spyOn(editor.view, 'updateState')
-    updateEditorConfig(editor, { ...config, onFileClick: second })
+    const dispatch = vi.spyOn(editor, 'dispatch')
+    handle.patchConfig({ ...config, onFileClick: second })
     expect(editor.state).toBe(state)
     expect(dispatch).not.toHaveBeenCalled()
-    expect(updateState).not.toHaveBeenCalled()
-    await userEvent.click(pmRoot.getByTestId('file-pill'))
+    await userEvent.click(root.getByTestId('file-pill'))
     expect(second).toHaveBeenCalledOnce()
     expect(first).toHaveBeenCalledOnce()
-    await userEvent.click(pmRoot.getByText('Other paragraph'))
-    updateEditorConfig(editor, { onFileClick: undefined })
-    await userEvent.click(pmRoot.getByTestId('file-pill'))
+    await userEvent.click(root.getByText('Other paragraph'))
+    handle.patchConfig({ onFileClick: undefined })
+    await userEvent.click(root.getByTestId('file-pill'))
     expect(second).toHaveBeenCalledOnce()
   })
 
   it('uses the latest file callback for keyboard activation', async () => {
     const first = vi.fn()
     const second = vi.fn()
-    using fixture = setupFixture({
-      extensionOptions: { resolveFileLink: claimFiles, onFileClick: first },
+    const link = 'see [report.pdf](assets/report.pdf)'
+    using fixture = configuredEditor({
+      resolveFileLink: claimFiles,
+      onFileClick: first,
+      initialMarkdown: link + ' here',
+      initialSelection: { anchor: link.length + 1 },
     })
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('see [report.pdf](assets/report.pdf)<a> here')))
-    updateEditorConfig(editor, { resolveFileLink: claimFiles, onFileClick: second })
-    editor.view.focus()
+    const { editor, handle } = fixture
+    handle.patchConfig({ resolveFileLink: claimFiles, onFileClick: second })
+    editor.focus()
     await userEvent.keyboard('{ArrowLeft}{ControlOrMeta>}{Enter}{/ControlOrMeta}')
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalledWith(expect.objectContaining({ href: 'assets/report.pdf' }))
   })
 
   it('batches display settings into one dispatch and clears explicitly undefined settings', async () => {
-    using fixture = setupFixture()
-    const { editor } = fixture
-    const dispatch = vi.spyOn(editor.view, 'dispatch')
-    const plugins = editor.state.plugins
-    updateEditorConfig(editor, {
+    using fixture = configuredEditor()
+    const { editor, handle } = fixture
+    const dispatch = vi.spyOn(editor, 'dispatch')
+    handle.patchConfig({
       markMode: 'hide',
       readOnly: true,
       spellCheck: false,
@@ -128,57 +103,57 @@ describe('editor configuration', () => {
       placeholder: 'Write here',
     })
     expect(dispatch).toHaveBeenCalledTimes(1)
-    expect(editor.state.plugins).toEqual(plugins)
-    expect(editor.view.editable).toBe(false)
-    await expect.element(pmRoot).toHaveAttribute('spellcheck', 'false')
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'hide')
-    updateEditorConfig(editor, {
+    expect(!editor.state.readOnly).toBe(false)
+    await expect.element(root).toHaveAttribute('spellcheck', 'false')
+    await expect.element(root).toHaveAttribute('data-mark-mode', 'hide')
+    handle.patchConfig({
       markMode: undefined,
       readOnly: undefined,
       spellCheck: undefined,
       editorClassName: undefined,
       placeholder: undefined,
     })
-    expect(editor.view.editable).toBe(true)
-    await expect.element(pmRoot).not.toHaveAttribute('spellcheck')
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'focus')
+    expect(!editor.state.readOnly).toBe(true)
+    await expect.element(root).not.toHaveAttribute('spellcheck')
+    await expect.element(root).toHaveAttribute('data-mark-mode', 'focus')
   })
 
   it('reads the current mode after callback-only updates', () => {
-    using fixture = setupFixture()
-    const { editor } = fixture
-    updateEditorConfig(editor, { markMode: 'hide' })
-    expect(getEditorConfig(editor.state).markMode).toBe('hide')
+    using fixture = configuredEditor()
+    const { editor, handle } = fixture
+    handle.patchConfig({ markMode: 'hide' })
+    expect(handle.getOptions().markMode).toBe('hide')
     const state = editor.state
-    updateEditorConfig(editor, { ...getEditorConfig(state), onFileClick: vi.fn() })
+    handle.patchConfig({ ...handle.getOptions(), onFileClick: vi.fn() })
     expect(editor.state).toBe(state)
-    expect(getMarkMode(editor.state)).toBe('hide')
-    updateEditorConfig(editor, { markMode: undefined })
-    expect(getMarkMode(editor.state)).toBe('focus')
+    expect(handle.getOptions().markMode ?? 'focus').toBe('hide')
+    handle.patchConfig({ markMode: undefined })
+    expect(handle.getOptions().markMode ?? 'focus').toBe('focus')
   })
 
   it('keeps config changes out of undo history', async () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('hello<a>')))
-    editor.view.focus()
+    using fixture = configuredEditor()
+    const { editor, handle } = fixture
+    handle.setState('hello', 'end')
+    editor.focus()
     await userEvent.keyboard(' world')
-    updateEditorConfig(editor, { markMode: 'hide', resolveFileLink: claimFiles })
-    editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe('hello')
-    expect(getEditorConfig(editor.state).resolveFileLink).toBe(claimFiles)
-    expect(getMarkMode(editor.state)).toBe('hide')
+    handle.patchConfig({ markMode: 'hide', resolveFileLink: claimFiles })
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
+    expect(editor.state.doc.textContent()).toBe('hello')
+    expect(handle.getOptions().resolveFileLink).toBe(claimFiles)
+    expect(handle.getOptions().markMode ?? 'focus').toBe('hide')
   })
 
-  it('stores configuration independently of transaction filtering', () => {
-    using fixture = setupFixture()
-    const { editor } = fixture
-    editor.use(definePlugin(new Plugin({ filterTransaction: returnFalse })))
-    const state = editor.state
-    updateEditorConfig(editor, { markMode: 'hide', onFileClick: vi.fn() })
-    expect(editor.state).toBe(state)
-    expect(getEditorConfig(editor.state).markMode).toBe('hide')
-    expect(getMarkMode(editor.state)).toBe('hide')
+  it('keeps callback configuration independent of transactions', () => {
+    using fixture = configuredEditor({ markMode: 'hide' })
+    const { editor, handle } = fixture
+    const dispatch = vi.spyOn(editor, 'dispatch').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    const onFileClick = vi.fn()
+    handle.patchConfig({ onFileClick })
+    expect(handle.getOptions().onFileClick).toBe(onFileClick)
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('keeps the first image resolver for existing views and reads the latest for new views', async () => {
@@ -187,68 +162,70 @@ describe('editor configuration', () => {
     const nextUrl =
       'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>'
     const resolveImageUrl = () => firstUrl
-    using fixture = setupFixture({ extensionOptions: { resolveImageUrl } })
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('![cat](photo)<a>')))
-    const image = pmRoot.getByAltText('cat')
+    using fixture = configuredEditor({
+      resolveImageUrl,
+      initialMarkdown: '![cat](photo)',
+      initialSelection: 'end',
+    })
+    const { editor, handle } = fixture
+    const image = root.getByAltText('cat')
     await expect.element(image).toHaveAttribute('src', firstUrl)
     const element = image.element()
-    updateEditorConfig(editor, { resolveImageUrl, placeholder: 'Write here' })
+    handle.patchConfig({ resolveImageUrl, placeholder: 'Write here' })
     expect(image.element()).toBe(element)
     const state = editor.state
-    updateEditorConfig(editor, { resolveImageUrl: () => nextUrl })
+    handle.patchConfig({ resolveImageUrl: () => nextUrl })
     expect(editor.state).toBe(state)
     await expect.element(image).toHaveAttribute('src', firstUrl)
-    editor.view.focus()
+    editor.focus()
     await userEvent.keyboard('{End} ![[dog](next) ')
-    await expect.element(pmRoot.getByAltText('dog')).toHaveAttribute('src', nextUrl)
+    await expect.element(root.getByAltText('dog')).toHaveAttribute('src', nextUrl)
     await expect.element(image).toHaveAttribute('src', firstUrl)
   })
 
   it('gates optional typing behavior without a configuration transaction', async () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    editor.view.focus()
+    using fixture = configuredEditor()
+    const { editor, handle } = fixture
+    editor.focus()
     const state = editor.state
-    updateEditorConfig(editor, { substitution: true })
+    handle.patchConfig({ substitution: true })
     expect(editor.state).toBe(state)
     await userEvent.keyboard('(c) ')
-    expect(editor.state.doc.textContent).toBe('© ')
-    updateEditorConfig(editor, { substitution: undefined })
+    expect(editor.state.doc.textContent()).toBe('© ')
+    handle.patchConfig({ substitution: undefined })
     await userEvent.keyboard('(c) ')
-    expect(editor.state.doc.textContent).toBe('© (c) ')
+    expect(editor.state.doc.textContent()).toBe('© (c) ')
   })
 
   it('keeps the first file resolver for existing pills and reads the latest for new pills', async () => {
     const pending = Promise.withResolvers<FileInfo>()
-    using fixture = setupFixture({
-      extensionOptions: { resolveFileLink: claimFiles, resolveFileInfo: () => pending.promise },
+    using fixture = configuredEditor({
+      resolveFileLink: claimFiles,
+      resolveFileInfo: () => pending.promise,
+      initialMarkdown: '[report.pdf](assets/report.pdf)',
+      initialSelection: 'end',
     })
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('[report.pdf](assets/report.pdf)<a>')))
+    const { editor, handle } = fixture
     const resolveFileInfo = vi.fn(() => ({ size: 2048 }))
     const state = editor.state
-    updateEditorConfig(editor, { resolveFileLink: claimFiles, resolveFileInfo })
+    handle.patchConfig({ resolveFileLink: claimFiles, resolveFileInfo })
     expect(editor.state).toBe(state)
     pending.resolve({ size: 1024 })
-    const sizes = pmRoot.getByTestId('file-pill-size')
+    const sizes = root.getByTestId('file-pill-size')
     await expect.element(sizes.first()).toHaveTextContent('1 KB')
     expect(resolveFileInfo).not.toHaveBeenCalled()
-    editor.view.focus()
+    editor.focus()
     await userEvent.keyboard('{End} [[next.pdf](assets/next.pdf) ')
     await expect.element(sizes.last()).toHaveTextContent('2 KB')
     await expect.element(sizes.first()).toHaveTextContent('1 KB')
     expect(resolveFileInfo).toHaveBeenCalledWith('assets/next.pdf')
   })
 
-  it('ignores updates when the configuration extension is absent', () => {
-    using fixture = setupFixture({ mount: false })
-    const { editor } = fixture
-    editor.updateState(editor.state.reconfigure({ plugins: [] }))
-    const state = editor.state
-    updateEditorConfig(editor, { markMode: 'hide' })
-    expect(editor.state).toBe(state)
-    expect(getEditorConfig(editor.state).markMode).toBeUndefined()
+  it('keeps host settings independent of optional extensions', () => {
+    using fixture = configuredEditor()
+    const remove = fixture.handle.install([])
+    remove()
+    fixture.handle.patchConfig({ markMode: 'hide' })
+    expect(fixture.handle.getOptions().markMode).toBe('hide')
   })
 })

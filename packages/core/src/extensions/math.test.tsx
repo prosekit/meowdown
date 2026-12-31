@@ -1,21 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
 
-import { MATH_VIEW_CLASS, MATH_VIEW_CONTENT_CLASS, SYNTAX_MARK_CLASS } from '../class-names.ts'
-import { findText } from '../testing/find-text.ts'
-import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.ts'
+import {
+  findText,
+  setupFixture,
+  traceKeySelection,
+  type Fixture,
+} from '../wordgard/caret-fixture.ts'
+import type { MarkMode } from '../wordgard/caret-fixture.ts'
+import { getInlineRuns } from '../wordgard/inline.ts'
 
-import type { MarkMode } from './mark-mode.ts'
-
-const pmRoot = page.locate('.ProseMirror')
-const preview = pmRoot.getByTestId('math-preview')
-const mathContent = pmRoot.locate(`.${MATH_VIEW_CONTENT_CLASS}`)
+const editorRoot = page.locate('wg-content')
+const preview = editorRoot.getByTestId('math-preview')
+const mathContent = editorRoot.locate('[data-md-math-source]')
 
 // An editor showing one paragraph in the given mark mode (caret at `<a>`).
 function setup(mode: MarkMode, text: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { markMode: mode } })
   const { n } = fixture
   fixture.set(n.doc(n.paragraph(text)))
+  fixture.view.flush()
   fixture.view.focus()
   return fixture
 }
@@ -41,14 +47,14 @@ describe('math preview rendering', () => {
     using fixture = setup('show', 'A<a> $E=mc^2$ B')
     void fixture
     await expect.element(mathContent).toBeVisible()
-    await expect.element(preview).not.toBeVisible()
+    expect(preview.query()).toBeNull()
   })
 
   it('renders an error for invalid TeX without breaking the editor', async () => {
     using fixture = setup('focus', String.raw`A<a> $\frac{$ B`)
     await expect.element(preview.locate('.katex-error')).toBeInTheDocument()
     await userEvent.keyboard('ok')
-    expect(fixture.doc.textContent).toContain('Aok')
+    expect(fixture.doc.textContent()).toContain('Aok')
   })
 
   it('re-renders the preview after the formula is edited', async () => {
@@ -70,9 +76,7 @@ describe('math source reveal', () => {
     await expect.element(mathContent).toBeVisible()
     await expect.element(preview).not.toBeVisible()
     // The dollars reveal along with the content.
-    await expect
-      .element(pmRoot.locate(`.${MATH_VIEW_CLASS} .${SYNTAX_MARK_CLASS}`).first())
-      .toBeVisible()
+    await expect.element(editorRoot.locate('[data-md-syntax]').first()).toBeVisible()
   })
 
   it('reveals the source when the caret is inside, even in hide mode', async () => {
@@ -80,9 +84,7 @@ describe('math source reveal', () => {
     void fixture
     await expect.element(mathContent).toBeVisible()
     await expect.element(preview).not.toBeVisible()
-    await expect
-      .element(pmRoot.locate(`.${MATH_VIEW_CLASS} .${SYNTAX_MARK_CLASS}`).first())
-      .toBeVisible()
+    await expect.element(editorRoot.locate('[data-md-syntax]').first()).toBeVisible()
   })
 
   it('reveals at the unit boundary, before the opening dollar', async () => {
@@ -96,7 +98,7 @@ describe('math source reveal', () => {
 
   it('does not reveal bold in hide mode (the math reveal must not leak)', () => {
     using fixture = setup('hide', 'A **<a>bold** B')
-    expect(fixture.htmlSnapshot).not.toContain('class="show"')
+    expect(fixture.dom.querySelector('[data-md-reveal]')).toBeNull()
   })
 
   it('restores the preview when the caret leaves the unit', async () => {
@@ -152,123 +154,57 @@ describe('math caret behavior', () => {
   it('typing at the revealed boundary grows the formula', async () => {
     using fixture = setup('focus', 'A $x<a>$ B')
     await userEvent.keyboard('yz')
-    expect(fixture.doc.textContent).toBe('A $xyz$ B')
+    expect(fixture.doc.textContent()).toBe('A $xyz$ B')
     const pos = findText(fixture.doc, 'xyz')
-    const markNames = fixture.doc
-      .nodeAt(pos)
-      ?.marks.map((mark) => mark.type.name)
-      .sort()
+    const markNames = marksAt(fixture, pos)
     expect(markNames).toEqual(['mdMath', 'mdPack'])
   })
 
   it('Backspace at the closing dollar dissolves the unit into plain text', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
+    expect(fixture.doc.textContent()).toBe('A x B')
     const pos = findText(fixture.doc, 'x')
-    expect(fixture.doc.nodeAt(pos)?.marks).toEqual([])
+    expect(marksAt(fixture, pos)).toEqual([])
   })
 
   it('undo restores a dissolved unit', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
-    fixture.editor.commands.undo()
-    expect(fixture.doc.textContent).toBe('A $x$ B')
+    expect(fixture.doc.textContent()).toBe('A x B')
+    Command.dispatch(fixture.view, undo)
+    expect(fixture.doc.textContent()).toBe('A $x$ B')
     const pos = findText(fixture.doc, 'x')
-    const markNames = fixture.doc
-      .nodeAt(pos)
-      ?.marks.map((mark) => mark.type.name)
-      .sort()
+    const markNames = marksAt(fixture, pos)
     expect(markNames).toEqual(['mdMath', 'mdPack'])
   })
 })
 
 describe('math DOM structure', () => {
-  it('renders the unit as a mark view with a preview and the source content', () => {
+  it('renders the unit as a widget with a preview and the source content', () => {
     using fixture = setup('focus', 'A<a> $x$ B')
-    expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
-      "
-      <p>
-        A
-        <span
-          class="md-pack"
-          data-key="math"
-        >
-          <span class="md-math-view">
-            <span
-              class="md-math-view-preview"
-              contenteditable="false"
-              data-testid="math-preview"
-            >
-            </span>
-            <span
-              autocapitalize="off"
-              autocorrect="off"
-              class="md-math-view-content"
-              spellcheck="false"
-              writingsuggestions="false"
-            >
-              <span class="md-mark">
-                $
-              </span>
-              x
-              <span class="md-mark">
-                $
-              </span>
-            </span>
-          </span>
-        </span>
-        B
-      </p>
-      "
-    `)
+    expect(mathContent.element().textContent).toBe('$x$')
+    expect(
+      editorRoot
+        .locate('[data-md-syntax]')
+        .elements()
+        .map((el) => el.textContent),
+    ).toEqual(['$', '$'])
+    expect(preview.element()).toHaveAttribute('contenteditable', 'false')
+    expect(Boolean(fixture.dom.querySelector('[data-md-reveal] [data-md-math-source]'))).toBe(false)
   })
 
-  it('nests the reveal decoration inside the mark view when the caret is inside', () => {
+  it('wraps the source in a reveal decoration when the caret is inside', () => {
     using fixture = setup('focus', 'A $<a>x$ B')
-    expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
-      "
-      <p>
-        A
-        <span
-          class="md-pack"
-          data-key="math"
-        >
-          <span class="md-math-view">
-            <span
-              class="md-math-view-preview"
-              contenteditable="false"
-              data-testid="math-preview"
-            >
-            </span>
-            <span
-              autocapitalize="off"
-              autocorrect="off"
-              class="md-math-view-content"
-              spellcheck="false"
-              writingsuggestions="false"
-            >
-              <span class="md-mark">
-                <span class="show">
-                  $
-                </span>
-              </span>
-              <span class="show">
-                x
-              </span>
-              <span class="md-mark">
-                <span class="show">
-                  $
-                </span>
-              </span>
-            </span>
-          </span>
-        </span>
-        B
-      </p>
-      "
-    `)
+    expect(mathContent.element().textContent).toBe('$x$')
+    expect(
+      editorRoot
+        .locate('[data-md-syntax]')
+        .elements()
+        .map((el) => el.textContent),
+    ).toEqual(['$', '$'])
+    expect(preview.element()).toHaveAttribute('contenteditable', 'false')
+    expect(Boolean(fixture.dom.querySelector('[data-md-reveal] [data-md-math-source]'))).toBe(true)
   })
 })
 
@@ -283,3 +219,11 @@ describe('math source spellcheck exemption', () => {
     expect(mathContent.element()).toHaveProperty('spellcheck', false)
   })
 })
+
+function marksAt(fixture: Fixture, pos: number) {
+  const block = fixture.doc.resolve(pos).textblockParent!
+  return getInlineRuns(block.node, fixture.editor.getOptions(), fixture.doc)
+    .filter((run) => run.from <= pos - block.start && pos - block.start < run.to)
+    .map((run) => run.mark.name)
+    .sort()
+}
