@@ -6,6 +6,7 @@ import {
   insertText,
   moveByUnit,
   moveByWord,
+  moveToLineSide,
 } from 'wordgard/command'
 import type { Plot } from 'wordgard/doc'
 import { Wordgard, Decoration, Widget } from 'wordgard/editor'
@@ -364,6 +365,31 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
         return insertText(editor, { ...input, from, to })
       }
       return false
+    }),
+    Command.handler(moveToLineSide, (editor, motion) => {
+      const { state } = editor
+      if (motion.dir !== 'forward' || editor.compositionStarted) return false
+      const block = state.sel.head.textblockParent
+      if (!block) return false
+      const atom = getInlineRuns(block.node, options, state.doc).find(
+        (run) => isAtom(run.mark) && run.to + block.start === block.end,
+      )
+      if (!atom) return false
+      const next = moveToLineSide(editor, motion)
+      if (
+        !next ||
+        next === true ||
+        !(next.selection instanceof GardSelection.Text) ||
+        next.selection.head < block.start + atom.from
+      )
+        return next
+      return {
+        ...next,
+        selection: GardSelection.range(
+          motion.extend ? state.selection.anchor : block.end,
+          block.end,
+        ),
+      }
     }),
     Command.handler(moveByUnit, (editor, motion) => {
       const { state } = editor
