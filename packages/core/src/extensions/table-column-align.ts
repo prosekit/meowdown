@@ -1,32 +1,19 @@
+import type { Command } from 'wordgard/command'
+import type { ChangeSet, Plot, Pos } from 'wordgard/doc'
+import { Correction, GardState } from 'wordgard/state'
+import { CellSelection, TableMap } from 'wordgard/table'
+
+import { union } from '../editor.ts'
 import {
-  composeStepMaps,
-  defineCommands,
-  defineNodeAttr,
-  definePlugin,
-  union,
-  type Extension,
-  type PlainExtension,
-  type Union,
-} from '@prosekit/core'
-import { isCellSelection } from '@prosekit/extensions/table'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
-import {
-  Plugin,
-  PluginKey,
-  type Command,
-  type EditorState,
-  type Transaction,
-} from '@prosekit/pm/state'
+  Cell,
+  HeaderCell,
+  Table,
+  TableCellAlign,
+  getTableCellAlign,
+  type TableColumnAlign,
+} from '../schema/index.ts'
 
-import { guardAppendTransaction } from '../utils/guard-plugin.ts'
-
-import { isNodeOfType, type NodeName } from './node-names.ts'
-
-/**
- * Column alignment of a GFM table, encoded by the delimiter row: `:--` for
- * left, `:-:` for center, `--:` for right.
- */
-export type TableColumnAlign = 'left' | 'center' | 'right'
+export type { TableColumnAlign }
 
 export interface MeowdownTableCellAttrs {
   /**
@@ -37,243 +24,154 @@ export interface MeowdownTableCellAttrs {
   align?: TableColumnAlign | null | undefined
 }
 
-type TableCellAlignExtension = Extension<{
-  Nodes: { tableCell: MeowdownTableCellAttrs }
-}>
-
-type TableHeaderCellAlignExtension = Extension<{
-  Nodes: { tableHeaderCell: MeowdownTableCellAttrs }
-}>
-
-function parseTableColumnAlign(value: string | null): TableColumnAlign | null {
-  return value === 'left' || value === 'center' || value === 'right' ? value : null
-}
-
-function defineTableCellAlignAttr(): TableCellAlignExtension {
-  return defineNodeAttr<'tableCell', 'align', TableColumnAlign | null>({
-    type: 'tableCell' satisfies NodeName,
-    attr: 'align',
-    default: null,
-    toDOM: (value) => (value ? ['data-align', value] : null),
-    parseDOM: (node) => parseTableColumnAlign(node.getAttribute('data-align')),
-  })
-}
-
-function defineTableHeaderCellAlignAttr(): TableHeaderCellAlignExtension {
-  return defineNodeAttr<'tableHeaderCell', 'align', TableColumnAlign | null>({
-    type: 'tableHeaderCell' satisfies NodeName,
-    attr: 'align',
-    default: null,
-    toDOM: (value) => (value ? ['data-align', value] : null),
-    parseDOM: (node) => parseTableColumnAlign(node.getAttribute('data-align')),
-  })
+function isTableCellPlot(plot: Plot): boolean {
+  return plot.type === Cell.type || plot.type === HeaderCell.type
 }
 
 /**
- * The row whose `align` attrs define the column alignment of the whole table:
- * the header row, or the first row of a headerless table. Matches the row the
- * serializer reads when it writes the delimiter row.
+ * The row whose `TableCellAlign` marks define the column alignment of the whole
+ * table: the header row, or the first row of a headerless table.
  */
-function findAlignmentRowIndex(table: ProseMirrorNode): number {
-  for (let rowIndex = 0; rowIndex < table.childCount; rowIndex++) {
-    const row = table.child(rowIndex)
-    for (let column = 0; column < row.childCount; column++) {
-      if (isNodeOfType(row.child(column), 'tableHeaderCell')) return rowIndex
+function findAlignmentRowIndex(table: Plot): number {
+  for (let rowIndex = 0; rowIndex < table.content.length; rowIndex++) {
+    const row = table.content[rowIndex]
+    if (!row.isPlot) continue
+    for (let col = 0; col < row.content.length; col++) {
+      const cell = row.content[col]
+      if (cell.isPlot && cell.type === HeaderCell.type) return rowIndex
     }
   }
   return 0
 }
 
-function findAlignmentRow(table: ProseMirrorNode): ProseMirrorNode {
-  return table.child(findAlignmentRowIndex(table))
+function getRowCellAlign(row: Plot, column: number): TableColumnAlign | null {
+  const cell = row.content[column]
+  if (!cell || !cell.isPlot) return null
+  return getTableCellAlign(cell)
 }
 
-function getCellAlign(row: ProseMirrorNode, column: number): TableColumnAlign | null {
-  if (column >= row.childCount) return null
-  return (row.child(column).attrs as MeowdownTableCellAttrs).align ?? null
-}
-
-function syncTableAligns(table: ProseMirrorNode, tablePos: number, tr: Transaction): void {
-  if (table.childCount === 0) return
-  const alignmentRow = findAlignmentRow(table)
-  let rowPos = tablePos + 1
-  for (let rowIndex = 0; rowIndex < table.childCount; rowIndex++) {
-    const row = table.child(rowIndex)
-    let cellPos = rowPos + 1
-    for (let column = 0; column < row.childCount; column++) {
-      const cell = row.child(column)
-      const align = getCellAlign(alignmentRow, column)
-      if (((cell.attrs as MeowdownTableCellAttrs).align ?? null) !== align) {
-        // `setNodeMarkup` keeps node sizes, so positions computed up front
-        // stay valid across fixes.
-        tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, align })
-      }
-      cellPos += cell.nodeSize
-    }
-    rowPos += row.nodeSize
+function buildCellAlignChange(
+  cell: Plot,
+  cellPos: number,
+  align: TableColumnAlign | null,
+): ChangeSet.Change | null {
+  const existing = TableCellAlign.isInSet(cell.tag.marks)
+  const current = existing ? existing.value : null
+  if (current === align) return null
+  if (align == null) {
+    return existing ? { from: cellPos, to: cellPos + 1, remove: existing } : null
   }
+  return { from: cellPos, to: cellPos + 1, add: TableCellAlign.of(align) }
 }
 
-/**
- * The union of changed ranges across `transactions`, in the coordinates of the
- * final document.
- */
-function unionOfChangedRanges(
-  transactions: readonly Transaction[],
-): { from: number; to: number } | undefined {
-  let from: number | undefined
-  let to: number | undefined
-  composeStepMaps(transactions.flatMap((tr) => tr.mapping.maps)).forEach(
-    (_oldStart, _oldEnd, newStart, newEnd) => {
-      from = from == null ? newStart : Math.min(from, newStart)
-      to = to == null ? newEnd : Math.max(to, newEnd)
-    },
-  )
-  if (from == null || to == null) return undefined
-  return { from, to }
+function collectTableAlignSyncChanges(tablePlot: Pos.Plot): ChangeSet.Change[] | null {
+  const table = tablePlot.node
+  if (table.content.length === 0) return null
+  const alignRowNode = table.content[findAlignmentRowIndex(table)]
+  if (!alignRowNode || !alignRowNode.isPlot) return null
+
+  const changes: ChangeSet.Change[] = []
+  let rowPos = tablePlot.start
+  for (const row of table.content) {
+    if (row.isPlot) {
+      let cellPos = rowPos + 1
+      for (let col = 0; col < row.content.length; col++) {
+        const cell = row.content[col]
+        if (cell.isPlot) {
+          const targetAlign = getRowCellAlign(alignRowNode, col)
+          const change = buildCellAlignChange(cell, cellPos, targetAlign)
+          if (change) changes.push(change)
+        }
+        cellPos += cell.length
+      }
+    }
+    rowPos += row.length
+  }
+  return changes.length > 0 ? changes : null
 }
 
-// Rendering needs the `align` attr on every cell, but the alignment row is
-// the semantic source (GFM alignment is a column property). Copy it to the
-// data cells after every doc change, so inserted rows and pasted cells
-// inherit their column's alignment.
-function createTableAlignSyncPlugin(): Plugin {
-  return new Plugin({
-    key: new PluginKey('table-align-sync'),
-    appendTransaction: guardAppendTransaction((transactions, _oldState, newState) => {
-      if (!transactions.some((transaction) => transaction.docChanged)) return
-      const range = unionOfChangedRanges(transactions)
-      if (!range) return
-      const doc = newState.doc
-      const from = Math.max(0, Math.min(range.from, doc.content.size))
-      const to = Math.max(from, Math.min(range.to, doc.content.size))
-      let tr: Transaction | undefined
-      doc.nodesBetween(from, to, (node, pos) => {
-        if (!isNodeOfType(node, 'table')) return true
-        tr ??= newState.tr
-        syncTableAligns(node, pos, tr)
-        return false
-      })
-      return tr?.docChanged ? tr : undefined
-    }),
-  })
-}
-
-function defineTableAlignSync(): PlainExtension {
-  return definePlugin(createTableAlignSyncPlugin())
-}
+const tableAlignSyncCorrection = Correction.onChildList(Table, (tablePlot) =>
+  collectTableAlignSyncChanges(tablePlot),
+)
 
 interface SelectedColumns {
-  table: ProseMirrorNode
-  tablePos: number
+  tablePlot: Pos.Plot
   firstColumn: number
   lastColumn: number
 }
 
-/**
- * The table and column range the selection acts on. Cells are always 1x1 in a
- * GFM table, so a cell's index within its row is its column index.
- */
-function findSelectedColumns(state: EditorState): SelectedColumns | undefined {
+function findSelectedColumns(state: GardState): SelectedColumns | undefined {
   const { selection } = state
-  if (isCellSelection(selection)) {
-    const { $anchorCell, $headCell } = selection
-    const tableDepth = $anchorCell.depth - 1
-    const anchorColumn = $anchorCell.index()
-    const headColumn = $headCell.index()
+  if (selection instanceof CellSelection) {
+    const cellPlot = state.doc.resolvePlot(selection.anchorCell)
+    const tablePlot = cellPlot?.nthParent(1)
+    if (!tablePlot || tablePlot.type !== Table.type) return undefined
+    const map = TableMap.get(tablePlot.node, tablePlot.start)
+    const rect = map.rectBetween(selection.anchorCell, selection.headCell)
     return {
-      table: $anchorCell.node(tableDepth),
-      tablePos: $anchorCell.before(tableDepth),
-      firstColumn: Math.min(anchorColumn, headColumn),
-      lastColumn: Math.max(anchorColumn, headColumn),
+      tablePlot,
+      firstColumn: rect.startCol,
+      lastColumn: rect.endCol - 1,
     }
   }
-  const { $from } = selection
-  for (let depth = $from.depth; depth > 2; depth--) {
-    const name = $from.node(depth).type.name
-    if (
-      name === ('tableCell' satisfies NodeName) ||
-      name === ('tableHeaderCell' satisfies NodeName)
-    ) {
-      const column = $from.index(depth - 1)
-      return {
-        table: $from.node(depth - 2),
-        tablePos: $from.before(depth - 2),
-        firstColumn: column,
-        lastColumn: column,
-      }
-    }
+
+  const cellPlot = state.sel.from.matchingParent(isTableCellPlot)
+  if (!cellPlot) return undefined
+  const tablePlot = cellPlot.nthParent(1)
+  if (!tablePlot || tablePlot.type !== Table.type) return undefined
+  return {
+    tablePlot,
+    firstColumn: cellPlot.index,
+    lastColumn: cellPlot.index,
   }
-  return undefined
 }
 
 /**
- * Set the column alignment of every column the selection touches. Writes only
- * the alignment row's cells; the align sync plugin copies the value to the
- * data cells in the same dispatch. Pass null to reset a column to the
- * unaligned `---` delimiter.
+ * Set the column alignment of every column the selection touches. Pass `null` to
+ * reset a column to the unaligned `---` delimiter.
  */
-function setTableColumnAlign(align: TableColumnAlign | null): Command {
-  return (state, dispatch) => {
+export function setTableColumnAlign(align: TableColumnAlign | null): Command {
+  return ({ state }) => {
     const selected = findSelectedColumns(state)
-    if (!selected || selected.table.childCount === 0) return false
-    if (dispatch) {
-      const { table, tablePos, firstColumn, lastColumn } = selected
-      const rowIndex = findAlignmentRowIndex(table)
-      let rowPos = tablePos + 1
-      for (let i = 0; i < rowIndex; i++) rowPos += table.child(i).nodeSize
-      const row = table.child(rowIndex)
-      const tr = state.tr
-      let cellPos = rowPos + 1
-      for (let column = 0; column < row.childCount; column++) {
-        const cell = row.child(column)
-        const inRange = column >= firstColumn && column <= lastColumn
-        if (inRange && ((cell.attrs as MeowdownTableCellAttrs).align ?? null) !== align) {
-          tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, align })
+    if (!selected || selected.tablePlot.node.content.length === 0) return false
+    const { tablePlot, firstColumn, lastColumn } = selected
+    const changes: ChangeSet.Change[] = []
+    let rowPos = tablePlot.start
+    for (const row of tablePlot.node.content) {
+      if (row.isPlot) {
+        let cellPos = rowPos + 1
+        for (let col = 0; col < row.content.length; col++) {
+          const cell = row.content[col]
+          if (cell.isPlot && col >= firstColumn && col <= lastColumn) {
+            const change = buildCellAlignChange(cell, cellPos, align)
+            if (change) changes.push(change)
+          }
+          cellPos += cell.length
         }
-        cellPos += cell.nodeSize
       }
-      dispatch(tr)
+      rowPos += row.length
     }
-    return true
+    if (changes.length === 0) return true
+    return {
+      changes,
+      userEvent: 'mark',
+    }
   }
 }
 
 /**
- * The column alignment of the table column the selection sits in, or
- * undefined when the selection is outside a table or the column has no
- * alignment.
+ * The column alignment of the table column the selection sits in, or `undefined`
+ * when the selection is outside a table or the column has no alignment.
  */
-export function getTableColumnAlign(state: EditorState): TableColumnAlign | undefined {
+export function getTableColumnAlign(state: GardState): TableColumnAlign | undefined {
   const selected = findSelectedColumns(state)
-  if (!selected || selected.table.childCount === 0) return undefined
-  return getCellAlign(findAlignmentRow(selected.table), selected.lastColumn) ?? undefined
+  if (!selected || selected.tablePlot.node.content.length === 0) return undefined
+  const table = selected.tablePlot.node
+  const alignRow = table.content[findAlignmentRowIndex(table)]
+  if (!alignRow || !alignRow.isPlot) return undefined
+  return getRowCellAlign(alignRow, selected.lastColumn) ?? undefined
 }
 
-type TableColumnAlignCommandsExtension = Extension<{
-  Commands: {
-    setTableColumnAlign: [align: TableColumnAlign | null]
-  }
-}>
-
-function defineTableColumnAlignCommands(): TableColumnAlignCommandsExtension {
-  return defineCommands({ setTableColumnAlign })
-}
-
-export type TableColumnAlignExtension = Union<
-  [
-    TableCellAlignExtension,
-    TableHeaderCellAlignExtension,
-    PlainExtension,
-    TableColumnAlignCommandsExtension,
-  ]
->
-
-export function defineTableColumnAlign(): TableColumnAlignExtension {
-  return union(
-    defineTableCellAlignAttr(),
-    defineTableHeaderCellAlignAttr(),
-    defineTableAlignSync(),
-    defineTableColumnAlignCommands(),
-  )
+export function defineTableColumnAlign(): GardState.Extension {
+  return union(GardState.schemaElement.of(TableCellAlign), tableAlignSyncCorrection.extension)
 }

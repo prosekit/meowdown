@@ -1,11 +1,13 @@
-import { defineDOMEventHandler, definePlugin, union, type PlainExtension } from '@prosekit/core'
-import type { ResolvedPos } from '@prosekit/pm/model'
-import { Plugin } from '@prosekit/pm/state'
+import { Mark, type Pos } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, type GardState } from 'wordgard/state'
 
-import { isAfterLineBreak } from '../utils/line-break.ts'
+import { union } from '../editor.ts'
+import { isLineBreakLeaf } from '../schema/index.ts'
 
-function isAtLineStart($pos: ResolvedPos): boolean {
-  return $pos.parentOffset === 0 || isAfterLineBreak($pos)
+function isAtLineStart(resolved: Pos): boolean {
+  if (resolved.pos === resolved.parent.start) return true
+  return resolved.nodeBefore != null && isLineBreakLeaf(resolved.nodeBefore)
 }
 
 function isSelectionLostOrUneditable(selection: Selection): boolean {
@@ -22,48 +24,52 @@ function isSelectionLostOrUneditable(selection: Selection): boolean {
  * When this extension is applied, a composition that starts there gets
  * explicit stored marks, so the view draws it before the marked text.
  */
-export function defineCompositionStart(): PlainExtension {
+export function defineCompositionStart(): GardState.Extension {
   let active = false
 
   return union(
-    defineDOMEventHandler('compositionstart', (view) => {
-      const { selection, storedMarks } = view.state
-      const { $from, empty } = selection
-      if (empty && isAtLineStart($from) && $from.nodeAfter?.marks.length) {
+    Wordgard.domEventHandler('compositionstart', (_event, wg) => {
+      const { selection, doc } = wg.state
+      if (!(selection instanceof GardSelection.Text) || !selection.empty) return false
+      const resolved = doc.resolve(selection.from)
+      if (isAtLineStart(resolved) && resolved.nodeAfter?.marks.length) {
         active = true
-        if (!storedMarks) {
-          const marks = $from.parentOffset === 0 ? [] : $from.marks()
-          view.dispatch(view.state.tr.setStoredMarks(marks))
+        if (!selection.marks) {
+          const marks = resolved.pos === resolved.parent.start ? Mark.none : resolved.marks()
+          wg.dispatch({
+            selection: GardSelection.Text.create({
+              anchor: selection.anchor,
+              head: selection.head,
+              marks,
+            }),
+          })
         }
       }
       return false
     }),
-    defineDOMEventHandler('compositionend', () => {
+    Wordgard.domEventHandler('compositionend', () => {
       active = false
       return false
     }),
-    definePlugin(
-      new Plugin({
-        props: {
-          handleTextInput: (view, from, to, text) => {
-            if (!active) return false
+    Wordgard.domEventHandler('beforeinput', (event, wg) => {
+      if (!active) return false
 
-            // Safari commits a composition as a deletion and an insertion. The
-            // deletion can leave a placeholder line break in the DOM.
-            if (text === '\n') {
-              view.dispatch(view.state.tr.delete(from, to))
-              return true
-            }
+      // Safari commits a composition as a deletion and an insertion. The
+      // deletion can leave a placeholder line break in the DOM.
+      if (event.data === '\n' && !wg.state.selection.empty) {
+        const { from, to } = wg.state.selection
+        wg.dispatch({ changes: { from, to } })
+        event.preventDefault()
+        return true
+      }
 
-            // Chrome can drop the DOM selection or place it inside uneditable
-            // content after the first composition input. The view finds the
-            // composition text through the DOM selection it wrote last.
-            const selection = view.dom.ownerDocument.getSelection()
-            if (selection && isSelectionLostOrUneditable(selection)) view.focus()
-            return false
-          },
-        },
-      }),
-    ),
+      // Chrome can drop the DOM selection or place it inside uneditable
+      // content after the first composition input.
+      const domSelection = wg.dom.ownerDocument.getSelection()
+      if (domSelection && isSelectionLostOrUneditable(domSelection)) {
+        wg.focus()
+      }
+      return false
+    }),
   )
 }

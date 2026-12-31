@@ -1,4 +1,4 @@
-import { isApple } from '@prosekit/core'
+import { isApple } from '../editor.ts'
 
 /**
  * Whether the platform's mod key is held on `event`: `Command` on Apple, `Ctrl` elsewhere.

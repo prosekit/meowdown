@@ -1,41 +1,62 @@
-import { isElementLike } from '@ocavue/utils'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
 
-import {
-  ATOM_VIEW_CLASS,
-  ATOM_VIEW_CONTENT_CLASS,
-  ATOM_VIEW_PREVIEW_CLASS,
-} from '../class-names.ts'
+import { ATOM_VIEW_CLASS, ATOM_VIEW_PREVIEW_CLASS } from '../class-names.ts'
+
+import type { PositionRange } from './range.ts'
 
 /**
- * The atom mark view (an image, file, or wiki link) whose source holds
- * `insidePos`, a position inside the unit rather than on its edges.
+ * The source document range stored on an atom widget element via
+ * `data-source-from` and `data-source-to`.
  */
-export function findAtomViewAt(view: EditorView, insidePos: number): Element | undefined | null {
-  const { node } = view.domAtPos(insidePos, 0)
-  const element = isElementLike(node) ? node : node.parentElement
-  return element?.closest(`.${ATOM_VIEW_CLASS}`)
+export function getAtomViewSourceRange(element: Element): PositionRange | undefined {
+  const host = element.closest('[data-source-from][data-source-to]')
+  if (!host) return undefined
+  const from = Number(host.getAttribute('data-source-from'))
+  const to = Number(host.getAttribute('data-source-to'))
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return undefined
+  return { from, to }
 }
 
 /**
- * The rendered preview of the atom mark view whose source holds `insidePos`.
+ * The atom widget element (an image, file, or wiki link) whose source holds
+ * `insidePos`.
+ */
+export function findAtomViewAt(wg: Wordgard, insidePos: number): Element | undefined | null {
+  const candidates = wg.contentDOM.querySelectorAll('[data-source-from][data-source-to]')
+  for (const el of candidates) {
+    const from = Number(el.getAttribute('data-source-from'))
+    const to = Number(el.getAttribute('data-source-to'))
+    if (Number.isFinite(from) && Number.isFinite(to) && from <= insidePos && insidePos <= to) {
+      return el
+    }
+  }
+  return undefined
+}
+
+/**
+ * The rendered preview of the atom widget whose source holds `insidePos`.
  */
 export function findAtomPreviewElement(
-  view: EditorView,
+  wg: Wordgard,
   insidePos: number,
 ): Element | undefined | null {
-  return findAtomViewAt(view, insidePos)?.querySelector(`.${ATOM_VIEW_PREVIEW_CLASS}`)
+  const view = findAtomViewAt(wg, insidePos)
+  if (!view) return undefined
+  if (view.classList.contains(ATOM_VIEW_PREVIEW_CLASS)) return view
+  return view.querySelector(`.${ATOM_VIEW_PREVIEW_CLASS}`) ?? view
 }
 
 /**
- * The document position of the source of the atom mark view that holds
- * `element`. Read it from the hidden content holder, not from an event's
- * position: an event on the non-editable preview lands on the unit boundary,
- * where a mark lookup would pick the next adjacent unit.
+ * The document start position of the source of the atom widget that holds
+ * `element`.
  */
-export function getAtomViewSourcePos(view: EditorView, element: Element): number | undefined {
-  const content = element
-    .closest(`.${ATOM_VIEW_CLASS}`)
-    ?.querySelector(`.${ATOM_VIEW_CONTENT_CLASS}`)
-  return content ? view.posAtDOM(content, 0) : undefined
+export function getAtomViewSourcePos(_wg: Wordgard, element: Element): number | undefined {
+  const range = getAtomViewSourceRange(element)
+  if (range) return range.from
+  const host = element.closest(`.${ATOM_VIEW_CLASS}, .${ATOM_VIEW_PREVIEW_CLASS}`)
+  if (!host) return undefined
+  const fromAttr = host.getAttribute('data-source-from')
+  if (fromAttr == null) return undefined
+  const from = Number(fromAttr)
+  return Number.isFinite(from) ? from : undefined
 }

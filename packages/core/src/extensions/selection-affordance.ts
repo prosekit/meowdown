@@ -1,11 +1,10 @@
 import { getOverflowAncestors } from '@floating-ui/dom'
-import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
-import { getSearchStatus } from '@prosekit/extensions/search'
-import { Plugin, type EditorState, type PluginView } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, type GardState } from 'wordgard/state'
 
 import { measureRangeEdge } from '../utils/virtual-element.ts'
 
+import { getSearchStatus } from './find.ts'
 import { getPendingReplacement } from './pending-replacement.ts'
 
 const SHOW_DELAY_MS = 150
@@ -16,43 +15,38 @@ interface AffordancePosition {
   y: number
 }
 
-function canShowAffordance(state: EditorState): boolean {
+function canShowAffordance(state: GardState): boolean {
   return (
     !state.selection.empty &&
-    isTextSelection(state.selection) &&
+    state.selection instanceof GardSelection.Text &&
     !getPendingReplacement(state) &&
     getSearchStatus(state).active === 0
   )
 }
 
-// The selection highlight fills the line box, which is taller than the text
-// rect by the half-leading on each side.
-function getHalfLeading(view: EditorView, pos: number, textHeight: number): number {
-  const { node } = view.domAtPos(pos)
-  const element = node instanceof Element ? node : node.parentElement
-  if (!element) return 0
-  const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+function getHalfLeading(wg: Wordgard, textHeight: number): number {
+  const lineHeight = Number.parseFloat(getComputedStyle(wg.contentDOM).lineHeight)
   return Number.isNaN(lineHeight) ? 0 : Math.max(0, (lineHeight - textHeight) / 2)
 }
 
-function createSelectionAffordanceView(view: EditorView, element: HTMLElement): PluginView {
+function createSelectionAffordanceView(wg: Wordgard, element: HTMLElement): Wordgard.Plugin.Value {
   const controller = new AbortController()
   const { signal } = controller
   let timer: ReturnType<typeof setTimeout> | undefined
   let isPointerDown = false
-
   let lastY: number | undefined
+  let destroyed = false
 
   const measurePosition = (): AffordancePosition | undefined => {
-    const pos = view.state.selection.to
-    const edge = measureRangeEdge(view, pos, -1)
+    const pos = wg.state.selection.to
+    const edge = measureRangeEdge(wg, pos, -1)
     if (!edge) return
-    const halfLeading = getHalfLeading(view, pos, edge.bottom - edge.top)
+    const halfLeading = getHalfLeading(wg, edge.bottom - edge.top)
     const origin = element.offsetParent?.getBoundingClientRect() ?? new DOMRect()
-    const editor = view.dom.getBoundingClientRect()
-    const [ancestor] = getOverflowAncestors(view.dom)
+    const editor = wg.dom.getBoundingClientRect()
+    const [ancestor] = getOverflowAncestors(wg.dom)
     const clip = ancestor instanceof Element ? ancestor.getBoundingClientRect() : undefined
-    const viewportHeight = view.dom.ownerDocument.documentElement.clientHeight
+    const viewportHeight = wg.dom.ownerDocument.documentElement.clientHeight
     const { offsetWidth: width, offsetHeight: height } = element
     const below = edge.bottom + halfLeading + GAP_PX
     const above = edge.top - halfLeading - GAP_PX - height
@@ -74,7 +68,13 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   }
 
   const show = (): void => {
-    if (isPointerDown || view.isDestroyed || !view.hasFocus() || !canShowAffordance(view.state))
+    if (
+      isPointerDown ||
+      destroyed ||
+      !wg.dom.isConnected ||
+      !wg.hasFocus ||
+      !canShowAffordance(wg.state)
+    )
       return
     const position = measurePosition()
     if (!position) return
@@ -85,14 +85,12 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
   const schedule = (): void => {
     clearTimeout(timer)
     hide()
-    if (view.state.selection.empty || !view.hasFocus()) return
+    if (wg.state.selection.empty || !wg.hasFocus) return
     timer = setTimeout(show, SHOW_DELAY_MS)
   }
 
-  // Moves a visible button with the selection end. The button glides along a
-  // line, and it hides and shows again when the end moves to another line.
   const follow = (): boolean => {
-    if (element.dataset.visible == null || isPointerDown || !view.hasFocus()) return false
+    if (element.dataset.visible == null || isPointerDown || !wg.hasFocus) return false
     const position = measurePosition()
     if (position == null || position.y !== lastY) return false
     element.dataset.glide = ''
@@ -119,50 +117,50 @@ function createSelectionAffordanceView(view: EditorView, element: HTMLElement): 
     moveTo(position)
   }
 
-  const document = view.dom.ownerDocument
-  view.dom.addEventListener('pointerdown', pressPointer, { signal })
+  const document = wg.dom.ownerDocument
+  wg.dom.addEventListener('pointerdown', pressPointer, { signal })
   document.addEventListener('pointerup', releasePointer, { signal })
   document.addEventListener('pointercancel', releasePointer, { signal })
-  view.dom.addEventListener('focus', schedule, { signal })
-  view.dom.addEventListener('blur', schedule, { signal })
-  // `ResizeObserver.observe()` replaces any prior `box` option on the same target.
+  wg.contentDOM.addEventListener('focus', schedule, { signal })
+  wg.contentDOM.addEventListener('blur', schedule, { signal })
   const contentObserver = new ResizeObserver(replace)
-  contentObserver.observe(view.dom)
+  contentObserver.observe(wg.dom)
   const borderObserver = new ResizeObserver(replace)
-  borderObserver.observe(view.dom, { box: 'border-box' })
+  borderObserver.observe(wg.dom, { box: 'border-box' })
   schedule()
 
+  const cleanup = (): void => {
+    if (destroyed) return
+    destroyed = true
+    clearTimeout(timer)
+    controller.abort()
+    contentObserver.disconnect()
+    borderObserver.disconnect()
+    hide()
+  }
+
   return {
-    update: (view, prevState) => {
-      const { state } = view
+    update: (update) => {
+      const { state, startState: prevState } = update
       if (
         state.selection.eq(prevState.selection) &&
         canShowAffordance(state) === canShowAffordance(prevState)
       ) {
-        if (state.doc !== prevState.doc) replace()
+        if (update.docChanged) replace()
         return
       }
       if (canShowAffordance(state) && follow()) return
       schedule()
     },
-    destroy: () => {
-      clearTimeout(timer)
-      controller.abort()
-      contentObserver.disconnect()
-      borderObserver.disconnect()
-      hide()
-    },
+    disconnect: cleanup,
+    remove: cleanup,
   }
 }
 
 /**
  * Shows `element` beside a settled, non-empty text selection: after the
- * pointer is released, while the editor has focus. `element` must be
- * absolutely positioned at the top left of a positioned ancestor that scrolls
- * with the editor content.
+ * pointer is released, while the editor has focus.
  */
-export function defineSelectionAffordance(element: HTMLElement): PlainExtension {
-  return definePlugin(
-    () => new Plugin({ view: (view) => createSelectionAffordanceView(view, element) }),
-  )
+export function defineSelectionAffordance(element: HTMLElement): GardState.Extension {
+  return Wordgard.Plugin.define((wg) => createSelectionAffordanceView(wg, element))
 }

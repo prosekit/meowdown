@@ -1,12 +1,18 @@
 import { gfmParser, LEZER_NODE_IDS, type SyntaxNode } from '@meowdown/markdown'
-import { composeStepMaps } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
-import type { Transaction } from '@prosekit/pm/state'
-import { AttrStep } from '@prosekit/pm/transform'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
+import type { Node, Plot } from 'wordgard/doc'
+import type { Transaction } from 'wordgard/state'
 
-import { isNodeOfType } from './node-names.ts'
+import {
+  Cell,
+  getPlotText,
+  HeaderCell,
+  MeowdownCodeBlock,
+  MeowdownList,
+  MeowdownParagraph,
+  type MeowdownListParam,
+} from '../schema/index.ts'
 
 export interface ReferenceDefinition {
   key: string
@@ -18,7 +24,7 @@ export type ReferenceDefinitions = ReadonlyMap<string, ReferenceDefinition>
 
 export interface ReferenceDefinitionIndex {
   definitions: ReferenceDefinitions
-  nodes: ReadonlySet<EditorNode>
+  nodes: ReadonlySet<Plot>
 }
 
 const MAX_DEFINITION_LENGTH = 1_024
@@ -72,52 +78,49 @@ export function parseReferenceDefinition(text: string): ReferenceDefinition | un
   }
 }
 
-function isDefinitionContainer(parent: EditorNode | null, index: number): boolean {
+function isDefinitionContainer(parent: Plot | null, index: number): boolean {
   if (parent == null) return true
-  if (isNodeOfType(parent, 'tableCell') || isNodeOfType(parent, 'tableHeaderCell')) return false
+  if (parent.type === Cell.type || parent.type === HeaderCell.type) return false
   // A task checkbox precedes the first paragraph in Markdown source but lives
-  // on the parent list attrs in ProseMirror. The paragraph text `[doc]: /url`
+  // on the parent list param in Wordgard. The paragraph text `[doc]: /url`
   // therefore comes from `- [ ] [doc]: /url` and is not a definition.
-  return !isNodeOfType(parent, 'list') || parent.attrs.kind !== 'task' || index > 0
+  if (parent.type === MeowdownList) {
+    const param = parent.tag.param as MeowdownListParam
+    return param.kind !== 'task' || index > 0
+  }
+  return true
 }
 
-function isDefinitionTextblock(
-  node: EditorNode,
-  parent: EditorNode | null,
-  index: number,
-): boolean {
-  return isNodeOfType(node, 'paragraph') && isDefinitionContainer(parent, index)
+function isDefinitionTextblock(node: Node, parent: Plot | null, index: number): node is Plot {
+  return node.isPlot && node.type === MeowdownParagraph.type && isDefinitionContainer(parent, index)
 }
 
-const definitionCache = new WeakMap<EditorNode, ReferenceDefinition | undefined>()
+const definitionCache = new WeakMap<Plot, ReferenceDefinition | undefined>()
 
 function getDefinition(
-  node: EditorNode,
-  parent: EditorNode | null,
+  node: Node,
+  parent: Plot | null,
   index: number,
 ): ReferenceDefinition | undefined {
   if (!isDefinitionTextblock(node, parent, index)) return
   if (definitionCache.has(node)) return definitionCache.get(node)
 
-  const definition = parseReferenceDefinition(node.textContent)
+  const definition = parseReferenceDefinition(getPlotText(node))
   definitionCache.set(node, definition)
   return definition
 }
 
-export function isReferenceDefinitionNode(
-  node: EditorNode,
-  parent: EditorNode | null,
-  index: number,
-): boolean {
+export function isReferenceDefinitionNode(node: Node, parent: Plot | null, index: number): boolean {
   return getDefinition(node, parent, index) != null
 }
 
-export function collectReferenceDefinitions(doc: EditorNode): ReferenceDefinitionIndex {
+export function collectReferenceDefinitions(doc: Plot.Doc): ReferenceDefinitionIndex {
   const definitions = new Map<string, ReferenceDefinition>()
-  const nodes = new Set<EditorNode>()
+  const nodes = new Set<Plot>()
 
-  doc.descendants((node, _position, parent, index) => {
-    if (node.type.spec.code) return false
+  doc.iterate((node, _position, parent, index) => {
+    if (!node.isPlot) return false
+    if (node.type === MeowdownCodeBlock) return false
     if (!node.isTextblock) return true
 
     const definition = getDefinition(node, parent, index)
@@ -133,20 +136,20 @@ export function collectReferenceDefinitions(doc: EditorNode): ReferenceDefinitio
   return { definitions, nodes }
 }
 
-function rangeHasDefinitionCandidate(doc: EditorNode, from: number, to: number): boolean {
-  const docSize = doc.content.size
+function rangeHasDefinitionCandidate(doc: Plot.Doc, from: number, to: number): boolean {
+  const docLength = doc.length
   let found = false
-  doc.nodesBetween(
+  doc.iterate(
     Math.max(0, from - 1),
-    Math.min(docSize, to + 1),
+    Math.min(docLength, to + 1),
     (node, _position, parent, index) => {
-      if (found || node.type.spec.code) return false
+      if (found || !node.isPlot || node.type === MeowdownCodeBlock) return false
       if (!node.isTextblock) return true
       if (
         isDefinitionTextblock(node, parent, index) &&
         (definitionCache.has(node)
           ? definitionCache.get(node) != null
-          : mayBeReferenceDefinition(node.textContent))
+          : mayBeReferenceDefinition(getPlotText(node)))
       ) {
         found = true
       }
@@ -157,18 +160,12 @@ function rangeHasDefinitionCandidate(doc: EditorNode, from: number, to: number):
 }
 
 function transactionTouchesDefinitions(transaction: Transaction): boolean {
-  // Changing a list from task to bullet turns `- [ ] [doc]: /url` into
-  // `- [doc]: /url`, while its paragraph text remains `[doc]: /url` because the
-  // checkbox lives on the list attrs. AttrStep exposes StepMap.empty, so no
-  // mapped range reports that the paragraph became a definition.
-  if (transaction.steps.some((step) => step instanceof AttrStep && step.attr === 'kind'))
-    return true
-
   let touched = false
-  composeStepMaps(transaction.mapping.maps).forEach((oldStart, oldEnd, newStart, newEnd) => {
-    touched ||=
-      rangeHasDefinitionCandidate(transaction.before, oldStart, oldEnd) ||
-      rangeHasDefinitionCandidate(transaction.doc, newStart, newEnd)
+  transaction.changes.iterChangedRanges((oldStart, oldEnd, newStart, newEnd) => {
+    if (touched) return
+    touched =
+      rangeHasDefinitionCandidate(transaction.startState.doc, oldStart, oldEnd) ||
+      rangeHasDefinitionCandidate(transaction.newDoc, newStart, newEnd)
   })
   return touched
 }
@@ -176,7 +173,7 @@ function transactionTouchesDefinitions(transaction: Transaction): boolean {
 export function updateReferenceDefinitions(
   previous: ReferenceDefinitionIndex,
   transaction: Transaction,
-  doc: EditorNode,
+  doc: Plot.Doc,
 ): ReferenceDefinitionIndex {
   if (!transaction.docChanged || !transactionTouchesDefinitions(transaction)) return previous
   return collectReferenceDefinitions(doc)

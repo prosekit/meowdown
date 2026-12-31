@@ -261,9 +261,6 @@ catalogs:
     '@prosekit/core':
       specifier: ^0.13.8
       version: 0.13.8
-    '@prosekit/extensions':
-      specifier: ^0.18.14
-      version: 0.18.14
     '@prosekit/pm':
       specifier: ^0.1.23
       version: 0.1.23
@@ -396,21 +393,6 @@ catalogs:
     playwright:
       specifier: ^1.66.0
       version: 1.66.0
-    prosemirror-enter-rules:
-      specifier: ^0.1.6
-      version: 0.1.6
-    prosemirror-flat-list:
-      specifier: ^0.7.8
-      version: 0.7.8
-    prosemirror-highlight:
-      specifier: ^0.18.3
-      version: 0.18.3
-    prosemirror-safari-ime-span:
-      specifier: ^1.0.4
-      version: 1.0.4
-    prosemirror-tables:
-      specifier: ^1.8.5
-      version: 1.8.5
     pure-rand:
       specifier: ^8.4.2
       version: 8.4.2
@@ -566,18 +548,6 @@ importers:
       '@post-embed/types':
         specifier: 'catalog:'
         version: 0.5.0
-      '@prosekit/core':
-        specifier: 'catalog:'
-        version: 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/extensions':
-        specifier: 'catalog:'
-        version: 0.18.14(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/pm':
-        specifier: 'catalog:'
-        version: 0.1.23
-      '@prosekit/web':
-        specifier: 'catalog:'
-        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       hast-util-from-dom:
         specifier: 'catalog:'
         version: 5.0.1
@@ -599,21 +569,6 @@ importers:
       micromark-util-normalize-identifier:
         specifier: 'catalog:'
         version: 2.0.1
-      prosemirror-enter-rules:
-        specifier: 'catalog:'
-        version: 0.1.6
-      prosemirror-flat-list:
-        specifier: 'catalog:'
-        version: 0.7.8
-      prosemirror-highlight:
-        specifier: 'catalog:'
-        version: 0.18.3(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)
-      prosemirror-safari-ime-span:
-        specifier: 'catalog:'
-        version: 1.0.4
-      prosemirror-tables:
-        specifier: 'catalog:'
-        version: 1.8.5
       rehype-remark:
         specifier: 'catalog:'
         version: 10.0.1
@@ -779,7 +734,7 @@ importers:
         version: 0.1.23
       '@prosekit/react':
         specifier: 'catalog:'
-        version: 0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@prosekit/web':
         specifier: 'catalog:'
         version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
@@ -7504,7 +7459,7 @@ snapshots:
       prosemirror-transform: 1.14.0
       prosemirror-view: 1.46.0
 
-  '@prosekit/react@0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@prosekit/react@0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@prosekit/core': 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       '@prosekit/pm': 0.1.23

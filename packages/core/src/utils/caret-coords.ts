@@ -1,4 +1,4 @@
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
 
 export interface CaretCoords {
   left: number
@@ -18,20 +18,16 @@ function isPointRect(rect: CaretCoords): boolean {
 }
 
 /**
- * `view.coordsAtPos` that returns undefined instead of throwing on an
+ * `wg.coordsAtPos` that returns undefined instead of throwing on an
  * out-of-range position or returning a point rect. A position whose `side`
  * neighbor is hidden markdown syntax has no visible box on that side and
  * measures as a bogus dimensionless point.
  */
-export function tryCoordsAtPos(
-  view: EditorView,
-  pos: number,
-  side: -1 | 1,
-): CaretCoords | undefined {
-  if (pos < 0 || pos > view.state.doc.content.size) return undefined
+export function tryCoordsAtPos(wg: Wordgard, pos: number, side: -1 | 1): CaretCoords | undefined {
+  if (pos < 0 || pos > wg.state.doc.length) return undefined
   let coords: CaretCoords
   try {
-    coords = view.coordsAtPos(pos, side)
+    coords = wg.coordsAtPos(pos, side)
   } catch (error) {
     console.warn(`[meowdown] Failed to get caret coords at pos ${pos}:`, error)
     return undefined

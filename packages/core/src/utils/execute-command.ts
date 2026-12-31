@@ -1,6 +1,9 @@
-import type { Command } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Command } from 'wordgard/command'
+import type { Wordgard } from 'wordgard/editor'
 
-export function executeCommand(view: EditorView, command: Command): boolean {
-  return command(view.state, view.dispatch, view)
+export function executeCommand(wg: Wordgard, command: Command): boolean {
+  const result = command(wg, null)
+  if (typeof result === 'boolean') return result
+  wg.dispatch(result)
+  return true
 }

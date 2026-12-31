@@ -1,22 +1,13 @@
-import {
-  definePlugin,
-  getMarkRange,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { Mark, ResolvedPos } from '@prosekit/pm/model'
-import type { EditorState, Transaction } from '@prosekit/pm/state'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
+import type { Pos } from 'wordgard/doc'
+import { Decoration, Wordgard } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
 
 import { SHOW_CLASS } from '../class-names.ts'
-import { guardDecorations } from '../utils/guard-plugin.ts'
+import { Priority, union, withPriority } from '../editor.ts'
+import { isTextLeaf, MdPack, MeowdownCodeBlock, type MdPackAttrs } from '../schema/index.ts'
 import type { PositionRange } from '../utils/range.ts'
 
-import type { MdPackAttrs } from './inline-marks.ts'
-import { isMarkOfType, type MarkName } from './mark-names.ts'
+import { packAttrsEqual } from './inline-marks.ts'
 
 /**
  * Controls how markdown syntax characters are rendered and how the clipboard's
@@ -28,7 +19,7 @@ import { isMarkOfType, type MarkName } from './mark-names.ts'
  */
 export type MarkMode = 'hide' | 'focus' | 'show'
 
-type MarkModeGetter = (state: EditorState) => MarkMode
+type MarkModeGetter = (state: GardState) => MarkMode
 
 interface RevealState {
   readonly mode: MarkMode
@@ -36,81 +27,103 @@ interface RevealState {
   readonly token: symbol
 }
 
-const revealKey = new PluginKey<RevealState>('meowdown-mark-reveal')
+const showDecoration = Decoration.Range.wrapper('span', {
+  attributes: { class: SHOW_CLASS },
+  rank: 5,
+})
+
+let activeRevealField: GardState.Field<RevealState> | undefined
 
 /**
  * A token that changes whenever the set of revealed `mdPack` units changes.
  */
-export function getRevealToken(state: EditorState): symbol | undefined {
-  return revealKey.getState(state)?.token
+export function getRevealToken(state: GardState): symbol | undefined {
+  return activeRevealField ? state.field(activeRevealField, false)?.token : undefined
 }
 
-function createMarkModePlugin(getMode: MarkModeGetter): Plugin {
-  return new Plugin({
-    props: {
-      attributes: (state) => ({ 'data-mark-mode': getMode(state) }),
-      decorations: guardDecorations(computeRevealDecorations),
-    },
-  })
-}
+function getPackAttrRange(resolved: Pos, attr: MdPackAttrs): PositionRange | undefined {
+  const children = resolved.parent.content
+  let cursor = resolved.parent.start
 
-function createRevealState(state: EditorState, mode: MarkMode): RevealState {
-  return {
-    mode,
-    ranges: mode === 'show' ? [] : getRevealedPackRanges(state, mode),
-    token: Symbol('mark-reveal'),
+  const probeAfter = resolved.nodeAfter
+  const probeBefore = resolved.nodeBefore
+  const hasAttr = (node: typeof probeAfter): boolean => {
+    if (!node || !isTextLeaf(node)) return false
+    const pack = MdPack.isInSet(node.marks)
+    return pack != null && pack.value.some((entry) => packAttrsEqual(entry, attr))
   }
+
+  let probePos: number
+  if (hasAttr(probeAfter)) {
+    probePos = resolved.pos
+  } else if (hasAttr(probeBefore)) {
+    probePos = resolved.pos - 1
+  } else {
+    return
+  }
+
+  let matchIndex = -1
+  let matchStart = cursor
+  let matchEnd = cursor
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    const next = cursor + child.length
+    if (cursor <= probePos && probePos < next) {
+      matchIndex = i
+      matchStart = cursor
+      matchEnd = next
+      break
+    }
+    cursor = next
+  }
+  if (matchIndex < 0) return
+
+  let from = matchStart
+  for (let i = matchIndex - 1; i >= 0; i--) {
+    const child = children[i]
+    if (!hasAttr(child)) break
+    from -= child.length
+  }
+
+  let to = matchEnd
+  for (let i = matchIndex + 1; i < children.length; i++) {
+    const child = children[i]
+    if (!hasAttr(child)) break
+    to += child.length
+  }
+
+  return { from, to }
 }
 
-function createRevealPlugin(getMode: MarkModeGetter): Plugin<RevealState> {
-  return new Plugin<RevealState>({
-    key: revealKey,
-    state: {
-      init: (_config, state) => createRevealState(state, getMode(state)),
-      apply: (tr: Transaction, prev, oldState, newState) => {
-        const mode = getMode(newState)
-        if (mode !== prev.mode) return createRevealState(newState, mode)
-        if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
-        const ranges = mode === 'show' ? [] : getRevealedPackRanges(newState, mode)
-        if (prev.ranges.length === 0 && ranges.length === 0) return prev
-        const isSameReveal =
-          prev.ranges.length === ranges.length &&
-          prev.ranges.every((range, i) => {
-            return (
-              tr.mapping.map(range.from, 1) === ranges[i].from &&
-              tr.mapping.map(range.to, -1) === ranges[i].to
-            )
-          })
-        if (!isSameReveal) return createRevealState(newState, mode)
-        return { mode, ranges, token: prev.token }
-      },
-    },
-  })
-}
-
-// The revealable pack touching `$pos` from `direction`: the outermost pack
-// on the neighbouring node declaring the flag `mode` honours (outer packs
-// sort before inner ones in a node's marks, so `find` keeps nested units
-// revealing as their enclosing unit). The units that opt into a hide-mode
-// reveal hide content, not just syntax, and could not be edited in place
-// otherwise; show mode reveals through CSS alone and declares no flag.
-function findRevealablePack(
-  $pos: ResolvedPos,
+// Find the outermost revealable pack range touching `resolved` from `direction`.
+// Because `MdPack` is set-valued and sorted alphabetically, expand every
+// revealable entry in `pack.value` and keep the largest (outermost) range.
+function findOutermostRevealablePackRange(
+  resolved: Pos,
   mode: 'focus' | 'hide',
   direction: -1 | 1,
-): Mark | undefined {
-  const { parent } = $pos
-  if (!parent.isTextblock || parent.type.spec.code) return
+): PositionRange | undefined {
+  const parent = resolved.parent
+  if (!parent.node.isTextblock || parent.type === MeowdownCodeBlock) return
 
-  const node = direction === -1 ? $pos.nodeBefore : $pos.nodeAfter
-  for (const mark of node?.marks ?? []) {
-    if (isMarkOfType(mark, 'mdPack')) {
-      const attrs = mark.attrs as MdPackAttrs
-      if ((mode === 'focus' && attrs.revealInFocus) || (mode === 'hide' && attrs.revealInHide)) {
-        return mark
-      }
+  const node = direction === -1 ? resolved.nodeBefore : resolved.nodeAfter
+  if (!node || !isTextLeaf(node)) return
+
+  const pack = MdPack.isInSet(node.marks)
+  if (!pack) return
+
+  let outermost: PositionRange | undefined
+  for (const attr of pack.value) {
+    const matches =
+      (mode === 'focus' && attr.revealInFocus === true) ||
+      (mode === 'hide' && attr.revealInHide === true)
+    if (!matches) continue
+    const range = getPackAttrRange(resolved, attr)
+    if (range && (outermost == null || range.to - range.from > outermost.to - outermost.from)) {
+      outermost = range
     }
   }
+  return outermost
 }
 
 /**
@@ -119,43 +132,87 @@ function findRevealablePack(
  * ranges so the unit containing the caret reveals once and both units meeting
  * at a shared boundary reveal together.
  */
-function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
-  const { $from, $to } = state.selection
-  const packBefore = findRevealablePack($from, mode, -1)
-  const packAfter = findRevealablePack($to, mode, 1)
+function getRevealedPackRanges(state: GardState, mode: 'focus' | 'hide'): PositionRange[] {
+  const fromPos = state.doc.resolve(state.selection.from)
+  const toPos = state.doc.resolve(state.selection.to)
+  const rangeBefore = findOutermostRevealablePackRange(fromPos, mode, -1)
+  const rangeAfter = findOutermostRevealablePackRange(toPos, mode, 1)
 
   const ranges: PositionRange[] = []
-  for (const [$pos, pack] of [
-    [$from, packBefore],
-    [$to, packAfter],
-  ] as const) {
-    if (!pack) continue
-    const range = getMarkRange($pos, 'mdPack' satisfies MarkName, pack.attrs)
+  for (const range of [rangeBefore, rangeAfter]) {
     if (!range) continue
     if (ranges.some((existing) => existing.from === range.from && existing.to === range.to)) {
       continue
     }
-    ranges.push({ from: range.from, to: range.to })
+    ranges.push(range)
   }
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to)
   return ranges
 }
 
-// Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
-// carries no pack and never reveals.
-function computeRevealDecorations(state: EditorState): DecorationSet | undefined {
-  const ranges = revealKey.getState(state)?.ranges
-  if (ranges == null || ranges.length === 0) return
-
-  const decorations = ranges.map((range) => {
-    return Decoration.inline(range.from, range.to, { class: SHOW_CLASS })
-  })
-  return DecorationSet.create(state.doc, decorations)
+function createRevealState(state: GardState, mode: MarkMode): RevealState {
+  return {
+    mode,
+    ranges: mode === 'show' ? [] : getRevealedPackRanges(state, mode),
+    token: Symbol('mark-reveal'),
+  }
 }
 
-export function defineMarkMode(getMode: MarkModeGetter): PlainExtension {
+export function defineMarkMode(getMode: MarkModeGetter): GardState.Extension {
+  const revealField = GardState.Field.define<RevealState>({
+    name: 'meowdown-mark-reveal',
+    create: (state) => createRevealState(state, getMode(state)),
+    update: (prev, tr) => {
+      const nextState = tr.state
+      const mode = getMode(nextState)
+      if (mode !== prev.mode) return createRevealState(nextState, mode)
+      if (!tr.docChanged && tr.startState.selection.eq(nextState.selection)) return prev
+      const ranges = mode === 'show' ? [] : getRevealedPackRanges(nextState, mode)
+      if (prev.ranges.length === 0 && ranges.length === 0) return prev
+      const isSameReveal =
+        prev.ranges.length === ranges.length &&
+        prev.ranges.every((range, i) => {
+          return (
+            tr.changes.mapPos(range.from, 1) === ranges[i].from &&
+            tr.changes.mapPos(range.to, -1) === ranges[i].to
+          )
+        })
+      if (!isSameReveal) return createRevealState(nextState, mode)
+      return { mode, ranges, token: prev.token }
+    },
+  })
+
+  activeRevealField = revealField
+
+  const contentAttrs = Wordgard.contentAttributes.of((wg) => {
+    const mode = getMode(wg.state)
+    return {
+      'data-mark-mode': mode,
+      class: `meowdown-mark-mode-${mode}`,
+    }
+  })
+
+  const decorations = Decoration.Range.source.of((state) => {
+    try {
+      const ranges = state.field(revealField, false)?.ranges
+      if (ranges == null || ranges.length === 0) return Decoration.Range.none
+      return Decoration.Range.set((add) => {
+        for (const range of ranges) {
+          if (range.from < range.to) {
+            add(showDecoration, range.from, range.to)
+          }
+        }
+      })
+    } catch (error) {
+      reportError(error)
+      return Decoration.Range.none
+    }
+  })
+
   return union(
-    definePlugin(createMarkModePlugin(getMode)),
-    // Run after `defineEditorConfig` so `getMode(newState)` is populated in `init` and `apply`.
-    withPriority(definePlugin(createRevealPlugin(getMode)), Priority.lowest),
+    contentAttrs,
+    decorations,
+    // Run after `defineEditorConfig` so `getMode` sees updated config.
+    withPriority(revealField, Priority.lowest),
   )
 }

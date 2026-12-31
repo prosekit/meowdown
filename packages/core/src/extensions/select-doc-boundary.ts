@@ -1,18 +1,7 @@
-import { defineKeymap, type PlainExtension } from '@prosekit/core'
-import { Selection, TextSelection, type Command } from '@prosekit/pm/state'
+import { moveToDocSide } from 'wordgard/command'
+import type { GardState } from 'wordgard/state'
 
-function selectDocBoundary(direction: -1 | 1, extend: boolean): Command {
-  return (state, dispatch) => {
-    const boundary = direction < 0 ? Selection.atStart(state.doc) : Selection.atEnd(state.doc)
-    const selection = extend
-      ? TextSelection.between(state.selection.$anchor, boundary.$head)
-      : boundary
-    if (!state.selection.eq(selection)) {
-      dispatch?.(state.tr.setSelection(selection).scrollIntoView())
-    }
-    return true
-  }
-}
+import { defineKeymap } from '../editor.ts'
 
 /**
  * Binds the document-boundary motions (`Mod-ArrowUp` / `Mod-ArrowDown`
@@ -23,11 +12,11 @@ function selectDocBoundary(direction: -1 | 1, extend: boolean): Command {
  *
  * See also https://bugs.webkit.org/show_bug.cgi?id=108987
  */
-export function defineSelectDocBoundary(): PlainExtension {
+export function defineSelectDocBoundary(): GardState.Extension {
   return defineKeymap({
-    'Mod-ArrowUp': selectDocBoundary(-1, false),
-    'Mod-ArrowDown': selectDocBoundary(1, false),
-    'Mod-Shift-ArrowUp': selectDocBoundary(-1, true),
-    'Mod-Shift-ArrowDown': selectDocBoundary(1, true),
+    'Mod-ArrowUp': (wg) => moveToDocSide(wg, { side: 'start', extend: false }),
+    'Mod-ArrowDown': (wg) => moveToDocSide(wg, { side: 'end', extend: false }),
+    'Mod-Shift-ArrowUp': (wg) => moveToDocSide(wg, { side: 'start', extend: true }),
+    'Mod-Shift-ArrowDown': (wg) => moveToDocSide(wg, { side: 'end', extend: true }),
   })
 }

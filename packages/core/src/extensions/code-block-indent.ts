@@ -1,5 +1,9 @@
-import { defineKeymap, Priority, withPriority, type PlainExtension } from '@prosekit/core'
-import type { Command, EditorState } from '@prosekit/pm/state'
+import type { Command } from 'wordgard/command'
+import { Leaf, Node, type ChangeSet } from 'wordgard/doc'
+import { GardSelection, type GardState } from 'wordgard/state'
+
+import { defineKeymap, Priority, withPriority } from '../editor.ts'
+import { getPlotText } from '../schema/index.ts'
 
 const INDENT = '\t'
 const INDENT_PATTERN = /^(?:\t| {1,4})/
@@ -13,18 +17,26 @@ interface CodeLine {
  * Returns every code line that the selection touches, or `undefined` when the
  * selection is not inside one code block.
  */
-function getSelectedLines(state: EditorState): CodeLine[] | undefined {
-  const { $from, $to } = state.selection
-  if (!$from.parent.type.spec.code || !$from.sameParent($to)) {
-    return
+function getSelectedLines(state: GardState): CodeLine[] | undefined {
+  const from = state.sel.from
+  const to = state.sel.to
+  const fromBlock = from.textblockParent
+  const toBlock = to.textblockParent
+  if (
+    !fromBlock ||
+    !toBlock ||
+    !fromBlock.type.hasRole(Node.Role.Code) ||
+    fromBlock.before !== toBlock.before
+  ) {
+    return undefined
   }
 
   const lines: CodeLine[] = []
-  let start = $from.start()
-  for (const text of $from.parent.textContent.split('\n')) {
+  let start = fromBlock.start
+  for (const text of getPlotText(fromBlock.node).split('\n')) {
     const end = start + text.length
-    const holdsSelectionStart = start <= $from.pos && $from.pos <= end
-    const startsInSelection = $from.pos < start && start < $to.pos
+    const holdsSelectionStart = start <= from.pos && from.pos <= end
+    const startsInSelection = from.pos < start && start < to.pos
     if (holdsSelectionStart || startsInSelection) {
       lines.push({ start, text })
     }
@@ -37,58 +49,71 @@ function getSelectedLines(state: EditorState): CodeLine[] | undefined {
  * Inside a code block, inserts a tab at the caret, or indents every selected
  * line that has text when the selection is not empty.
  */
-const indentCodeBlock: Command = (state, dispatch) => {
+export const indentCodeBlock: Command.Pure = ({ state }) => {
   const lines = getSelectedLines(state)
   if (!lines) {
     return false
   }
-  if (dispatch) {
-    const tr = state.tr
-    if (state.selection.empty) {
-      tr.insertText(INDENT)
-    } else {
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i]
-        if (line.text) {
-          tr.insertText(INDENT, line.start)
-        }
-      }
-    }
-    if (tr.docChanged) {
-      dispatch(tr.scrollIntoView())
+
+  if (state.selection.empty) {
+    const pos = state.selection.from
+    return {
+      changes: { from: pos, to: pos, insert: [Leaf.text(INDENT)] },
+      selection: GardSelection.cursor(pos + INDENT.length),
+      scrollIntoView: true,
+      userEvent: 'input',
     }
   }
-  return true
+
+  const changes: ChangeSet.Change[] = []
+  for (const line of lines) {
+    if (line.text) {
+      changes.push({ from: line.start, to: line.start, insert: [Leaf.text(INDENT)] })
+    }
+  }
+  if (changes.length === 0) {
+    return false
+  }
+  return {
+    changes,
+    scrollIntoView: true,
+    userEvent: 'input',
+  }
 }
 
 /**
  * Inside a code block, removes one level of indentation (a tab, or up to four
  * spaces) from every selected line.
  */
-const dedentCodeBlock: Command = (state, dispatch) => {
+export const dedentCodeBlock: Command.Pure = ({ state }) => {
   const lines = getSelectedLines(state)
   if (!lines) {
     return false
   }
-  if (dispatch) {
-    const tr = state.tr
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i]
-      const match = INDENT_PATTERN.exec(line.text)
-      if (match) {
-        tr.delete(line.start, line.start + match[0].length)
-      }
-    }
-    if (tr.docChanged) {
-      dispatch(tr.scrollIntoView())
+
+  const changes: ChangeSet.Change[] = []
+  for (const line of lines) {
+    const match = INDENT_PATTERN.exec(line.text)
+    if (match) {
+      changes.push({ from: line.start, to: line.start + match[0].length })
     }
   }
-  return true
+  if (changes.length === 0) {
+    return false
+  }
+  return {
+    changes,
+    scrollIntoView: true,
+    userEvent: 'delete',
+  }
 }
 
-export function defineCodeBlockIndentKeymap(): PlainExtension {
+export function defineCodeBlockIndentKeymap(): GardState.Extension {
   return withPriority(
-    defineKeymap({ Tab: indentCodeBlock, 'Shift-Tab': dedentCodeBlock }),
+    defineKeymap({
+      Tab: (wg) => indentCodeBlock(wg, null),
+      'Shift-Tab': (wg) => dedentCodeBlock(wg, null),
+    }),
     Priority.high,
   )
 }

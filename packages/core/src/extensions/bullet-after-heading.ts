@@ -1,46 +1,44 @@
-import {
-  Priority,
-  defineKeymap,
-  getNodeType,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { ListAttrs } from '@prosekit/extensions/list'
-import { TextSelection, type Command, type EditorState } from '@prosekit/pm/state'
+import type { Command } from 'wordgard/command'
+import { GardSelection, type GardState } from 'wordgard/state'
 
-import { isNodeOfType, type NodeName } from './node-names.ts'
+import { defineKeymap, Priority, withPriority } from '../editor.ts'
+import {
+  DEFAULT_LIST_PARAM,
+  MeowdownHeading,
+  MeowdownList,
+  MeowdownParagraph,
+} from '../schema/index.ts'
 
 /**
  * Claim Enter only when the selection is an empty caret at the very end of the
- * document's first heading (the note's title line). Every other Enter (a later
- * heading, mid-heading, in a paragraph, inside a list) returns false and falls
- * through to the editor's default handling.
+ * document's first heading (the note's title line).
  */
-const bulletAfterHeadingOnEnter: Command = (state, dispatch) => {
-  const { $from, empty } = state.selection
-  // Only the document's first block, and only when that block is a heading.
-  if (!empty || $from.depth !== 1 || $from.index(0) !== 0) {
+const bulletAfterHeadingOnEnter: Command.Pure = ({ state }) => {
+  if (!state.selection.isCursor) {
     return false
   }
-  if (!isNodeOfType($from.parent, 'heading')) {
+  const pos = state.sel.from
+  if (pos.depth !== 1) {
     return false
   }
-  // Only at the end of the heading's text; Enter elsewhere splits as usual.
-  if ($from.parentOffset !== $from.parent.content.size) {
+  const block = pos.parent
+  if (block.index !== 0 || block.type !== MeowdownHeading) {
     return false
   }
-  if (dispatch) {
-    const listType = getNodeType(state.schema, 'list' satisfies NodeName)
-    const paragraphType = getNodeType(state.schema, 'paragraph' satisfies NodeName)
-    const bullet = listType.create({ kind: 'bullet' } satisfies ListAttrs, paragraphType.create())
-    const afterHeading = $from.after()
-    const tr = state.tr.insert(afterHeading, bullet)
-    // The caret lands inside the new empty bullet: one past the list's open
-    // token, one past the paragraph's, is the first text position within it.
-    tr.setSelection(TextSelection.create(tr.doc, afterHeading + 2))
-    dispatch(tr.scrollIntoView())
+  if (pos.pos !== block.end) {
+    return false
   }
-  return true
+
+  const bullet = MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'bullet' }).create([
+    MeowdownParagraph.create(),
+  ])
+  const afterHeading = block.after
+  return {
+    changes: { from: afterHeading, to: afterHeading, insert: [bullet] },
+    selection: GardSelection.cursor(afterHeading + 2),
+    scrollIntoView: true,
+    userEvent: 'insert',
+  }
 }
 
 /**
@@ -49,13 +47,11 @@ const bulletAfterHeadingOnEnter: Command = (state, dispatch) => {
  * drops the caret into a fresh empty bullet instead of a plain paragraph.
  */
 export function defineBulletAfterHeading(
-  enabled?: (state: EditorState) => boolean,
-): PlainExtension {
+  enabled?: (state: GardState) => boolean,
+): GardState.Extension {
   return withPriority(
     defineKeymap({
-      Enter: (state, dispatch) => {
-        return (!enabled || enabled(state)) && bulletAfterHeadingOnEnter(state, dispatch)
-      },
+      Enter: (wg) => (!enabled || enabled(wg.state)) && bulletAfterHeadingOnEnter(wg, null),
     }),
     Priority.high,
   )

@@ -1,23 +1,17 @@
-import type { EditorState, Transaction } from '@prosekit/pm/state'
-import type { DecorationSource } from '@prosekit/pm/view'
+import type { GardState, Transaction } from 'wordgard/state'
 
-type AppendTransaction = (
-  transactions: readonly Transaction[],
-  oldState: EditorState,
-  newState: EditorState,
-) => Transaction | null | undefined
-
-type Decorations = (state: EditorState) => DecorationSource | null | undefined
+type TransactionExtender = (tr: Transaction) => Transaction.Spec | null | undefined
 
 /**
- * Wrap an `appendTransaction` so that a throw is reported with `reportError`
- * and appends nothing. Otherwise the whole dispatch fails, and text the
- * browser already inserted never reaches the editor state.
+ * Wrap a transaction extender so that a throw is reported with `reportError`
+ * and appends nothing.
  */
-export function guardAppendTransaction(appendTransaction: AppendTransaction): AppendTransaction {
-  return (transactions, oldState, newState) => {
+export function guardAppendTransaction(
+  extender: TransactionExtender,
+): (tr: Transaction) => Transaction.Spec | null {
+  return (tr) => {
     try {
-      return appendTransaction(transactions, oldState, newState)
+      return extender(tr) ?? null
     } catch (error) {
       reportError(error)
       return null
@@ -26,18 +20,19 @@ export function guardAppendTransaction(appendTransaction: AppendTransaction): Ap
 }
 
 /**
- * Wrap a `decorations` prop so that a throw is reported with `reportError` and
- * draws no decorations. ProseMirror reads decorations in the middle of a view
- * update and in `EditorView.destroy`, where a throw leaves the view half
- * updated.
+ * Wrap a decoration source so that a throw is reported with `reportError` and
+ * returns `fallback`.
  */
-export function guardDecorations(decorations: Decorations): Decorations {
+export function guardDecorations<T>(
+  decorations: (state: GardState) => T,
+  fallback: T,
+): (state: GardState) => T {
   return (state) => {
     try {
       return decorations(state)
     } catch (error) {
       reportError(error)
-      return null
+      return fallback
     }
   }
 }

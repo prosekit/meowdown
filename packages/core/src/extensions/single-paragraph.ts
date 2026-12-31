@@ -1,20 +1,16 @@
-import { definePlugin, Priority, withPriority, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey, TextSelection, type EditorState } from '@prosekit/pm/state'
+import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
 import { docToParagraphMarkdown, paragraphMarkdownToDoc } from '../converters/paragraph.ts'
-import { guardAppendTransaction } from '../utils/guard-plugin.ts'
+import { Priority, withPriority } from '../editor.ts'
+import { MeowdownParagraph, getPlotText } from '../schema/index.ts'
 
 import { getEditorConfig } from './editor-config-getter.ts'
-import { isNodeOfType } from './node-names.ts'
-import { getNodeBuildersForSchema } from './schema.ts'
-
-const singleParagraphPluginKey = new PluginKey('single-paragraph')
 
 /**
  * Whether the editor holds one paragraph of inline Markdown (the
  * `singleParagraph` editor config option).
  */
-export function isSingleParagraph(state: EditorState): boolean {
+export function isSingleParagraph(state: GardState): boolean {
   return !!getEditorConfig(state).singleParagraph
 }
 
@@ -24,30 +20,29 @@ export function isSingleParagraph(state: EditorState): boolean {
  * `block-rule.ts`); this flattens what still arrives as blocks, such as a
  * paste or a command, into paragraph text separated by soft lines.
  */
-export function defineSingleParagraph(): PlainExtension {
+export function defineSingleParagraph(): GardState.Extension {
   return withPriority(
-    definePlugin(
-      new Plugin({
-        key: singleParagraphPluginKey,
-        appendTransaction: guardAppendTransaction((transactions, _oldState, state) => {
-          if (!isSingleParagraph(state)) return
-          if (!transactions.some((transaction) => transaction.docChanged)) return
-          const markdown = docToParagraphMarkdown(state.doc)
-          if (
-            state.doc.childCount === 1 &&
-            isNodeOfType(state.doc.child(0), 'paragraph') &&
-            state.doc.child(0).textContent === markdown
-          )
-            return
-          const doc = paragraphMarkdownToDoc(markdown, getNodeBuildersForSchema(state.schema))
-          const position = Math.min(state.selection.head, doc.content.size - 1)
-          const transaction = state.tr.replaceWith(0, state.doc.content.size, doc.content)
-          return transaction.setSelection(
-            TextSelection.create(transaction.doc, Math.max(1, position)),
-          )
-        }),
-      }),
-    ),
+    Transaction.appender.of((transactions, state): Transaction.Spec | null => {
+      if (!isSingleParagraph(state)) return null
+      if (!transactions.some((tr) => tr.docChanged)) return null
+      const markdown = docToParagraphMarkdown(state.doc)
+      const first = state.doc.content[0]
+      if (
+        state.doc.content.length === 1 &&
+        first &&
+        first.isPlot &&
+        first.type === MeowdownParagraph.type &&
+        getPlotText(first) === markdown
+      ) {
+        return null
+      }
+      const doc = paragraphMarkdownToDoc(markdown, state.schema)
+      const position = Math.max(1, Math.min(state.selection.head, doc.length - 1))
+      return {
+        changes: { from: 0, to: state.doc.length, insert: doc.content },
+        selection: GardSelection.cursor(position),
+      }
+    }),
     Priority.highest,
   )
 }

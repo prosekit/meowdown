@@ -1,49 +1,67 @@
-import { defineNodeAttr, union, type Extension, type Union } from '@prosekit/core'
+import type { Command } from 'wordgard/command'
+import { history } from 'wordgard/history'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
+
+import { union } from '../editor.ts'
 import {
-  defineHorizontalRuleCommands,
-  defineHorizontalRuleSpec,
-  horizontalRuleInputRule,
-  type HorizontalRuleCommandsExtension,
-  type HorizontalRuleSpecExtension,
-} from '@prosekit/extensions/horizontal-rule'
+  MeowdownHorizontalRule,
+  MeowdownParagraph,
+  type MeowdownHorizontalRuleParam,
+} from '../schema/index.ts'
 
 import { defineBlockInputRule } from './block-rule.ts'
-import type { NodeName } from './node-names.ts'
 
-export interface MeowdownHorizontalRuleAttrs {
-  /**
-   * The literal markdown marker of a thematic break, e.g. `***`, `___`, or
-   * `- - -`. Defaults to null, which the serializer emits as the canonical `---`.
-   */
-  marker?: string | null | undefined
+export type MeowdownHorizontalRuleAttrs = Partial<MeowdownHorizontalRuleParam>
+
+export function insertHorizontalRule(attrs?: MeowdownHorizontalRuleAttrs): Command.Pure {
+  return ({ state }) => {
+    const pos = state.sel.from
+    const block = pos.textblockParent
+    const hr = MeowdownHorizontalRule.of({ marker: attrs?.marker ?? null })
+    const para = MeowdownParagraph.create()
+
+    if (block && block.parent && block.node.contentLength === 0) {
+      const insertAt = block.before
+      return {
+        changes: { from: block.before, to: block.after, insert: [hr, para] },
+        selection: GardSelection.cursor(insertAt + hr.length + 1),
+        scrollIntoView: true,
+        userEvent: 'insert',
+      }
+    }
+
+    const insertPos = block ? block.after : state.sel.to.pos
+    return {
+      changes: { from: insertPos, to: insertPos, insert: [hr, para] },
+      selection: GardSelection.cursor(insertPos + hr.length + 1),
+      scrollIntoView: true,
+      userEvent: 'insert',
+    }
+  }
 }
 
-type HorizontalRuleMarkerExtension = Extension<{
-  Nodes: { horizontalRule: MeowdownHorizontalRuleAttrs }
-}>
+const HORIZONTAL_RULE_REGEX = /^(?:---|___|\*\*\*)\s$/
 
-function defineHorizontalRuleMarkerAttr(): HorizontalRuleMarkerExtension {
-  return defineNodeAttr<'horizontalRule', 'marker', string | null>({
-    type: 'horizontalRule' satisfies NodeName,
-    attr: 'marker',
-    default: null,
-    // Persist only a non-canonical marker; `---` is the serializer default
-    // anyway. The marker rides on the wrapper `<div>` (which `parseDOM` now
-    // matches) so an editor DOM re-parse keeps it.
-    toDOM: (value) => (value ? ['data-hr-marker', value] : null),
-    parseDOM: (node) => node.getAttribute('data-hr-marker'),
+function defineHorizontalRuleInputRule(): GardState.Extension {
+  return defineBlockInputRule(HORIZONTAL_RULE_REGEX, (state, match): Transaction.Spec | null => {
+    const block = match[0].from.textblockParent
+    if (!block || !block.parent) return null
+    if (!state.schema.canContain(block.parent.type, MeowdownHorizontalRule)) return null
+    if (match[0].from.pos !== block.start || match[0].to.pos !== block.end) return null
+
+    const hr = MeowdownHorizontalRule.of({ marker: null })
+    const para = MeowdownParagraph.create()
+    const insertAt = block.before
+    return {
+      changes: { from: block.before, to: block.after, insert: [hr, para] },
+      selection: GardSelection.cursor(insertAt + hr.length + 1),
+      annotations: history.isolate.of(true),
+      scrollIntoView: true,
+      userEvent: 'input',
+    }
   })
 }
 
-export type MeowdownHorizontalRuleExtension = Union<
-  [HorizontalRuleSpecExtension, HorizontalRuleCommandsExtension, HorizontalRuleMarkerExtension]
->
-
-export function defineMeowdownHorizontalRule(): MeowdownHorizontalRuleExtension {
-  return union(
-    defineHorizontalRuleSpec(),
-    defineHorizontalRuleCommands(),
-    defineHorizontalRuleMarkerAttr(),
-    defineBlockInputRule(horizontalRuleInputRule.regex, horizontalRuleInputRule.handler),
-  )
+export function defineMeowdownHorizontalRule(): GardState.Extension {
+  return union(GardState.schemaElement.of(MeowdownHorizontalRule), defineHorizontalRuleInputRule())
 }

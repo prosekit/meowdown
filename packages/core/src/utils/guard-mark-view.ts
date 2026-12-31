@@ -1,39 +1,37 @@
-import type { MarkView, MarkViewConstructor } from '@prosekit/pm/view'
+import type { Widget } from 'wordgard/editor'
 
 /**
- * Wrap a mark view constructor so that a throw from it, or from the view's
- * `update` or `destroy`, is reported with `reportError` instead of leaving
- * ProseMirror's view tree half updated. A constructor that throws gets a bare
- * `<span>`, which keeps the mark's source text editable.
+ * Wrap a Wordgard widget spec so that a throw from `render`, `connect`, or
+ * `disconnect` is reported with `reportError` instead of breaking view updates.
  */
-export function guardMarkView(constructor: MarkViewConstructor): MarkViewConstructor {
-  return (mark, view, inline) => {
-    let markView: MarkView
-    try {
-      markView = constructor(mark, view, inline)
-    } catch (error) {
-      reportError(error)
-      return { dom: document.createElement('span') }
-    }
-    return {
-      dom: markView.dom,
-      contentDOM: markView.contentDOM,
-      ignoreMutation: markView.ignoreMutation?.bind(markView),
-      update: (next) => {
-        try {
-          return markView.update?.(next) ?? false
-        } catch (error) {
-          reportError(error)
-          return false
+export function guardWidgetSpec<Param>(spec: Widget.Spec<Param>): Widget.Spec<Param> {
+  return {
+    ...spec,
+    render: (value, wg) => {
+      try {
+        return spec.render(value, wg)
+      } catch (error) {
+        reportError(error)
+        return document.createElement('span')
+      }
+    },
+    connect: spec.connect
+      ? (value, dom) => {
+          try {
+            spec.connect?.(value, dom)
+          } catch (error) {
+            reportError(error)
+          }
         }
-      },
-      destroy: () => {
-        try {
-          markView.destroy?.()
-        } catch (error) {
-          reportError(error)
+      : undefined,
+    disconnect: spec.disconnect
+      ? (value, dom) => {
+          try {
+            spec.disconnect?.(value, dom)
+          } catch (error) {
+            reportError(error)
+          }
         }
-      },
-    }
+      : undefined,
   }
 }

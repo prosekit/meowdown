@@ -1,16 +1,13 @@
-import type { PlainExtension } from '@prosekit/core'
-import { PluginKey, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
 import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
+import type { MdWikilinkAttrs } from '../schema/index.ts'
 import { getAtomViewSourcePos } from '../utils/atom-view.ts'
 import { isModEvent } from '../utils/is-mod-event.ts'
 
-import type { MdWikilinkAttrs } from './inline-marks.ts'
 import { defineMarkClickHandler } from './mark-click.ts'
 import { getMarkRangeAt } from './mark-range.ts'
-
-const wikilinkClickKey = new PluginKey('meowdown-wikilink-click')
 
 export interface WikilinkHit {
   from: number
@@ -18,61 +15,38 @@ export interface WikilinkHit {
   target: string
 }
 
-/**
- * Exported for tests.
- */
-export function findWikilinkAt(state: EditorState, pos: number): WikilinkHit | undefined {
+export function findWikilinkAt(state: GardState, pos: number): WikilinkHit | undefined {
   const range = getMarkRangeAt(state, pos, 'mdWikilink')
   if (!range) return
-  const { target } = range.mark.attrs as MdWikilinkAttrs
+  const { target } = range.mark.value as MdWikilinkAttrs
   return { from: range.from, to: range.to, target }
 }
 
-/**
- * Resolve the wiki link represented by a visible mark-view element.
- *
- * The preview label is non-editable and can be much wider than its Markdown
- * source. Resolving from click coordinates therefore risks landing on the
- * next adjacent mark; the hidden content holder has the exact source position.
- */
 export function findWikilinkForElement(
-  view: EditorView,
+  wg: Wordgard,
   element: HTMLElement,
 ): WikilinkHit | undefined {
-  const pos = getAtomViewSourcePos(view, element)
-  return pos == null ? undefined : findWikilinkAt(view.state, pos)
+  const pos = getAtomViewSourcePos(wg, element)
+  return pos == null ? undefined : findWikilinkAt(wg.state, pos)
 }
 
 export interface WikilinkClickPayload {
   target: string
-  /**
-   * The originating click, or the `Enter`/`Mod-Enter` key press that followed the link.
-   */
   event: MouseEvent | KeyboardEvent
-  /**
-   * Whether the platform's mod key (`Command` on Apple, `Ctrl` elsewhere) was held
-   * beyond the gesture that triggered the activation.
-   */
   mod: boolean
 }
 
 export type WikilinkClickHandler = (payload: WikilinkClickPayload) => void
 
-/**
- * Call `onClick` when the user clicks a rendered wikilink label, or presses
- * `Mod-Enter` with the caret on one. The `event` is the originating
- * `MouseEvent` or `KeyboardEvent`.
- */
 export function defineWikilinkClickHandler(
-  getOnClick?: (state: EditorState) => WikilinkClickHandler | undefined,
-): PlainExtension {
+  getOnClick?: (state: GardState) => WikilinkClickHandler | undefined,
+): GardState.Extension {
   return defineMarkClickHandler<string>({
-    key: wikilinkClickKey,
     enabled: (state) => !!getOnClick?.(state),
     selector: `.${WIKILINK_VIEW_PREVIEW_CLASS}`,
     preventDefault: false,
     findPayloadAt: (state, pos) => findWikilinkAt(state, pos)?.target,
-    findPayloadForElement: (view, element) => findWikilinkForElement(view, element)?.target,
+    findPayloadForElement: (wg, element) => findWikilinkForElement(wg, element)?.target,
     onClick: (target, event, state) => {
       const onClick = getOnClick?.(state)
       return onClick?.({

@@ -1,340 +1,402 @@
+import type { Command } from 'wordgard/command'
+import { Plot, type ChangeSet, type Node, type Pos } from 'wordgard/doc'
+import { Decoration, Widget, type Wordgard } from 'wordgard/editor'
+import { history } from 'wordgard/history'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
+
+import { defineKeymap, union } from '../editor.ts'
 import {
-  defineCommands,
-  defineKeymap,
-  defineNodeAttr,
-  definePlugin,
-  isNodeSelection,
-  union,
-  type Extension,
-  type PlainExtension,
-} from '@prosekit/core'
-import {
-  defineListCommands,
-  defineListDropIndicator,
-  defineListSpec,
-  toggleList,
-  wrapInList,
-  type ListAttrs,
-} from '@prosekit/extensions/list'
-import { chainCommands, deleteSelection } from '@prosekit/pm/commands'
-import type { DOMOutputSpec, ProseMirrorNode } from '@prosekit/pm/model'
-import type { Command, EditorState } from '@prosekit/pm/state'
-import { Plugin } from '@prosekit/pm/state'
-import {
-  createDedentListCommand,
-  createIndentListCommand,
-  createListRenderingPlugin,
-  createSafariInputMethodWorkaroundPlugin,
-  createSplitListCommand,
-  createToggleCollapsedCommand,
-  defaultAttributesGetter,
-  deleteCommand,
-  handleListMarkerMouseDown,
-  joinCollapsedListBackward,
-  joinListElements,
-  joinListUp,
-  listToDOM,
-  normalizeTaskListElements,
-  protectCollapsed,
-  bulletListInputRule,
-  createListInputRuleHandler,
-  orderedListInputRule,
-  taskListInputRule,
-  type ListAttributes,
-  type ListInputRuleOptions,
-  type DedentListOptions,
-  type IndentListOptions,
-  type ListClickHandler,
-  type SplitListOptions,
-} from 'prosemirror-flat-list'
+  DEFAULT_LIST_PARAM,
+  MeowdownList,
+  MeowdownParagraph,
+  type ListKind,
+  type ListMarker,
+  type MeowdownListParam,
+} from '../schema/index.ts'
 
 import { defineBlockInputRule } from './block-rule.ts'
-import { isNodeOfType, type NodeName } from './node-names.ts'
 
-/**
- * The marker for a list item.
- *
- * For ordered list items, the marker is `.` or `)`.
- * For bullet and task list items, the marker is `-`, `*`, or `+`.
- * For a task list item, the marker `+` renders a circle checkbox, while the other markers render a square checkbox.
- *
- * Defaults to null if unknown.
- */
-export type ListMarker = '.' | ')' | '-' | '*' | '+' | null
+export type { ListMarker }
+export type MeowdownListAttrs = MeowdownListParam
 
-/**
- * The character inside a checked task's checkbox.
- *
- * GFM marks a box checked with either `x` or `X`. Defaults to null, which the
- * serializer emits as the canonical lowercase `x`.
- */
-type TaskMarker = 'x' | 'X' | null
-
-export interface MeowdownListAttrs extends ListAttrs {
-  marker?: ListMarker | undefined
-  taskMarker?: TaskMarker | undefined
-  markerGap?: number | undefined
-}
-
-// Each attr persists only its non-canonical values (`.`, `-`, `x`, and a gap
-// of 1 are the defaults the serializer emits anyway); the rest must survive an
-// editor DOM re-parse.
-function serializeListMarker(value: ListMarker | undefined): string | undefined {
-  return value === ')' || value === '*' || value === '+' ? value : undefined
-}
-
-function serializeTaskMarker(value: TaskMarker | undefined): string | undefined {
-  return value === 'X' ? value : undefined
-}
-
-// A gap of 5+ is indented code, a different structure, so it never reaches here.
-function serializeMarkerGap(value: number | null | undefined): string | undefined {
-  return isValidMarkerGap(value) ? String(value) : undefined
-}
-
-type ListMarkerExtension = Extension<{ Nodes: { list: { marker?: ListMarker | undefined } } }>
-
-function defineListMarkerAttr(): ListMarkerExtension {
-  return defineNodeAttr<'list', 'marker', ListMarker>({
-    type: 'list' satisfies NodeName,
-    attr: 'marker',
-    default: null,
-    // A new item created by pressing Enter keeps the previous item's delimiter.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeListMarker(value)
-      return serialized == null ? null : ['data-list-marker', serialized]
-    },
-    parseDOM: (node) => {
-      const value = node.getAttribute('data-list-marker')
-      if (value === ')' || value === '*' || value === '+') {
-        return value
-      } else {
-        return null
-      }
-    },
-  })
-}
-
-type ListTaskMarkerExtension = Extension<{
-  Nodes: { list: { taskMarker?: TaskMarker | undefined } }
-}>
-
-function defineListTaskMarkerAttr(): ListTaskMarkerExtension {
-  return defineNodeAttr<'list', 'taskMarker', TaskMarker>({
-    type: 'list' satisfies NodeName,
-    attr: 'taskMarker',
-    default: null,
-    // A new item created by pressing Enter keeps the previous item's casing.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeTaskMarker(value)
-      return serialized == null ? null : ['data-list-task-marker', serialized]
-    },
-    parseDOM: (node) => {
-      return node.getAttribute('data-list-task-marker') === 'X' ? 'X' : null
-    },
-  })
-}
-
-type ListMarkerGapExtension = Extension<{ Nodes: { list: { markerGap?: number | undefined } } }>
-
-function isValidMarkerGap(value: number | null | undefined): value is 2 | 3 | 4 {
-  return value === 2 || value === 3 || value === 4
-}
-
-function defineListMarkerGapAttr(): ListMarkerGapExtension {
-  return defineNodeAttr<'list', 'markerGap', number>({
-    type: 'list' satisfies NodeName,
-    attr: 'markerGap',
-    // The canonical single space between the marker and the content.
-    default: 1,
-    // A new item created by pressing Enter keeps the previous item's gap.
-    splittable: true,
-    toDOM: (value) => {
-      const serialized = serializeMarkerGap(value)
-      return serialized == null ? null : ['data-list-marker-gap', serialized]
-    },
-    parseDOM: (node) => {
-      const value = Number.parseInt(node.getAttribute('data-list-marker-gap') ?? '', 10)
-      return isValidMarkerGap(value) ? value : 1
-    },
-  })
-}
-
-function getListClipboardAttributes(node: ProseMirrorNode): Record<string, string | undefined> {
-  const attrs = node.attrs as MeowdownListAttrs
+function mergeListParam(
+  base: Partial<MeowdownListParam> | undefined,
+  overrides?: Partial<MeowdownListParam>,
+): MeowdownListParam {
   return {
-    ...defaultAttributesGetter(node),
-    'data-list-marker': serializeListMarker(attrs.marker),
-    'data-list-task-marker': serializeTaskMarker(attrs.taskMarker),
-    'data-list-marker-gap': serializeMarkerGap(attrs.markerGap),
+    ...DEFAULT_LIST_PARAM,
+    ...base,
+    ...overrides,
   }
 }
 
-/**
- * Serialize copied lists as native `<ul>`/`<ol>` elements, mirroring ProseKit's
- * `defineListSerializer`, but with an attribute getter that keeps meowdown's
- * marker attrs, which `listToDOM`'s default getter drops. Without them, a round
- * task `+ [ ]` copied or dragged into another editor turns into a square
- * `- [ ]`.
- */
-export function listClipboardDOM(node: ProseMirrorNode): DOMOutputSpec {
-  return listToDOM({ node, nativeList: true, getAttributes: getListClipboardAttributes })
-}
-
-export function normalizeClipboardLists<T extends DocumentFragment | HTMLElement>(dom: T): T {
-  return normalizeTaskListElements(joinListElements(dom))
-}
-
-// `+ ` at the start of a block wraps it into an unchecked circle checkbox task.
-// The square checkbox task keeps prosemirror-flat-list's `[ ] ` / `[x] ` rule.
-const circleTaskListInputRule: ListInputRuleOptions<MeowdownListAttrs> = {
-  regexp: /^\s?\+\s$/,
-  getAttrs: { kind: 'task', marker: '+', checked: false, collapsed: false },
-}
-
-// A marker opens a list item; in a single paragraph it stays typed text.
-function defineListInputRule<T extends ListAttributes>({
-  regexp,
-  getAttrs,
-}: ListInputRuleOptions<T>): PlainExtension {
-  return defineBlockInputRule(regexp, createListInputRuleHandler(getAttrs))
-}
-
-function defineMeowdownListInputRules(): PlainExtension {
-  return union(
-    defineListInputRule(bulletListInputRule),
-    defineListInputRule(orderedListInputRule),
-    defineListInputRule(taskListInputRule),
-    defineListInputRule(circleTaskListInputRule),
+function isCollapsibleBullet(node: Node): boolean {
+  return (
+    node.isPlot &&
+    node.type === MeowdownList &&
+    (node.tag.param as MeowdownListParam).kind === 'bullet' &&
+    node.content.length >= 2 &&
+    node.content[0].type !== MeowdownList
   )
 }
 
-/**
- * Circle checkbox task: a `task` list item with a `+` marker.
- */
-function wrapInCircleTask(): Command {
-  return wrapInList<MeowdownListAttrs>({ kind: 'task', marker: '+' })
+function findEnclosingList(state: GardState): Pos.Plot | null {
+  return state.sel.from.matchingParent((plot) => plot.type === MeowdownList)
 }
 
-/**
- * Square checkbox task: a `task` list item with the canonical `-` marker.
- */
-function wrapInSquareTask(): Command {
-  return wrapInList<MeowdownListAttrs>({ kind: 'task', marker: null })
-}
-
-/**
- * The attributes of the list item whose own content holds the selection, if
- * any. A continuation block deeper inside an item (a paragraph after the
- * item's first block) is not the item's content, so it reports no list: the
- * cycle commands then wrap it into a new nested list instead of reading the
- * ancestor's kind.
- */
-function getListAttrsAtSelection(state: EditorState): MeowdownListAttrs | null {
+function getListAtSelection(state: GardState): {
+  listPlot: Pos.Plot
+  param: MeowdownListParam
+  isFirstChild: boolean
+} | null {
   const { selection } = state
-
-  if (isNodeSelection(selection) && isNodeOfType(selection.node, 'list')) {
-    return selection.node.attrs
-  }
-  const { $from } = selection
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth)
-    if (isNodeOfType(node, 'list')) {
-      return $from.index(depth) === 0 ? node.attrs : null
+  if (selection instanceof GardSelection.Node && selection.node.type === MeowdownList) {
+    const plot = state.doc.resolvePlot(selection.from)
+    if (plot) {
+      return {
+        listPlot: plot,
+        param: plot.tag.param as MeowdownListParam,
+        isFirstChild: true,
+      }
     }
   }
-  return null
-}
 
-/**
- * Cycle the selected block between square and circle checkbox tasks.
- *
- * - A square task becomes a circle task, keeping its checked state;
- * - A circle task becomes a square task, keeping its checked state;
- * - Other content becomes an unchecked square task.
- */
-function cycleCheckableList(): Command {
-  return (state, dispatch, view) => {
-    const attrs = getListAttrsAtSelection(state)
-    const command =
-      attrs?.kind !== 'task'
-        ? wrapInList<MeowdownListAttrs>({ kind: 'task', marker: null, checked: false })
-        : attrs.marker === '+'
-          ? wrapInSquareTask()
-          : wrapInCircleTask()
-    return command(state, dispatch, view)
+  const pos = state.sel.from
+  const listPlot = pos.matchingParent((plot) => plot.type === MeowdownList)
+  if (!listPlot) return null
+
+  const firstChild = listPlot.node.content[0]
+  const firstChildEnd = firstChild ? listPlot.start + firstChild.length : listPlot.start
+  const isFirstChild = pos.pos <= firstChildEnd
+
+  return {
+    listPlot,
+    param: listPlot.tag.param as MeowdownListParam,
+    isFirstChild,
   }
 }
 
-/**
- * Cycle the selected block between a bullet list, an ordered list, and no list.
- *
- * - A bullet list becomes an ordered list;
- * - An ordered list unwraps;
- * - Other content, including a task, becomes a bullet list.
- */
-function cycleBulletOrderedList(): Command {
-  return (state, dispatch, view) => {
-    const attrs = getListAttrsAtSelection(state)
+function getListAttrsAtSelection(state: GardState): MeowdownListParam | null {
+  const info = getListAtSelection(state)
+  if (!info || !info.isFirstChild) return null
+  return info.param
+}
+
+const listMarkerWidget = Widget.define<MeowdownListParam>({
+  eq(a, b) {
+    return (
+      a.kind === b.kind &&
+      a.checked === b.checked &&
+      a.collapsed === b.collapsed &&
+      a.order === b.order &&
+      a.marker === b.marker
+    )
+  },
+  propagateEvent(event) {
+    return event.type !== 'mousedown' && event.type !== 'click'
+  },
+  render(param, wg: Wordgard) {
+    const marker = document.createElement('div')
+    marker.className = 'list-marker'
+    marker.setAttribute('contenteditable', 'false')
+
+    if (param.kind === 'task') {
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      checkbox.checked = param.checked
+      checkbox.tabIndex = -1
+      marker.appendChild(checkbox)
+    } else if (param.kind === 'toggle') {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'list-toggle-button'
+      button.tabIndex = -1
+      button.setAttribute('aria-expanded', String(!param.collapsed))
+      marker.appendChild(button)
+    }
+
+    marker.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      const found = wg.nodeFromDOM(marker)
+      if (!found || !found.node.isPlot || found.node.type !== MeowdownList) return
+
+      const currentParam = found.node.tag.param as MeowdownListParam
+      let nextParam: MeowdownListParam | null = null
+
+      if (currentParam.kind === 'task') {
+        nextParam = { ...currentParam, checked: !currentParam.checked }
+      } else if (currentParam.kind === 'toggle' || isCollapsibleBullet(found.node)) {
+        nextParam = { ...currentParam, collapsed: !currentParam.collapsed }
+      }
+
+      if (!nextParam) return
+      event.preventDefault()
+      event.stopPropagation()
+
+      const nextTag = MeowdownList.of(nextParam, found.node.marks)
+      wg.dispatch({
+        changes: { from: found.pos, to: found.pos + 1, insert: [nextTag] },
+        userEvent: 'input',
+      })
+    })
+
+    return marker
+  },
+})
+
+function defineListMarkerDecoration(): GardState.Extension {
+  return Decoration.Tag.widget(MeowdownList, 'start', (tag) => listMarkerWidget.of(tag.param))
+}
+
+export function wrapInList(attrs?: Partial<MeowdownListAttrs>): Command.Pure {
+  return ({ state }) => {
+    const info = getListAtSelection(state)
+    if (info && info.isFirstChild) {
+      const nextParam = mergeListParam(info.param, attrs)
+      const nextTag = MeowdownList.of(nextParam, info.listPlot.node.marks)
+      return {
+        changes: { from: info.listPlot.before, to: info.listPlot.start, insert: [nextTag] },
+        scrollIntoView: true,
+        userEvent: 'wrap',
+      }
+    }
+
+    const block = state.sel.from.textblockParent
+    if (!block || !block.parent) return false
+    if (!state.schema.canContain(block.parent.type, MeowdownList)) return false
+
+    const tag = MeowdownList.of(mergeListParam(attrs))
+    return {
+      changes: [
+        { from: block.before, to: block.before, insert: [tag] },
+        { from: block.after, to: block.after, insert: [Plot.End] },
+      ],
+      scrollIntoView: true,
+      userEvent: 'wrap',
+    }
+  }
+}
+
+export function unwrapList(): Command.Pure {
+  return ({ state }) => {
+    const listPlot = findEnclosingList(state)
+    if (!listPlot) return false
+    return {
+      changes: [
+        { from: listPlot.before, to: listPlot.start },
+        { from: listPlot.end, to: listPlot.after },
+      ],
+      scrollIntoView: true,
+      userEvent: 'unwrap',
+    }
+  }
+}
+
+export function toggleList(attrsOrKind: Partial<MeowdownListAttrs> | ListKind): Command.Pure {
+  const attrs: Partial<MeowdownListAttrs> =
+    typeof attrsOrKind === 'string' ? { kind: attrsOrKind } : attrsOrKind
+
+  return (target) => {
+    const info = getListAtSelection(target.state)
+    if (info && info.isFirstChild) {
+      const targetKind = attrs.kind ?? 'bullet'
+      const sameKind = info.param.kind === targetKind
+      const sameMarker = attrs.marker === undefined || info.param.marker === attrs.marker
+      if (sameKind && sameMarker) {
+        return unwrapList()(target, null)
+      }
+    }
+    return wrapInList(attrs)(target, null)
+  }
+}
+
+export function indentList(): Command.Pure {
+  return ({ state }) => {
+    const listPlot = findEnclosingList(state)
+    if (!listPlot) return false
+    const prev = listPlot.previousSibling
+    if (!prev || !prev.isPlot || prev.type !== MeowdownList) return false
+
+    return {
+      changes: [
+        { from: listPlot.before - 1, to: listPlot.before },
+        { from: listPlot.after, to: listPlot.after, insert: [Plot.End] },
+      ],
+      scrollIntoView: true,
+      userEvent: 'wrap',
+    }
+  }
+}
+
+export function dedentList(): Command.Pure {
+  return (target) => {
+    const { state } = target
+    const listPlot = findEnclosingList(state)
+    if (!listPlot) return false
+
+    const parent = listPlot.parent
+    if (parent && parent.type === MeowdownList) {
+      if (listPlot.after === parent.end) {
+        return {
+          changes: [
+            { from: listPlot.before, to: listPlot.before, insert: [Plot.End] },
+            { from: parent.end, to: parent.after },
+          ],
+          scrollIntoView: true,
+          userEvent: 'unwrap',
+        }
+      }
+      return {
+        changes: [
+          { from: listPlot.before, to: listPlot.before, insert: [Plot.End] },
+          { from: listPlot.end, to: listPlot.after },
+        ],
+        scrollIntoView: true,
+        userEvent: 'unwrap',
+      }
+    }
+
+    return unwrapList()(target, null)
+  }
+}
+
+export function splitList(): Command.Pure {
+  return (target) => {
+    const { state } = target
+    const info = getListAtSelection(state)
+    if (!info || !info.isFirstChild) return false
+
+    const { listPlot, param } = info
+    const block = state.sel.from.textblockParent
+    if (!block) return false
+
+    // Empty first block: dedent nested item, or lift top-level item out of list.
+    if (state.selection.isCursor && block.node.contentLength === 0) {
+      return dedentList()(target, null)
+    }
+
+    const from = state.selection.from
+    const to = state.selection.to
+    const nextParam: MeowdownListParam = {
+      ...param,
+      checked: false,
+      collapsed: false,
+      order: param.kind === 'ordered' && param.order != null ? param.order + 1 : null,
+    }
+    const nextListTag = MeowdownList.of(nextParam, listPlot.node.marks)
+
+    return {
+      changes: {
+        from,
+        to,
+        insert: [Plot.End, Plot.End, nextListTag, MeowdownParagraph],
+      },
+      selection: GardSelection.cursor(from + 4),
+      scrollIntoView: true,
+      userEvent: 'split',
+    }
+  }
+}
+
+export function toggleCollapsed(): Command.Pure {
+  return ({ state }) => {
+    const listPlot = findEnclosingList(state)
+    if (!listPlot) return false
+    const param = listPlot.tag.param as MeowdownListParam
+    if (param.kind !== 'toggle' && !isCollapsibleBullet(listPlot.node)) return false
+    const nextTag = MeowdownList.of({ ...param, collapsed: !param.collapsed }, listPlot.node.marks)
+    return {
+      changes: { from: listPlot.before, to: listPlot.start, insert: [nextTag] },
+      userEvent: 'input',
+    }
+  }
+}
+
+export const toggleListCollapsed = toggleCollapsed
+
+export function toggleTaskChecked(): Command.Pure {
+  return ({ state }) => {
+    const info = getListAtSelection(state)
+    if (!info || info.param.kind !== 'task') return false
+    const nextTag = MeowdownList.of(
+      { ...info.param, checked: !info.param.checked },
+      info.listPlot.node.marks,
+    )
+    return {
+      changes: { from: info.listPlot.before, to: info.listPlot.start, insert: [nextTag] },
+      userEvent: 'input',
+    }
+  }
+}
+
+export function moveList(direction: 'up' | 'down'): Command.Pure {
+  return ({ state }) => {
+    const listPlot = findEnclosingList(state)
+    if (!listPlot || !listPlot.parent) return false
+
+    const sibling = direction === 'up' ? listPlot.previousSibling : listPlot.nextSibling
+    if (!sibling || !sibling.isPlot || sibling.type !== MeowdownList) return false
+
+    const first = direction === 'up' ? sibling : listPlot.node
+    const second = direction === 'up' ? listPlot.node : sibling
+    const start = direction === 'up' ? listPlot.before - sibling.length : listPlot.before
+    const end = start + first.length + second.length
+    const delta = direction === 'up' ? -sibling.length : sibling.length
+
+    return {
+      changes: { from: start, to: end, insert: [second, first] },
+      selection: GardSelection.range(state.selection.anchor + delta, state.selection.head + delta),
+      scrollIntoView: true,
+      userEvent: 'move',
+    }
+  }
+}
+
+export function wrapInCircleTask(): Command.Pure {
+  return wrapInList({ kind: 'task', marker: '+' })
+}
+
+export function wrapInSquareTask(): Command.Pure {
+  return wrapInList({ kind: 'task', marker: null })
+}
+
+export function cycleCheckableList(): Command.Pure {
+  return (target) => {
+    const attrs = getListAttrsAtSelection(target.state)
+    if (attrs?.kind !== 'task') {
+      return wrapInList({ kind: 'task', marker: null, checked: false })(target, null)
+    }
+    return attrs.marker === '+'
+      ? wrapInSquareTask()(target, null)
+      : wrapInCircleTask()(target, null)
+  }
+}
+
+export function cycleBulletOrderedList(): Command.Pure {
+  return (target) => {
+    const attrs = getListAttrsAtSelection(target.state)
     if (attrs?.kind === 'bullet' || attrs?.kind === 'ordered') {
-      return toggleList<MeowdownListAttrs>({
+      return toggleList({
         kind: 'ordered',
         marker: null,
         checked: false,
         collapsed: false,
-      })(state, dispatch, view)
+      })(target, null)
     }
-    // Not `toggleList`: its unwrap branch would lift the whole enclosing item
-    // when a continuation block sits inside a same-kind list.
-    return wrapInList<MeowdownListAttrs>({
+    return wrapInList({
       kind: 'bullet',
       marker: null,
       checked: false,
       collapsed: false,
-    })(state, dispatch, view)
+    })(target, null)
   }
 }
 
-function toggleListCollapsed(): Command {
-  return createToggleCollapsedCommand({ isToggleable: isCollapsibleBullet })
-}
-
-function indentList(options?: IndentListOptions): Command {
-  return createIndentListCommand({ strict: true, ...options })
-}
-
-function dedentList(options?: DedentListOptions): Command {
-  return createDedentListCommand({ strict: true, ...options })
-}
-
-function splitList(options?: SplitListOptions): Command {
-  return createSplitListCommand({ strict: true, ...options })
-}
-
-function defineMeowdownListCommands() {
-  return defineCommands({
-    cycleCheckableList,
-    cycleBulletOrderedList,
-    wrapInCircleTask,
-    wrapInSquareTask,
-    toggleListCollapsed,
-    indentList,
-    dedentList,
-    splitList,
-  })
-}
-
-/**
- * Cycle the block under the cursor through the square checkbox task states:
- * anything else -> unchecked square -> checked square -> bullet. (Mod-Enter)
- */
-function rotateSquareTask(): Command {
-  return (state, dispatch, view) => {
-    const attrs = getListAttrsAtSelection(state)
+export function rotateSquareTask(): Command.Pure {
+  return (target) => {
+    const attrs = getListAttrsAtSelection(target.state)
     const isSquare = attrs?.kind === 'task' && attrs.marker !== '+'
-    let next: MeowdownListAttrs
+    let next: Partial<MeowdownListAttrs>
     if (isSquare && !attrs?.checked) {
       next = { kind: 'task', marker: attrs?.marker ?? null, checked: true }
     } else if (isSquare && attrs?.checked) {
@@ -342,19 +404,15 @@ function rotateSquareTask(): Command {
     } else {
       next = { kind: 'task', marker: null, checked: false }
     }
-    return wrapInList<MeowdownListAttrs>(next)(state, dispatch, view)
+    return wrapInList(next)(target, null)
   }
 }
 
-/**
- * Cycle the block under the cursor through the circle checkbox task states:
- * anything else -> unchecked circle -> checked circle -> bullet. (Mod-Shift-Enter)
- */
-function rotateCircleTask(): Command {
-  return (state, dispatch, view) => {
-    const attrs = getListAttrsAtSelection(state)
+export function rotateCircleTask(): Command.Pure {
+  return (target) => {
+    const attrs = getListAttrsAtSelection(target.state)
     const isCircle = attrs?.kind === 'task' && attrs.marker === '+'
-    let next: MeowdownListAttrs
+    let next: Partial<MeowdownListAttrs>
     if (isCircle && !attrs?.checked) {
       next = { kind: 'task', marker: '+', checked: true }
     } else if (isCircle && attrs?.checked) {
@@ -362,99 +420,150 @@ function rotateCircleTask(): Command {
     } else {
       next = { kind: 'task', marker: '+', checked: false }
     }
-    return wrapInList<MeowdownListAttrs>(next)(state, dispatch, view)
+    return wrapInList(next)(target, null)
   }
 }
 
-/**
- * A bullet is collapsible when it has descendants to hide: the first child is the
- * item's own content and the rest (a nested list or extra blocks) collapse away.
- * Only bullets fold in v1; their fold state round-trips through the `+` marker.
- */
-function isCollapsibleBullet(node: ProseMirrorNode): boolean {
-  return (
-    isNodeOfType(node, 'list') &&
-    node.attrs.kind === 'bullet' &&
-    node.childCount >= 2 &&
-    node.firstChild?.type !== node.type
+const backspaceInList: Command.Pure = (target) => {
+  const { state } = target
+  if (!state.selection.isCursor) return false
+  const info = getListAtSelection(state)
+  if (!info || !info.isFirstChild) return false
+  const block = state.sel.from.textblockParent
+  if (!block || state.sel.from.pos !== block.start) return false
+  return dedentList()(target, null)
+}
+
+function applyListInputRule(
+  state: GardState,
+  fromPos: number,
+  toPos: number,
+  param: MeowdownListParam,
+): Transaction.Spec | null {
+  const resolved = state.doc.resolve(fromPos)
+  const block = resolved.textblockParent
+  if (!block || fromPos !== block.start) return null
+
+  const listPlot = block.parent?.type === MeowdownList ? block.parent : null
+  const tag = MeowdownList.of(param)
+
+  if (listPlot && block.index === 0) {
+    const changes: ChangeSet.Change[] = [
+      { from: listPlot.before, to: listPlot.start, insert: [tag] },
+      { from: fromPos, to: toPos },
+    ]
+    return {
+      changes,
+      selection: GardSelection.cursor(block.start),
+      annotations: history.isolate.of(true),
+      scrollIntoView: true,
+      userEvent: 'input',
+    }
+  }
+
+  if (!block.parent || !state.schema.canContain(block.parent.type, MeowdownList)) return null
+
+  const changes: ChangeSet.Change[] = [
+    { from: block.before, to: block.before, insert: [tag] },
+    { from: fromPos, to: toPos },
+    { from: block.after, to: block.after, insert: [Plot.End] },
+  ]
+  return {
+    changes,
+    selection: GardSelection.cursor(block.start + 1),
+    annotations: history.isolate.of(true),
+    scrollIntoView: true,
+    userEvent: 'input',
+  }
+}
+
+function defineMeowdownListInputRules(): GardState.Extension {
+  return union(
+    // `- ` or `* ` -> bullet list
+    defineBlockInputRule(/^([-*])\s$/, (state, match) => {
+      const ch = match[1]?.text
+      return applyListInputRule(
+        state,
+        match[0].from.pos,
+        match[0].to.pos,
+        mergeListParam({ kind: 'bullet', marker: ch === '*' ? '*' : null }),
+      )
+    }),
+    // `+ ` -> circle checkbox task
+    defineBlockInputRule(/^\s?\+\s$/, (state, match) =>
+      applyListInputRule(
+        state,
+        match[0].from.pos,
+        match[0].to.pos,
+        mergeListParam({ kind: 'task', marker: '+', checked: false, collapsed: false }),
+      ),
+    ),
+    // `1. ` or `1) ` -> ordered list
+    defineBlockInputRule(/^(\d+)([.)])\s$/, (state, match) => {
+      const orderText = match[1]?.text ?? '1'
+      const sep = match[2]?.text
+      const order = Number.parseInt(orderText, 10)
+      return applyListInputRule(
+        state,
+        match[0].from.pos,
+        match[0].to.pos,
+        mergeListParam({
+          kind: 'ordered',
+          order: Number.isFinite(order) ? order : 1,
+          marker: sep === ')' ? ')' : null,
+        }),
+      )
+    }),
+    // `[ ] ` or `[x] ` or `[X] ` -> square checkbox task
+    defineBlockInputRule(/^\[([ xX]?)\]\s$/, (state, match) => {
+      const inner = match[1]?.text ?? ''
+      const checked = inner === 'x' || inner === 'X'
+      return applyListInputRule(
+        state,
+        match[0].from.pos,
+        match[0].to.pos,
+        mergeListParam({
+          kind: 'task',
+          checked,
+          marker: null,
+          taskMarker: inner === 'X' ? 'X' : null,
+        }),
+      )
+    }),
+    // `>> ` -> toggle list
+    defineBlockInputRule(/^>>\s$/, (state, match) =>
+      applyListInputRule(
+        state,
+        match[0].from.pos,
+        match[0].to.pos,
+        mergeListParam({ kind: 'toggle', collapsed: false }),
+      ),
+    ),
   )
 }
 
-/**
- * Clicking a list marker toggles the checkbox on a task and the fold on a
- * collapsible bullet; any other click is a no-op.
- */
-const onListClick: ListClickHandler = (node) => {
-  const attrs = node.attrs as MeowdownListAttrs
-  if (attrs.kind === 'task') {
-    return { ...attrs, checked: !attrs.checked }
-  }
-  if (isCollapsibleBullet(node)) {
-    return { ...attrs, collapsed: !attrs.collapsed }
-  }
-  return attrs
-}
-
-/**
- * The list plugins, mirroring ProseKit's `defineListPlugins` but with a marker
- * mousedown handler that also folds bullets. ProseKit's default handler swallows
- * every marker click, so it must be replaced rather than layered on top.
- */
-function defineMeowdownListPlugins(): PlainExtension {
-  return definePlugin(() => [
-    new Plugin({
-      props: {
-        handleDOMEvents: {
-          mousedown: (view, event) => handleListMarkerMouseDown({ view, event, onListClick }),
-        },
-      },
-    }),
-    createListRenderingPlugin(),
-    createSafariInputMethodWorkaroundPlugin(),
-  ])
-}
-
-function defineMeowdownListKeymap(): PlainExtension {
+function defineMeowdownListKeymap(): GardState.Extension {
   return defineKeymap({
-    Enter: chainCommands(protectCollapsed, splitList()),
-    Backspace: chainCommands(
-      protectCollapsed,
-      deleteSelection,
-      joinListUp,
-      joinCollapsedListBackward,
-    ),
-    Delete: deleteCommand,
-    Tab: indentList(),
-    'Shift-Tab': dedentList(),
-    'Mod-]': indentList(),
-    'Mod-[': dedentList(),
-    'Mod-Enter': rotateSquareTask(),
-    'Mod-Shift-Enter': rotateCircleTask(),
-    'Mod-.': createToggleCollapsedCommand({ isToggleable: isCollapsibleBullet }),
-    // Google-Docs muscle memory: same kind unwraps, a different kind converts
-    // in place, and a non-list block wraps.
-    'Mod-Shift-7': toggleList<MeowdownListAttrs>({ kind: 'ordered', collapsed: false }),
-    'Mod-Shift-8': toggleList<MeowdownListAttrs>({ kind: 'bullet', collapsed: false }),
-    'Mod-Shift-9': toggleList<MeowdownListAttrs>({
-      kind: 'task',
-      checked: false,
-      collapsed: false,
-    }),
+    Enter: (wg) => splitList()(wg, null),
+    Backspace: (wg) => backspaceInList(wg, null),
+    Tab: (wg) => indentList()(wg, null),
+    'Shift-Tab': (wg) => dedentList()(wg, null),
+    'Mod-]': (wg) => indentList()(wg, null),
+    'Mod-[': (wg) => dedentList()(wg, null),
+    'Mod-Enter': (wg) => rotateSquareTask()(wg, null),
+    'Mod-Shift-Enter': (wg) => rotateCircleTask()(wg, null),
+    'Mod-.': (wg) => toggleCollapsed()(wg, null),
+    'Mod-Shift-7': (wg) => toggleList({ kind: 'ordered', collapsed: false })(wg, null),
+    'Mod-Shift-8': (wg) => toggleList({ kind: 'bullet', collapsed: false })(wg, null),
+    'Mod-Shift-9': (wg) => toggleList({ kind: 'task', checked: false, collapsed: false })(wg, null),
   })
 }
 
-export function defineMeowdownList() {
+export function defineMeowdownList(): GardState.Extension {
   return union(
-    defineListSpec(),
-    defineMeowdownListPlugins(),
-    defineListCommands(),
-    defineListDropIndicator(),
-
+    GardState.schemaElement.of(MeowdownList),
+    defineListMarkerDecoration(),
     defineMeowdownListInputRules(),
     defineMeowdownListKeymap(),
-    defineListMarkerAttr(),
-    defineListTaskMarkerAttr(),
-    defineListMarkerGapAttr(),
-    defineMeowdownListCommands(),
   )
 }

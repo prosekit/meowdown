@@ -1,107 +1,146 @@
-import { defineMarkView, type PlainExtension } from '@prosekit/core'
-import type { MarkViewConstructor } from '@prosekit/pm/view'
+import { Node, type Mark, type Plot } from 'wordgard/doc'
+import { Decoration, Widget } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
 
 import {
   ATOM_VIEW_CLASS,
-  ATOM_VIEW_CONTENT_CLASS,
   ATOM_VIEW_PREVIEW_CLASS,
   WIKILINK_VIEW_CLASS,
-  WIKILINK_VIEW_CONTENT_CLASS,
   WIKILINK_VIEW_LABEL_CLASS,
   WIKILINK_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
-import { guardMarkView } from '../utils/guard-mark-view.ts'
+import { isTextLeaf, MdPack, MdWikilink, type MdWikilinkAttrs } from '../schema/index.ts'
+import { guardWidgetSpec } from '../utils/guard-mark-view.ts'
+import { guardDecorations } from '../utils/guard-plugin.ts'
 
-import type { MdWikilinkAttrs } from './inline-marks.ts'
-import type { MarkName } from './mark-names.ts'
-
-/**
- * What {@link WikilinkResolver} sees for one `[[...]]` wikilink.
- */
 export interface WikilinkPayload {
-  /**
-   * The text between the brackets, trimmed. Meowdown reads no syntax inside
-   * it: an alias form such as `[[target|alias]]` arrives here whole.
-   */
   target: string
 }
 
-/**
- * A resolved wikilink.
- */
 export interface WikilinkResolution {
-  /**
-   * Target passed to click and hover handlers. Defaults to the bracketed text.
-   */
   target?: string | undefined
-  /**
-   * Label shown in place of the source. Defaults to the target.
-   */
   display?: string | undefined
 }
 
-/**
- * Resolves one `[[...]]` wikilink into the target its handlers receive and
- * the label its chip shows; the Markdown source stays as written. Return
- * `undefined` to use the bracketed text as both. The resolver participates
- * in the parse cache, so it must be pure: the same payload must always
- * return the same result.
- */
 export type WikilinkResolver = (link: WikilinkPayload) => WikilinkResolution | undefined
 
-/**
- * Host options for wikilink parsing.
- */
 export interface WikilinkOptions {
   resolveWikilink?: WikilinkResolver | undefined
 }
 
-/**
- * Render `mdWikilink` as a non-editable label standing in for the raw source.
- * The source stays in `contentDOM` after the label, hidden by `style.css`
- * (`.md-atom-view-content`); the whole wikilink is one caret stop owned by
- * `defineAtomMarkNavigation`.
- */
-function createWikilinkMarkView(): MarkViewConstructor {
-  return (mark) => {
-    const attrs = mark.attrs as MdWikilinkAttrs
-
-    const dom = document.createElement('span')
-    dom.className = `${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`
-
-    const preview = document.createElement('span')
-    preview.className = `${WIKILINK_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`
-    preview.contentEditable = 'false'
-    preview.dataset.testid = 'wikilink'
-    dom.appendChild(preview)
-
-    const label = document.createElement('span')
-    label.className = WIKILINK_VIEW_LABEL_CLASS
-    label.contentEditable = 'false'
-    label.textContent = attrs.display || attrs.target
-    preview.appendChild(label)
-
-    const contentDOM = document.createElement('span')
-    contentDOM.className = `${WIKILINK_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`
-    dom.appendChild(contentDOM)
-
-    return {
-      dom,
-      contentDOM,
-      ignoreMutation: (mutation) => !contentDOM.contains(mutation.target),
-    }
-  }
+interface WikilinkWidgetParam {
+  from: number
+  to: number
+  target: string
+  display: string
 }
 
+const WikilinkWidget = Widget.define<WikilinkWidgetParam>(
+  guardWidgetSpec({
+    eq: (a, b) =>
+      a.from === b.from && a.to === b.to && a.target === b.target && a.display === b.display,
+    render: (value) => {
+      const preview = document.createElement('span')
+      preview.className = `${WIKILINK_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS} ${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`
+      preview.contentEditable = 'false'
+      preview.style.userSelect = 'none'
+      preview.style.webkitUserSelect = 'none'
+      preview.dataset.testid = 'wikilink'
+      preview.dataset.sourceFrom = String(value.from)
+      preview.dataset.sourceTo = String(value.to)
+
+      const label = document.createElement('span')
+      label.className = WIKILINK_VIEW_LABEL_CLASS
+      label.contentEditable = 'false'
+      label.textContent = value.display || value.target
+      preview.appendChild(label)
+
+      return preview
+    },
+  }),
+)
+
+function buildWikilinkDecorations(doc: Plot.Doc): Decoration.Point.Set {
+  const points: Array<[Decoration.Point, number]> = []
+
+  doc.iterate(0, doc.length, (node, pos) => {
+    if (!node.isPlot || !node.isTextblock) return
+    if (node.type.hasRole(Node.Role.Code)) return false
+
+    let offset = pos + 1
+    let runFrom = -1
+    let runTo = -1
+    let runMark: Mark<MdWikilinkAttrs> | null = null
+    let runPack: Mark | null = null
+
+    const flush = () => {
+      if (runMark != null && runFrom >= 0 && runTo > runFrom) {
+        const widget = WikilinkWidget.of({
+          from: runFrom,
+          to: runTo,
+          target: runMark.value.target,
+          display: runMark.value.display,
+        })
+        points.push([Decoration.Point.widget(widget, { side: 1 }), runTo])
+      }
+      runFrom = -1
+      runTo = -1
+      runMark = null
+      runPack = null
+    }
+
+    for (const child of node.content) {
+      const len = child.length
+      if (isTextLeaf(child)) {
+        const mark = MdWikilink.isInSet(child.marks)
+        const pack = MdPack.isInSet(child.marks)
+        if (mark != null) {
+          const sameUnit =
+            runMark != null &&
+            ((pack != null && runPack != null && pack.eq(runPack)) ||
+              (pack == null && runPack == null && mark.eq(runMark)))
+          if (sameUnit) {
+            runTo = offset + len
+          } else {
+            flush()
+            runFrom = offset
+            runTo = offset + len
+            runMark = mark
+            runPack = pack
+          }
+        } else {
+          flush()
+        }
+      } else {
+        flush()
+      }
+      offset += len
+    }
+    flush()
+    return false
+  })
+
+  return points.length === 0 ? Decoration.Point.none : Decoration.Point.set(points)
+}
+
+const wikilinkDecoField = GardState.Field.define<Decoration.Point.Set>({
+  name: 'meowdown-wikilink-decorations',
+  create: (state) => buildWikilinkDecorations(state.doc),
+  update: (value, tr) => (tr.docChanged ? buildWikilinkDecorations(tr.newDoc) : value),
+})
+
 /**
- * Render `[[...]]` as an immutable inline label (a mark
- * view) standing in for the raw source. The single-caret-stop behavior comes
- * from the shared `defineAtomMarkNavigation` in the editor extension, which
- * treats `mdWikilink` (and `mdImage`) as one unit.
+ * Render `[[...]]` as an immutable inline label widget placed at the end of
+ * each `MdWikilink` mark run.
  */
-export function defineWikilink(): PlainExtension {
-  return defineMarkView({
-    name: 'mdWikilink' satisfies MarkName,
-    constructor: guardMarkView(createWikilinkMarkView()),
-  }) as PlainExtension
+export function defineWikilink(): GardState.Extension {
+  return [
+    wikilinkDecoField,
+    Decoration.Point.source.of(
+      guardDecorations(
+        (state) => state.field(wikilinkDecoField, false) ?? Decoration.Point.none,
+        Decoration.Point.none,
+      ),
+    ),
+  ]
 }

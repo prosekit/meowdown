@@ -1,128 +1,93 @@
-import {
-  defineKeymap,
-  defineNodeAttr,
-  defineNodeSpec,
-  isAtBlockStart,
-  toggleNode,
-  union,
-  unsetBlockType,
-  withSkipCodeBlock,
-  type Extension,
-  type PlainExtension,
-} from '@prosekit/core'
-import {
-  defineHeadingCommands,
-  defineHeadingSpec,
-  headingInputRule,
-  type HeadingAttrs,
-} from '@prosekit/extensions/heading'
-import { createTextBlockInputRuleHandler } from '@prosekit/extensions/input-rule'
-import type { Command } from '@prosekit/pm/state'
+import { setTextblockType, type Command } from 'wordgard/command'
+import { Node } from 'wordgard/doc'
+import { history } from 'wordgard/history'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
-import { parsePositiveInteger } from '../utils/parse-integer.ts'
+import { defineKeymap, union } from '../editor.ts'
+import { MeowdownHeading, MeowdownParagraph, type MeowdownHeadingParam } from '../schema/index.ts'
 
 import { defineBlockInputRule } from './block-rule.ts'
-import { isNodeOfType, type NodeName } from './node-names.ts'
 
-export interface MeowdownHeadingAttrs extends HeadingAttrs {
-  /**
-   * For a setext heading, the number of underline characters (`=` for level 1,
-   * `-` for level 2) that followed the text in the source. CommonMark allows
-   * any underline length, so keeping the count makes the round-trip lossless.
-   * `null` (the default) marks an ATX heading (`# foo`); only levels 1 and 2
-   * can be setext, and the level alone decides the underline character.
-   */
-  setextUnderline?: number | null
+export type MeowdownHeadingAttrs = MeowdownHeadingParam
 
-  /**
-   * For an ATX heading written with a closing `#` sequence (`# foo #`), the
-   * number of `#` characters in that closing run, so the round-trip is lossless.
-   * The opening and closing runs may differ in length, so the count is kept on
-   * its own. `null` (the default) means the heading had no closing sequence.
-   */
-  closingHashes?: number | null
-}
-
-type HeadingSpecExtension = Extension<{
-  Nodes: { heading: HeadingAttrs }
-}>
-
-/**
- * Merge `whitespace: 'pre'` onto the base heading spec. A multi-line setext
- * heading keeps a soft line break as a literal `\n`; without `whitespace: 'pre'`
- * (and `white-space: pre-wrap` in the stylesheet) a DOM re-read folds it to a
- * space, dropping the break. `defineNodeSpec` merges specs of the same name, so
- * this adds the single field without re-declaring the heading spec.
- */
-function defineHeadingWhitespace(): HeadingSpecExtension {
-  return defineNodeSpec({ name: 'heading' satisfies NodeName, whitespace: 'pre' })
-}
-
-type SetextUnderlineExtension = Extension<{
-  Nodes: { heading: { setextUnderline?: number | null | undefined } }
-}>
-
-function defineSetextUnderlineAttr(): SetextUnderlineExtension {
-  return defineNodeAttr<'heading', 'setextUnderline', number | null>({
-    type: 'heading' satisfies NodeName,
-    attr: 'setextUnderline',
-    default: null,
-    // A heading split or created in the editor is ATX; only a parsed setext
-    // heading carries a length, which must survive an editor DOM re-parse.
-    toDOM: (value) => (value != null ? ['data-setext-underline', String(value)] : null),
-    parseDOM: (node) => parsePositiveInteger(node.getAttribute('data-setext-underline')) ?? null,
-  })
-}
-
-type ClosingHashesExtension = Extension<{
-  Nodes: { heading: { closingHashes?: number | null | undefined } }
-}>
-
-function defineHeadingClosingHashesAttr(): ClosingHashesExtension {
-  return defineNodeAttr<'heading', 'closingHashes', number | null>({
-    type: 'heading' satisfies NodeName,
-    attr: 'closingHashes',
-    default: null,
-    // Only a parsed ATX heading with a closing `#` run carries a count; a heading
-    // created or edited in the editor has none, and the count must survive a DOM
-    // re-parse.
-    toDOM: (value) => (value != null ? ['data-closing-hashes', String(value)] : null),
-    parseDOM: (node) => parsePositiveInteger(node.getAttribute('data-closing-hashes')) ?? null,
-  })
-}
-
-function toggleHeading(level: number): Command {
-  return withSkipCodeBlock(toggleNode({ type: 'heading' satisfies NodeName, attrs: { level } }))
-}
-
-const backspaceUnsetHeading: Command = (state, dispatch, view) => {
-  const $pos = isAtBlockStart(state, view)
-  if ($pos != null && isNodeOfType($pos.parent, 'heading')) {
-    return unsetBlockType()(state, dispatch, view)
+export function setHeading(level: number): Command.Pure {
+  return (target) => {
+    const block = target.state.sel.from.textblockParent
+    if (block?.type.hasRole(Node.Role.Code)) return false
+    const tag = MeowdownHeading.of({
+      level: Math.min(6, Math.max(1, level)),
+      setextUnderline: null,
+      closingHashes: null,
+    })
+    return setTextblockType(target, tag)
   }
-  return false
 }
 
-function defineHeadingKeymap(): PlainExtension {
-  return defineKeymap({
-    'Mod-Alt-1': toggleHeading(1),
-    'Mod-Alt-2': toggleHeading(2),
-    'Mod-Alt-3': toggleHeading(3),
-    'Mod-Alt-4': toggleHeading(4),
-    'Mod-Alt-5': toggleHeading(5),
-    'Mod-Alt-6': toggleHeading(6),
-    Backspace: backspaceUnsetHeading,
+export function toggleHeading(level: number): Command.Pure {
+  return (target) => {
+    const block = target.state.sel.from.textblockParent
+    if (!block || block.type.hasRole(Node.Role.Code)) return false
+    if (
+      block.type === MeowdownHeading &&
+      (block.tag.param as MeowdownHeadingParam).level === level
+    ) {
+      return setTextblockType(target, MeowdownParagraph)
+    }
+    return setHeading(level)(target, null)
+  }
+}
+
+const HEADING_INPUT_REGEX = /^(#{1,6})\s$/
+
+function defineHeadingInputRule(): GardState.Extension {
+  return defineBlockInputRule(HEADING_INPUT_REGEX, (state, match): Transaction.Spec | null => {
+    const hashes = match[1]
+    if (!hashes) return null
+    const block = match[0].from.textblockParent
+    if (!block || block.type !== MeowdownParagraph.type) return null
+    if (match[0].from.pos !== block.start) return null
+
+    const level = hashes.text.length
+    const tag = MeowdownHeading.of({ level, setextUnderline: null, closingHashes: null })
+    if (block.parent && !state.schema.canContain(block.parent.type, MeowdownHeading)) return null
+
+    return {
+      changes: [
+        { from: block.before, to: block.start, insert: [tag] },
+        { from: match[0].from.pos, to: match[0].to.pos },
+      ],
+      selection: GardSelection.cursor(block.start),
+      annotations: history.isolate.of(true),
+      scrollIntoView: true,
+      userEvent: 'input',
+    }
   })
 }
 
-export function defineHeading() {
+function defineHeadingKeymap(): GardState.Extension {
+  return defineKeymap({
+    'Mod-Alt-1': (wg) => toggleHeading(1)(wg, null),
+    'Mod-Alt-2': (wg) => toggleHeading(2)(wg, null),
+    'Mod-Alt-3': (wg) => toggleHeading(3)(wg, null),
+    'Mod-Alt-4': (wg) => toggleHeading(4)(wg, null),
+    'Mod-Alt-5': (wg) => toggleHeading(5)(wg, null),
+    'Mod-Alt-6': (wg) => toggleHeading(6)(wg, null),
+    Backspace: (wg) => {
+      const { state } = wg
+      if (!state.selection.isCursor) return false
+      const pos = state.sel.from
+      const block = pos.textblockParent
+      if (!block || block.type !== MeowdownHeading) return false
+      if (pos.pos !== block.start) return false
+      return setTextblockType(wg, MeowdownParagraph)
+    },
+  })
+}
+
+export function defineHeading(): GardState.Extension {
   return union(
-    defineHeadingSpec(),
-    defineHeadingWhitespace(),
-    defineSetextUnderlineAttr(),
-    defineHeadingClosingHashesAttr(),
-    defineBlockInputRule(headingInputRule.regex, createTextBlockInputRuleHandler(headingInputRule)),
-    defineHeadingCommands(),
+    GardState.schemaElement.of(MeowdownHeading),
+    defineHeadingInputRule(),
     defineHeadingKeymap(),
   )
 }

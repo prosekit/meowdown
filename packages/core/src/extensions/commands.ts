@@ -1,94 +1,82 @@
-import { defineCommands, isTextSelection, setBlockType } from '@prosekit/core'
-import { triggerAutocomplete } from '@prosekit/extensions/autocomplete'
-import { unwrapList } from '@prosekit/extensions/list'
-import { chainCommands, lift } from '@prosekit/pm/commands'
-import { Slice, type ResolvedPos } from '@prosekit/pm/model'
-import { TextSelection, type Command } from '@prosekit/pm/state'
+import { setTextblockType, unwrapBlock, type Command } from 'wordgard/command'
+import { Leaf, Node, Slice, type Pos } from 'wordgard/doc'
+import { GardSelection, type GardState } from 'wordgard/state'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
+import { MeowdownParagraph, getPlotText } from '../schema/index.ts'
 
-import { isNodeOfType, type NodeName } from './node-names.ts'
-import { getNodeBuildersForSchema } from './schema.ts'
+import { unwrapList } from './list.ts'
 
 /** @internal */
-export function selectText(anchor: number, head?: number): Command {
-  return (state, dispatch) => {
-    if (dispatch) {
-      const selection = TextSelection.create(state.doc, anchor, head)
-      const tr = state.tr.setSelection(selection)
-      dispatch(tr)
-    }
-    return true
-  }
+export function selectText(anchor: number, head?: number): Command.Pure {
+  return () => ({
+    selection: GardSelection.range(anchor, head ?? anchor),
+    userEvent: 'select',
+  })
 }
 
 /** @internal */
-export function selectTextBetween(
-  $anchor: ResolvedPos,
-  $head: ResolvedPos,
-  bias?: number,
-): Command {
-  return (state, dispatch) => {
-    if (dispatch) {
-      const selection = TextSelection.between($anchor, $head, bias)
-      const tr = state.tr.setSelection(selection)
-      dispatch(tr)
-    }
-    return true
-  }
+export function selectTextBetween(anchor: number | Pos, head: number | Pos): Command.Pure {
+  const anchorPos = typeof anchor === 'number' ? anchor : anchor.pos
+  const headPos = typeof head === 'number' ? head : head.pos
+  return () => ({
+    selection: GardSelection.range(anchorPos, headPos),
+    userEvent: 'select',
+  })
 }
 
 /** @internal */
-export function insertMarkdown(markdown: string): Command {
-  return (state, dispatch) => {
+export function insertMarkdown(markdown: string): Command.Pure {
+  return ({ state }) => {
     if (!markdown.trim()) return false
-    const nodes = getNodeBuildersForSchema(state.schema)
-    const content = markdownToDoc(markdown, { nodes }).content
-    if (content.childCount === 0) return false
+    const doc = markdownToDoc(markdown, { schema: state.schema })
+    if (doc.content.length === 0) return false
+
+    const first = doc.content[0]
     const isSingleParagraph =
-      content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-    const slice = isSingleParagraph
-      ? new Slice(content, 1, 1)
-      : new Slice(content, 0, Slice.maxOpen(content).openEnd)
-    if (dispatch) {
-      const tr = state.tr
-      const selection = tr.selection
-      if (!isTextSelection(selection) || !selection.empty) {
-        tr.setSelection(TextSelection.near(selection.$from))
-      }
-      dispatch(tr.replaceSelection(slice).scrollIntoView())
+      doc.content.length === 1 && first.isPlot && first.type === MeowdownParagraph.type
+
+    const slice = isSingleParagraph ? Slice.of(first.content) : Slice.of(doc.content)
+
+    const { from, to } = state.selection
+    return {
+      changes: { from, to, fit: slice },
+      selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1)),
+      scrollIntoView: true,
+      userEvent: 'insert',
     }
-    return true
   }
 }
 
 /**
- * Inserts menu trigger text (`/`, `[[`, `@`, `#`) at the cursor and opens the
- * matching autocomplete menu in the same transaction. The menus normally only
- * open while the user is typing, so a host inserting the trigger itself (e.g.
- * from a toolbar button) must go through this command instead of a plain
- * `insertText`. When a non-space character sits right before the caret, a
- * space is inserted first so the trigger can match, like a user would type
- * it. In a code block, where no menu can open, the command does nothing.
+ * Inserts menu trigger text (`/`, `[[`, `@`, `#`) at the cursor. When a
+ * non-space character sits right before the caret, a space is inserted first
+ * so the trigger can match, like a user would type it. In a code block, where
+ * no menu can open, the command does nothing.
  *
  * @internal
  */
-export function insertTrigger(text: string): Command {
-  return (state, dispatch) => {
+export function insertTrigger(text: string): Command.Pure {
+  return ({ state }) => {
     if (!text) return false
-    const $from = state.selection.$from
-    if ($from.parent.type.spec.code) return false
-    if (dispatch) {
-      const offset = $from.parentOffset
-      const charBefore = offset === 0 ? '' : $from.parent.textBetween(offset - 1, offset)
-      const needsSpace = charBefore !== '' && !/\s/u.test(charBefore)
-      // Without an explicit range, insertText inherits the marks at the
-      // cursor, like normal typing would.
-      const tr = state.tr.insertText(needsSpace ? ` ${text}` : text)
-      triggerAutocomplete(tr)
-      dispatch(tr.scrollIntoView())
+    const pos = state.sel.from
+    const block = pos.textblockParent
+    if (!block || block.type.hasRole(Node.Role.Code)) return false
+
+    const offset = pos.pos - block.start
+    const blockText = getPlotText(block.node)
+    const charBefore = offset > 0 ? blockText[offset - 1] : ''
+    const needsSpace = charBefore !== '' && !/\s/u.test(charBefore)
+    const insertText = needsSpace ? ` ${text}` : text
+    const marks = state.sel.activeMarks
+
+    const { from, to } = state.selection
+    return {
+      changes: { from, to, insert: [Leaf.text(insertText, marks)] },
+      selection: GardSelection.cursor(from + insertText.length),
+      scrollIntoView: true,
+      userEvent: 'input',
     }
-    return true
   }
 }
 
@@ -99,18 +87,19 @@ export function insertTrigger(text: string): Command {
  *
  * @internal
  */
-export function turnIntoText(): Command {
-  return chainCommands(setBlockType({ type: 'paragraph' satisfies NodeName }), unwrapList(), lift)
+export function turnIntoText(): Command.Pure {
+  return (target) => {
+    const block = target.state.sel.from.textblockParent
+    if (block && block.type !== MeowdownParagraph.type) {
+      return setTextblockType(target, MeowdownParagraph)
+    }
+    return unwrapList()(target, null) || unwrapBlock(target, null)
+  }
 }
 
 /** @internal */
-export function scrollIntoView(): Command {
-  return (state, dispatch) => {
-    if (dispatch) {
-      dispatch(state.tr.scrollIntoView())
-    }
-    return true
-  }
+export function scrollIntoView(): Command.Pure {
+  return () => ({ scrollIntoView: true })
 }
 
 /**
@@ -120,35 +109,35 @@ export function scrollIntoView(): Command {
  *
  * @internal
  */
-export function deleteBlock(pos: number): Command {
-  return (state, dispatch) => {
-    const $pos = state.doc.resolve(pos)
-    const node = $pos.nodeAfter
-    if (!node) return false
-    if (dispatch) {
-      const end = pos + node.nodeSize
-      const tr =
-        $pos.parent.childCount === 1
-          ? state.tr.replaceWith(
-              pos,
-              end,
-              $pos.parent.type.contentMatch.defaultType?.createAndFill() ?? [],
-            )
-          : state.tr.delete(pos, end)
-      tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), 1))
-      dispatch(tr.scrollIntoView())
+export function deleteBlock(pos: number): Command.Pure {
+  return ({ state }) => {
+    const resolved = state.doc.resolveNode(pos)
+    if (!resolved || !resolved.parent) return false
+
+    const end = pos + resolved.node.length
+    const isOnlyChild = resolved.parent.node.content.length === 1
+    if (isOnlyChild) {
+      const replacement = state.schema.defaultContentPlot(resolved.parent.type)
+      const node = replacement
+        ? state.schema.createAndFill(replacement)
+        : MeowdownParagraph.create()
+      return {
+        changes: { from: pos, to: end, insert: [node] },
+        selection: (cx) => GardSelection.near(cx, Math.min(pos + 1, cx.doc.length), 1),
+        scrollIntoView: true,
+        userEvent: 'delete',
+      }
     }
-    return true
+
+    return {
+      changes: { from: pos, to: end },
+      selection: (cx) => GardSelection.near(cx, Math.min(pos, cx.doc.length), 1),
+      scrollIntoView: true,
+      userEvent: 'delete',
+    }
   }
 }
 
-export function defineEditorCommands() {
-  return defineCommands({
-    insertMarkdown,
-    insertTrigger,
-    scrollIntoView,
-    selectText,
-    selectTextBetween,
-    turnIntoText,
-  })
+export function defineEditorCommands(): GardState.Extension {
+  return []
 }

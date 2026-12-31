@@ -1,153 +1,144 @@
-import {
-  defineNodeAttr,
-  defineNodeSpec,
-  union,
-  type Extension,
-  type PlainExtension,
-} from '@prosekit/core'
-import {
-  codeBlockEnterRule,
-  codeBlockInputRule,
-  defineCodeBlockCommands,
-  defineCodeBlockKeymap,
-  defineCodeBlockSpec,
-  type CodeBlockAttrs,
-} from '@prosekit/extensions/code-block'
-import {
-  createTextBlockInputRuleHandler,
-  type TextBlockInputRuleOptions,
-} from '@prosekit/extensions/input-rule'
+import { setTextblockType, type Command } from 'wordgard/command'
+import { history } from 'wordgard/history'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
-import { parseInteger } from '../utils/parse-integer.ts'
+import { defineKeymap, union } from '../editor.ts'
+import {
+  MeowdownCodeBlock,
+  MeowdownParagraph,
+  type CodeBlockFenceStyle,
+  type MeowdownCodeBlockParam,
+} from '../schema/index.ts'
 
 import { defineBlockEnterRule, defineBlockInputRule } from './block-rule.ts'
 import { defineCodeBlockExitKeymap } from './code-block-exit.ts'
 import { defineCodeBlockIndentKeymap } from './code-block-indent.ts'
-import type { NodeName } from './node-names.ts'
 
-export type CodeBlockFenceStyle = 'tilde' | 'indented' | 'dollar'
+export type { CodeBlockFenceStyle }
+export type MeowdownCodeBlockAttrs = MeowdownCodeBlockParam
 
-export interface MeowdownCodeBlockAttrs extends CodeBlockAttrs {
-  /**
-   * How the code block was written in the source: a tilde fence (`~~~`), an
-   * indented block (four leading spaces), or a `$$` math fence. `null` (the
-   * default) is a backtick fence, so a block created in the editor serializes
-   * to the canonical form.
-   */
-  fenceStyle?: CodeBlockFenceStyle | null | undefined
-
-  /**
-   * The number of characters in the opening fence, kept only when it exceeds
-   * CommonMark's three-character minimum. `null` (the default) lets the
-   * serializer pick the shortest fence the content allows.
-   */
-  fenceLength?: number | null | undefined
+export function setCodeBlock(attrs?: Partial<MeowdownCodeBlockAttrs>): Command.Pure {
+  return (target) =>
+    setTextblockType(
+      target,
+      MeowdownCodeBlock.of({
+        language: attrs?.language ?? '',
+        fenceStyle: attrs?.fenceStyle ?? null,
+        fenceLength: attrs?.fenceLength ?? null,
+      }),
+    )
 }
 
-type FenceStyleExtension = Extension<{
-  Nodes: { codeBlock: { fenceStyle?: CodeBlockFenceStyle | null | undefined } }
-}>
+export function toggleCodeBlock(attrs?: Partial<MeowdownCodeBlockAttrs>): Command.Pure {
+  return (target) => {
+    const block = target.state.sel.from.textblockParent
+    if (block?.type === MeowdownCodeBlock) {
+      return setTextblockType(target, MeowdownParagraph)
+    }
+    return setCodeBlock(attrs)(target, null)
+  }
+}
 
-function defineFenceStyleAttr(): FenceStyleExtension {
-  return defineNodeAttr<'codeBlock', 'fenceStyle', CodeBlockFenceStyle | null>({
-    type: 'codeBlock' satisfies NodeName,
-    attr: 'fenceStyle',
-    default: null,
-    // Only a parsed tilde fence or indented block carries a style; it must
-    // survive an editor DOM re-parse.
-    toDOM: (value) => (value != null ? ['data-fence-style', value] : null),
-    parseDOM: (node) => {
-      const raw = node.getAttribute('data-fence-style')
-      return raw === 'tilde' || raw === 'indented' || raw === 'dollar' ? raw : null
-    },
+function makeCodeBlockTag(
+  language: string,
+  fenceStyle: CodeBlockFenceStyle | null,
+): ReturnType<typeof MeowdownCodeBlock.of> {
+  return MeowdownCodeBlock.of({ language, fenceStyle, fenceLength: null })
+}
+
+function convertParagraphToCodeBlock(
+  state: GardState,
+  blockBefore: number,
+  blockStart: number,
+  blockEnd: number,
+  parentType: Parameters<typeof state.schema.canContain>[0] | undefined,
+  language: string,
+  fenceStyle: CodeBlockFenceStyle | null,
+): Transaction.Spec | null {
+  if (parentType && !state.schema.canContain(parentType, MeowdownCodeBlock)) return null
+  const tag = makeCodeBlockTag(language, fenceStyle)
+  return {
+    changes: [
+      { from: blockBefore, to: blockStart, insert: [tag] },
+      { from: blockStart, to: blockEnd },
+    ],
+    selection: GardSelection.cursor(blockStart),
+    annotations: history.isolate.of(true),
+    scrollIntoView: true,
+    userEvent: 'input',
+  }
+}
+
+function defineFenceInputRule(
+  regex: RegExp,
+  fenceStyle: CodeBlockFenceStyle | null,
+): GardState.Extension {
+  return defineBlockInputRule(regex, (state, match) => {
+    const block = match[0].from.textblockParent
+    if (!block || block.type !== MeowdownParagraph.type) return null
+    if (match[0].from.pos !== block.start) return null
+    const language = match[1]?.text ?? ''
+    return convertParagraphToCodeBlock(
+      state,
+      block.before,
+      block.start,
+      match[0].to.pos,
+      block.parent?.type,
+      language,
+      fenceStyle,
+    )
   })
 }
 
-type FenceLengthExtension = Extension<{
-  Nodes: { codeBlock: { fenceLength?: number | null | undefined } }
-}>
-
-function defineFenceLengthAttr(): FenceLengthExtension {
-  return defineNodeAttr<'codeBlock', 'fenceLength', number | null>({
-    type: 'codeBlock' satisfies NodeName,
-    attr: 'fenceLength',
-    default: null,
-    // Only a parsed fence longer than three characters carries a length; it
-    // must survive an editor DOM re-parse.
-    toDOM: (value) => (value != null ? ['data-fence-length', String(value)] : null),
-    parseDOM: (node) => {
-      const length = parseInteger(node.getAttribute('data-fence-length'))
-      return length != null && length > 3 ? length : null
-    },
-  })
-}
-
-type CodeBlockDOMExtension = Extension<{
-  Nodes: { codeBlock: CodeBlockAttrs }
-}>
-
-/**
- * Re-declare the code block `toDOM` with a `data-code-block` root attribute.
- */
-function defineCodeBlockDOM(): CodeBlockDOMExtension {
-  return defineNodeSpec<'codeBlock', CodeBlockAttrs>({
-    name: 'codeBlock' satisfies NodeName,
-    toDOM: (node) => {
-      const { language } = node.attrs as CodeBlockAttrs
-      return [
-        'pre',
-        { 'data-code-block': '', 'data-language': language || undefined },
-        ['code', { class: language ? `language-${language}` : undefined }, 0],
-      ]
-    },
-  })
-}
-
-function getTildeFenceAttrs(match: RegExpMatchArray): MeowdownCodeBlockAttrs {
-  return { language: match[1] || '', fenceStyle: 'tilde' }
-}
-
-const tildeFenceInputRule: TextBlockInputRuleOptions = {
-  regex: /^~~~(\S*)\s$/,
-  type: 'codeBlock' satisfies NodeName,
-  attrs: getTildeFenceAttrs,
-}
-
-function defineTildeFenceEnterRule(): PlainExtension {
+function defineFenceEnterRule(
+  regex: RegExp,
+  getAttrs: (match: RegExpMatchArray) => {
+    language: string
+    fenceStyle: CodeBlockFenceStyle | null
+  },
+): GardState.Extension {
   return defineBlockEnterRule({
-    regex: /^~~~(\S*)$/,
-    type: 'codeBlock' satisfies NodeName,
-    attrs: getTildeFenceAttrs,
+    regex,
+    apply: (state, match, block) => {
+      if (block.type !== MeowdownParagraph.type) return null
+      const { language, fenceStyle } = getAttrs(match)
+      return convertParagraphToCodeBlock(
+        state,
+        block.before,
+        block.start,
+        block.end,
+        block.parent?.type,
+        language,
+        fenceStyle,
+      )
+    },
   })
 }
 
-function defineDollarFenceEnterRule(): PlainExtension {
-  return defineBlockEnterRule({
-    regex: /^\$\$$/,
-    type: 'codeBlock' satisfies NodeName,
-    attrs: (): MeowdownCodeBlockAttrs => ({ language: 'math', fenceStyle: 'dollar' }),
+function defineCodeBlockKeymap(): GardState.Extension {
+  return defineKeymap({
+    'Mod-Alt-c': (wg) => toggleCodeBlock()(wg, null),
   })
 }
 
-export function defineCodeBlock() {
+export function defineCodeBlock(): GardState.Extension {
   return union(
-    defineCodeBlockSpec(),
-    defineCodeBlockDOM(),
+    GardState.schemaElement.of(MeowdownCodeBlock),
     defineCodeBlockKeymap(),
-    defineCodeBlockCommands(),
-    defineBlockInputRule(
-      codeBlockInputRule.regex,
-      createTextBlockInputRuleHandler(codeBlockInputRule),
-    ),
-    defineBlockEnterRule(codeBlockEnterRule),
-    defineFenceStyleAttr(),
-    defineFenceLengthAttr(),
-    defineBlockInputRule(
-      tildeFenceInputRule.regex,
-      createTextBlockInputRuleHandler(tildeFenceInputRule),
-    ),
-    defineTildeFenceEnterRule(),
-    defineDollarFenceEnterRule(),
+    defineFenceInputRule(/^```(\S*)\s$/, null),
+    defineFenceEnterRule(/^```(\S*)$/, (match) => ({
+      language: match[1] || '',
+      fenceStyle: null,
+    })),
+    defineFenceInputRule(/^~~~(\S*)\s$/, 'tilde'),
+    defineFenceEnterRule(/^~~~(\S*)$/, (match) => ({
+      language: match[1] || '',
+      fenceStyle: 'tilde',
+    })),
+    defineFenceEnterRule(/^\$\$$/, () => ({
+      language: 'math',
+      fenceStyle: 'dollar',
+    })),
     defineCodeBlockExitKeymap(),
     defineCodeBlockIndentKeymap(),
   )

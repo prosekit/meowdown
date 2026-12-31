@@ -1,44 +1,40 @@
-import { defineKeymap, isTextSelection, type PlainExtension } from '@prosekit/core'
-import { triggerAutocomplete } from '@prosekit/extensions/autocomplete'
-import { TextSelection, type Command, type EditorState } from '@prosekit/pm/state'
+import type { Command } from 'wordgard/command'
+import { Node } from 'wordgard/doc'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
+import { defineKeymap } from '../editor.ts'
+import { textToInlineLeaves } from '../schema/index.ts'
 import { cleanTextFromSlice } from '../utils/clean-text.ts'
 
 const WIKILINK_OPEN = '[['
 
+export const wikilinkTriggerAnnotation = Transaction.Annotation.define<boolean>()
+
 interface OpenWikilinkMenuOptions {
-  /**
-   * Whether an empty selection may open the menu.
-   */
   allowEmpty: boolean
 }
 
-/**
- * Inserts the `[[` wikilink trigger at the cursor and opens the wikilink menu.
- * Any selected visible text becomes the initial query, so selecting bold
- * "Cat naps" and running this yields `[[Cat naps` without the hidden `**`
- * markers. A leading `[` in the selection is dropped; a selection that already
- * starts with `[[`, that spans more than one block, or that sits in a code block
- * is left untouched.
- */
 function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
-  return (state, dispatch) => {
+  return (wg: Wordgard) => {
+    const { state } = wg
     const { selection } = state
-    if (!isTextSelection(selection)) {
+    if (!(selection instanceof GardSelection.Text)) {
       return false
     }
     if (!allowEmpty && selection.empty) {
       return false
     }
-    if (!selection.$head.sameParent(selection.$anchor)) {
+    const $from = state.doc.resolve(selection.from)
+    const $to = state.doc.resolve(selection.to)
+    if ($from.parent.start !== $to.parent.start) {
       return false
     }
-    // The menu never opens in a code block, so a `[[` there is inert noise.
-    if (selection.$head.parent.type.spec.code) {
+    if ($from.parent.type.hasRole(Node.Role.Code)) {
       return false
     }
 
-    let query = cleanTextFromSlice(selection.content())
+    let query = cleanTextFromSlice(selection.toSlice(state.doc))
     if (query.startsWith(WIKILINK_OPEN)) {
       return false
     }
@@ -47,14 +43,13 @@ function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
     }
     const text = WIKILINK_OPEN + query
 
-    if (dispatch) {
-      const tr = state.tr.insertText(text, selection.from, selection.to)
-      tr.setSelection(TextSelection.create(tr.doc, selection.from + text.length))
-      // The programmatic insert does not open the regex-triggered menu on its own,
-      // so tag the same transaction to re-scan at the new cursor and open it.
-      triggerAutocomplete(tr)
-      dispatch(tr.scrollIntoView())
-    }
+    wg.dispatch({
+      changes: { from: selection.from, to: selection.to, insert: textToInlineLeaves(text) },
+      selection: GardSelection.cursor(selection.from + text.length),
+      annotations: wikilinkTriggerAnnotation.of(true),
+      userEvent: 'input',
+      scrollIntoView: true,
+    })
     return true
   }
 }
@@ -63,19 +58,15 @@ function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
  * Binds `Mod-Shift-k` to open the wikilink menu, and `[` to wrap a selected
  * phrase into an open wikilink (`[[phrase`) with the menu searching it.
  */
-export function defineWikilinkTrigger(enabled?: (state: EditorState) => boolean): PlainExtension {
+export function defineWikilinkTrigger(
+  enabled?: (state: GardState) => boolean,
+): GardState.Extension {
   return defineKeymap({
-    'Mod-Shift-k': (state, dispatch, view) => {
-      return (
-        (!enabled || enabled(state)) &&
-        openWikilinkMenu({ allowEmpty: true })(state, dispatch, view)
-      )
+    'Mod-Shift-k': (wg) => {
+      return (!enabled || enabled(wg.state)) && openWikilinkMenu({ allowEmpty: true })(wg, null)
     },
-    '[': (state, dispatch, view) => {
-      return (
-        (!enabled || enabled(state)) &&
-        openWikilinkMenu({ allowEmpty: false })(state, dispatch, view)
-      )
+    '[': (wg) => {
+      return (!enabled || enabled(wg.state)) && openWikilinkMenu({ allowEmpty: false })(wg, null)
     },
   })
 }

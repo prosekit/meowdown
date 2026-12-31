@@ -1,85 +1,125 @@
-import {
-  defineKeymap,
-  definePlugin,
-  isTextSelection,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { Command } from '@prosekit/pm/state'
-import { Plugin, PluginKey, TextSelection } from '@prosekit/pm/state'
+import type { ChangeSet } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
+import { defineKeymap, Priority, union, withPriority } from '../editor.ts'
+import { MeowdownCodeBlock } from '../schema/index.ts'
 import { getIsComposing } from '../utils/composition.ts'
-import { executeCommand } from '../utils/execute-command.ts'
-import { guardAppendTransaction } from '../utils/guard-plugin.ts'
-import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
+import { getIsPointerSelection } from '../utils/input-modality.ts'
 
+import { updateEditorConfigEffect } from './editor-config-getter.ts'
 import {
   getHiddenRunAfter,
   getHiddenRunAround,
   getHiddenRunBefore,
   getRestPosition,
   getUnitMarkerRuns,
+  isHiddenChar,
+  type DocHolder,
 } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
+import type { MarkMode } from './mark-mode.ts'
 
-const snapKey = new PluginKey('meowdown-hidden-run-snap')
-const beforeInputKey = new PluginKey('meowdown-hidden-run-beforeinput')
+// In Wordgard, `coordsAtPos(pos, assoc)` defaults to `assoc = -1`, which
+// returns height 0 if the character before `pos` is inside `font-size: 0`
+// hidden syntax. Always associate the snapped cursor with the visible side:
+// `1` when right after a hidden run (`run.to`), `-1` when right before (`run.from`).
+function getCursorSide(state: DocHolder, pos: number): -1 | 1 | undefined {
+  const hiddenBefore = isHiddenChar(state, pos - 1)
+  const hiddenAfter = isHiddenChar(state, pos)
+  if (hiddenBefore && !hiddenAfter) return 1
+  if (!hiddenBefore && hiddenAfter) return -1
+  return undefined
+}
+
+function getEffectiveMarkMode(tr: Transaction): MarkMode {
+  let mode = getMarkMode(tr.startState)
+  for (const effect of tr.effects) {
+    if (effect.is(updateEditorConfigEffect) && effect.value.markMode != null) {
+      mode = effect.value.markMode
+    }
+  }
+  return mode
+}
+
+function isPointerSelectionTransaction(tr: Transaction): boolean {
+  return (
+    tr.isUserEvent('select.pointer') ||
+    (getIsPointerSelection() && tr.selection != null && !tr.docChanged)
+  )
+}
 
 // Keeps the hide-mode caret on rest positions, whatever moved it: arrow keys,
 // clicks, vertical motion, Home/End, shift-extension, or programmatic
 // setSelection. Keyboard motion continues through a run interior in the travel
 // direction; a pointer caret snaps to the unit's outer edge; a range selection
 // expands outward so it never cuts a run in half.
-function createSnapPlugin(): Plugin {
-  return new Plugin({
-    key: snapKey,
-    appendTransaction: guardAppendTransaction((transactions, oldState, newState) => {
-      if (getIsComposing()) return null
-      if (getMarkMode(newState) !== 'hide') return null
-      const selection = newState.selection
-      if (!isTextSelection(selection)) return null
-      if (selection.empty) {
-        const isPointer = hasPointerSelectionTransaction(transactions)
-        const next = getRestPosition(newState, oldState.selection.head, selection.head, isPointer)
-        if (next === selection.head) return null
-        return newState.tr.setSelection(TextSelection.create(newState.doc, next))
+const snapExtender = Transaction.extender.of((tr) => {
+  try {
+    if (getIsComposing()) return null
+    if (getEffectiveMarkMode(tr) !== 'hide') return null
+
+    const selection = tr.newSelection
+    if (!(selection instanceof GardSelection.Text)) return null
+
+    const docHolder: DocHolder = { doc: tr.newDoc }
+
+    if (selection.empty) {
+      const isPointer = isPointerSelectionTransaction(tr)
+      const next = getRestPosition(
+        docHolder,
+        tr.startState.selection.head,
+        selection.head,
+        isPointer,
+      )
+      const side = getCursorSide(docHolder, next)
+      if (next === selection.head && (side == null || selection.headSide === side)) {
+        return null
       }
-      const from = getHiddenRunAround(newState, selection.from)?.from ?? selection.from
-      const to = getHiddenRunAround(newState, selection.to)?.to ?? selection.to
-      if (from === selection.from && to === selection.to) return null
-      const anchor = selection.anchor === selection.from ? from : to
-      const head = selection.head === selection.from ? from : to
-      return newState.tr.setSelection(TextSelection.create(newState.doc, anchor, head))
-    }),
-  })
-}
+      return { selection: GardSelection.cursor(next, side) }
+    }
+
+    const from = getHiddenRunAround(docHolder, selection.from)?.from ?? selection.from
+    const to = getHiddenRunAround(docHolder, selection.to)?.to ?? selection.to
+    if (from === selection.from && to === selection.to) return null
+
+    const anchor = selection.anchor === selection.from ? from : to
+    const head = selection.head === selection.from ? from : to
+    return { selection: GardSelection.range(anchor, head) }
+  } catch (error) {
+    reportError(error)
+    return null
+  }
+})
 
 // Move the caret to the unit's outer edge and decline the key, so the regular
 // Enter chain (flat-list, base keymap) performs the split there. A split can
 // then never separate a unit from half of its markers.
-const relocateEnterSplit: Command = (state, dispatch) => {
+function relocateEnterSplit(wg: Wordgard): boolean {
+  const { state } = wg
   if (getMarkMode(state) !== 'hide') return false
   const selection = state.selection
-  if (!isTextSelection(selection) || !selection.empty) return false
+  if (!(selection instanceof GardSelection.Text) || !selection.empty) return false
   const outer = getRestPosition(state, selection.head, selection.head, true)
   if (outer === selection.head) return false
-  dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, outer)))
+  const side = getCursorSide(state, outer)
+  wg.dispatch({ selection: GardSelection.cursor(outer, side) })
   return false
 }
 
 // Deleting into a hidden run dissolves the run's unit: both marker runs go,
 // the content stays. The adjacent marker character selects WHICH unit
-// dissolves when runs of adjacent units merge. `getUnitMarkerRuns` returns the
-// trailing run first, so the deletions never need remapping.
-function createUnformatCommand(direction: -1 | 1): Command {
-  return (state, dispatch) => {
+// dissolves when runs of adjacent units merge.
+function createUnformatCommand(direction: -1 | 1): (wg: Wordgard) => boolean | Transaction.Spec {
+  return (wg) => {
+    const { state } = wg
     if (getMarkMode(state) !== 'hide') return false
     const selection = state.selection
-    if (!isTextSelection(selection) || !selection.empty) return false
-    const $head = selection.$head
-    if (!$head.parent.isTextblock || $head.parent.type.spec.code) return false
+    if (!(selection instanceof GardSelection.Text) || !selection.empty) return false
+    const resolved = state.doc.resolve(selection.head)
+    if (!resolved.parent.node.isTextblock || resolved.parent.type === MeowdownCodeBlock) {
+      return false
+    }
     const run =
       direction === -1
         ? getHiddenRunBefore(state, selection.head)
@@ -87,16 +127,13 @@ function createUnformatCommand(direction: -1 | 1): Command {
     if (run == null) return false
     const markerChar = direction === -1 ? run.to - 1 : run.from
     const markerRuns = getUnitMarkerRuns(state, markerChar)
-    const tr = state.tr
-    if (markerRuns.length === 0) {
-      tr.delete(run.from, run.to)
-    } else {
-      for (const markerRun of markerRuns) {
-        tr.delete(markerRun.from, markerRun.to)
-      }
-    }
-    dispatch?.(tr)
-    return true
+    const changes: ChangeSet.Change[] =
+      markerRuns.length === 0
+        ? [{ from: run.from, to: run.to }]
+        : [...markerRuns]
+            .sort((a, b) => a.from - b.from)
+            .map((markerRun) => ({ from: markerRun.from, to: markerRun.to }))
+    return { changes }
   }
 }
 
@@ -107,33 +144,28 @@ const deleteUnformat = createUnformatCommand(1)
 // keydown, so the keymap never sees it. Chrome Android fires these
 // uncancelable; there the native per-char deletion proceeds and the reparse
 // plus the snap keep the result consistent.
-function createBeforeInputPlugin(): Plugin {
-  return new Plugin({
-    key: beforeInputKey,
-    props: {
-      handleDOMEvents: {
-        beforeinput: (view, event) => {
-          if (view.composing) return false
-          const command =
-            event.inputType === 'deleteContentBackward'
-              ? backspaceUnformat
-              : event.inputType === 'deleteContentForward'
-                ? deleteUnformat
-                : undefined
-          if (command == null) return false
-          if (!executeCommand(view, command)) return false
-          event.preventDefault()
-          return true
-        },
-      },
-    },
-  })
-}
+const beforeInputHandler = Wordgard.domEventHandler('beforeinput', (event, wg) => {
+  if (wg.composing) return false
+  const command =
+    event.inputType === 'deleteContentBackward'
+      ? backspaceUnformat
+      : event.inputType === 'deleteContentForward'
+        ? deleteUnformat
+        : undefined
+  if (command == null) return false
+  const result = command(wg)
+  if (result === false) return false
+  if (typeof result !== 'boolean') {
+    wg.dispatch(result)
+  }
+  event.preventDefault()
+  return true
+})
 
-export function defineHiddenRunCaret(): PlainExtension {
+export function defineHiddenRunCaret(): GardState.Extension {
   return union(
-    definePlugin(createSnapPlugin()),
-    definePlugin(createBeforeInputPlugin()),
+    snapExtender,
+    beforeInputHandler,
     withPriority(
       defineKeymap({
         Enter: relocateEnterSplit,

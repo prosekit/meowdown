@@ -1,21 +1,82 @@
-import { findMarkRange, getMarkRange, type MarkRange } from '@prosekit/core'
-import type { Mark, ResolvedPos } from '@prosekit/pm/model'
-import type { EditorState } from '@prosekit/pm/state'
+import type { Mark, Pos } from 'wordgard/doc'
 
-import { getInnermostPackRangeAt } from './hidden-run.ts'
+import { isTextLeaf, MeowdownCodeBlock } from '../schema/index.ts'
+
+import { getInnermostPackRangeAt, type DocHolder } from './hidden-run.ts'
 import { ATOM_MARK_NAMES, isMarkOfType, type MarkName } from './mark-names.ts'
+
+export interface MarkRange {
+  from: number
+  to: number
+  mark: Mark
+}
 
 /**
  * Returns the resolved position, or `undefined` when it falls outside the
  * document or in a place that carries no inline marks: marks describe inline
  * syntax in regular textblocks, never in code blocks.
  */
-function resolvePosition(state: EditorState, pos: number) {
-  const size = state.doc.content.size
-  if (pos < 0 || pos > size) return
-  const $pos = state.doc.resolve(pos)
-  if (!$pos.parent.isTextblock || $pos.parent.type.spec.code) return
-  return $pos
+function resolvePosition(state: DocHolder, pos: number): Pos | undefined {
+  if (pos < 0 || pos > state.doc.length) return
+  const resolved = state.doc.resolve(pos)
+  if (!resolved.parent.node.isTextblock || resolved.parent.type === MeowdownCodeBlock) return
+  return resolved
+}
+
+function findMarkRangeInBlock(
+  resolved: Pos,
+  predicate: (mark: Mark) => boolean,
+): MarkRange | undefined {
+  const after = resolved.nodeAfter
+  const before = resolved.nodeBefore
+
+  let matchedMark: Mark | undefined
+  let preferAfter = false
+
+  if (after && isTextLeaf(after)) {
+    matchedMark = after.marks.find(predicate)
+    if (matchedMark) preferAfter = true
+  }
+  if (!matchedMark && before && isTextLeaf(before)) {
+    matchedMark = before.marks.find(predicate)
+  }
+  if (!matchedMark) return
+
+  const children = resolved.parent.content
+  let cursor = resolved.parent.start
+  const probePos = preferAfter ? resolved.pos : resolved.pos - 1
+
+  let matchIndex = -1
+  let matchStart = cursor
+  let matchEnd = cursor
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    const next = cursor + child.length
+    if (cursor <= probePos && probePos < next) {
+      matchIndex = i
+      matchStart = cursor
+      matchEnd = next
+      break
+    }
+    cursor = next
+  }
+  if (matchIndex < 0) return
+
+  let from = matchStart
+  for (let i = matchIndex - 1; i >= 0; i--) {
+    const child = children[i]
+    if (!isTextLeaf(child) || !matchedMark.isInSet(child.marks)) break
+    from -= child.length
+  }
+
+  let to = matchEnd
+  for (let i = matchIndex + 1; i < children.length; i++) {
+    const child = children[i]
+    if (!isTextLeaf(child) || !matchedMark.isInSet(child.marks)) break
+    to += child.length
+  }
+
+  return { from, to, mark: matchedMark }
 }
 
 /**
@@ -24,42 +85,50 @@ function resolvePosition(state: EditorState, pos: number) {
  * caller picks one level out of a nested stack of the same mark.
  */
 export function getMarkRangeAt(
-  state: EditorState,
+  state: DocHolder,
   pos: number,
   markName: MarkName,
   predicate?: (mark: Mark) => boolean,
 ): MarkRange | undefined {
-  const $pos = resolvePosition(state, pos)
-  if (!$pos) return
+  const resolved = resolvePosition(state, pos)
+  if (!resolved) return
 
-  return ATOM_MARK_NAMES.includes(markName)
-    ? getAtomUnitRange(state, $pos, markName)
-    : findMarkRange($pos, (mark) => isMarkOfType(mark, markName) && (!predicate || predicate(mark)))
+  if (ATOM_MARK_NAMES.includes(markName)) {
+    return getAtomUnitRange(state, resolved, markName)
+  }
+  return findMarkRangeInBlock(
+    resolved,
+    (mark) => isMarkOfType(mark, markName) && (!predicate || predicate(mark)),
+  )
 }
 
 /**
- * The range of the atom unit touching `$pos`, preferring the child to the
- * right like `getMarkRange`. Two identical adjacent units carry equal atom
- * marks, so eq-based expansion would run across both; the unit boundary comes
- * from the innermost pack instead, which `slot` keeps distinct. A text node
- * without a pack (a document not produced by the inline parser) falls back to
- * the eq-based range. Does not support `predicate` filtering.
+ * The range of the atom unit touching `resolved`, preferring the child to the
+ * right. Two identical adjacent units carry equal atom marks, so eq-based
+ * expansion would run across both; the unit boundary comes from the innermost
+ * pack instead, which `slot` keeps distinct. A text leaf without a pack falls
+ * back to the eq-based range.
  */
-function getAtomUnitRange(
-  state: EditorState,
-  $pos: ResolvedPos,
-  name: MarkName,
-): MarkRange | undefined {
-  const parent = $pos.parent
-  const after = parent.childAfter($pos.parentOffset)
-  const matched =
-    after.node && after.node.marks.some((mark) => isMarkOfType(mark, name))
-      ? after
-      : parent.childBefore($pos.parentOffset)
-  const mark = matched.node?.marks.find((candidate) => isMarkOfType(candidate, name))
-  if (!matched.node || mark == null) return
-  const pack = getInnermostPackRangeAt(state, $pos.start() + matched.offset)
-  if (!pack) return getMarkRange($pos, name)
+function getAtomUnitRange(state: DocHolder, resolved: Pos, name: MarkName): MarkRange | undefined {
+  const after = resolved.nodeAfter
+  const before = resolved.nodeBefore
+
+  let mark: Mark | undefined
+  let charPos = resolved.pos
+
+  if (after && isTextLeaf(after)) {
+    mark = after.marks.find((candidate) => isMarkOfType(candidate, name))
+  }
+  if (!mark && before && isTextLeaf(before)) {
+    mark = before.marks.find((candidate) => isMarkOfType(candidate, name))
+    charPos = resolved.pos - 1
+  }
+  if (!mark) return
+
+  const pack = getInnermostPackRangeAt(state, charPos)
+  if (!pack) {
+    return findMarkRangeInBlock(resolved, (candidate) => isMarkOfType(candidate, name))
+  }
   return { from: pack.from, to: pack.to, mark }
 }
 
@@ -67,15 +136,15 @@ function getAtomUnitRange(
  * Returns the run ending exactly at `pos`, the one immediately to its left.
  * Probes from inside the left neighbour (`pos - 1`): probing `pos` itself
  * cannot see that run when another run starts exactly there, because
- * `getMarkRange` prefers the child to the right.
+ * `getMarkRangeAt` prefers the child to the right.
  */
 export function getMarkRangeBefore(
-  state: EditorState,
+  state: DocHolder,
   pos: number,
   markNames: readonly MarkName[],
 ): MarkRange | undefined {
-  const $pos = resolvePosition(state, pos)
-  if (!$pos) return
+  const resolved = resolvePosition(state, pos)
+  if (!resolved) return
 
   for (const name of markNames) {
     const range = getMarkRangeAt(state, pos - 1, name)
@@ -90,12 +159,12 @@ export function getMarkRangeBefore(
  * a mark of another name ending at `pos`, shadowing the one that starts there.
  */
 export function getMarkRangeAfter(
-  state: EditorState,
+  state: DocHolder,
   pos: number,
   markNames: readonly MarkName[],
 ): MarkRange | undefined {
-  const $pos = resolvePosition(state, pos)
-  if (!$pos) return
+  const resolved = resolvePosition(state, pos)
+  if (!resolved) return
 
   for (const name of markNames) {
     const range = getMarkRangeAt(state, pos, name)
@@ -110,12 +179,12 @@ export function getMarkRangeAfter(
  * does not count.
  */
 export function getMarkRangeStrictlyAround(
-  state: EditorState,
+  state: DocHolder,
   pos: number,
   markNames: readonly MarkName[],
 ): MarkRange | undefined {
-  const $pos = resolvePosition(state, pos)
-  if (!$pos) return
+  const resolved = resolvePosition(state, pos)
+  if (!resolved) return
 
   for (const name of markNames) {
     const range = getMarkRangeAt(state, pos, name)

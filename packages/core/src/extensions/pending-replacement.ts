@@ -1,69 +1,27 @@
-import {
-  defineCommands,
-  defineKeymap,
-  definePlugin,
-  union,
-  type PlainExtension,
-} from '@prosekit/core'
-import { Slice } from '@prosekit/pm/model'
-import {
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Command,
-  type EditorState,
-} from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
+import type { Command } from 'wordgard/command'
+import { Slice } from 'wordgard/doc'
+import { Decoration, Wordgard } from 'wordgard/editor'
+import { GardSelection, GardState, Transaction } from 'wordgard/state'
 
 import { PENDING_REPLACEMENT_CLASS } from '../class-names.ts'
 import { markdownToDoc } from '../converters/md-to-pm.ts'
+import { defineKeymap, union } from '../editor.ts'
+import { MeowdownParagraph } from '../schema/index.ts'
 import { guardDecorations } from '../utils/guard-plugin.ts'
 import type { PositionRange } from '../utils/range.ts'
 
-import { isNodeOfType } from './node-names.ts'
-import { getNodeBuildersForSchema } from './schema.ts'
-
-/**
- * Where an accepted replacement lands relative to the source range.
- */
 export type PendingReplacementMode = 'replace' | 'append'
-
-/**
- * How a pending replacement ended.
- */
 export type PendingReplacementOutcome = 'accepted' | 'discarded'
 
-/**
- * A staged replacement: Markdown text accumulating over `[from, to]` that is
- * only written into the document when accepted. Until then the document is
- * untouched; discarding is a no-op.
- */
 export interface PendingReplacement {
-  /**
-   * Start of the source range the replacement targets.
-   */
   from: number
-  /**
-   * End of the source range the replacement targets.
-   */
   to: number
-  /**
-   * The Markdown accumulated so far (e.g. streamed from an AI provider).
-   */
   text: string
-  /**
-   * Whether accepting replaces the source range or inserts after its block.
-   */
   mode: PendingReplacementMode
 }
 
 interface PendingReplacementPluginState {
   pending: PendingReplacement | null
-  /**
-   * The replacement that just ended and how, present only on the state
-   * produced by the transaction that ended it. Lets watchers distinguish an
-   * accept from a discard without re-deriving it from the document.
-   */
   ended?: { pending: PendingReplacement; outcome: PendingReplacementOutcome }
 }
 
@@ -73,16 +31,9 @@ type PendingReplacementMeta =
   | { type: 'accept' }
   | { type: 'discard' }
 
-const pendingReplacementKey = new PluginKey<PendingReplacementPluginState>(
-  'meowdownPendingReplacement',
-)
-
-/**
- * The active pending replacement, or null when there is none.
- */
-export function getPendingReplacement(state: EditorState): PendingReplacement | null {
-  return pendingReplacementKey.getState(state)?.pending ?? null
-}
+const pendingReplacementEffect = Transaction.Effect.define<PendingReplacementMeta>({
+  name: 'meowdown-pending-replacement',
+})
 
 function applyMeta(
   meta: PendingReplacementMeta,
@@ -103,213 +54,175 @@ function applyMeta(
   }
 }
 
-const pendingReplacementPlugin = new Plugin<PendingReplacementPluginState>({
-  key: pendingReplacementKey,
-  state: {
-    init: () => ({ pending: null }),
-    apply: (tr, value) => {
-      const meta = tr.getMeta(pendingReplacementKey) as PendingReplacementMeta | undefined
-      if (meta) return applyMeta(meta, value)
-      // Other document changes (typing, mark re-derivation) remap the staged
-      // range. Insertions at the edges stay outside the range; a replace stage
-      // whose source content is deleted or collapsed away is discarded.
-      if (tr.docChanged && value.pending) {
-        const fromResult = tr.mapping.mapResult(value.pending.from, 1)
-        const toResult = tr.mapping.mapResult(value.pending.to, -1)
-        const from = Math.min(fromResult.pos, toResult.pos)
-        const to = Math.max(fromResult.pos, toResult.pos)
-        const sourceGone = (fromResult.deletedAfter && toResult.deletedBefore) || from >= to
-        if (sourceGone && value.pending.mode === 'replace') {
-          return { pending: null, ended: { pending: value.pending, outcome: 'discarded' } }
-        }
-        return { pending: { ...value.pending, from, to } }
+const pendingReplacementField = GardState.Field.define<PendingReplacementPluginState>({
+  name: 'meowdown-pending-replacement',
+  create: () => ({ pending: null }),
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(pendingReplacementEffect)) {
+        return applyMeta(effect.value, value)
       }
-      return value
-    },
-  },
-  props: {
-    decorations: guardDecorations((state) => {
-      const pending = getPendingReplacement(state)
-      if (!pending || pending.from >= pending.to) return null
-      return DecorationSet.create(state.doc, [
-        Decoration.inline(pending.from, pending.to, { class: PENDING_REPLACEMENT_CLASS }),
-      ])
-    }),
+    }
+    if (tr.docChanged && value.pending) {
+      const from = tr.changes.mapPos(value.pending.from, 1)
+      const to = tr.changes.mapPos(value.pending.to, -1)
+      const clampedFrom = Math.min(from, to)
+      const clampedTo = Math.max(from, to)
+      const sourceGone = clampedFrom >= clampedTo
+      if (sourceGone && value.pending.mode === 'replace') {
+        return { pending: null, ended: { pending: value.pending, outcome: 'discarded' } }
+      }
+      return { pending: { ...value.pending, from: clampedFrom, to: clampedTo } }
+    }
+    return value
   },
 })
 
-/**
- * Options for the `startPendingReplacement` command.
- */
+export function getPendingReplacement(state: GardState): PendingReplacement | null {
+  return state.field(pendingReplacementField, false)?.pending ?? null
+}
+
+const pendingReplacementDeco = Decoration.Range.wrapper('span', {
+  attributes: { class: PENDING_REPLACEMENT_CLASS },
+})
+
 export interface StartPendingReplacementOptions extends PositionRange {
   mode: PendingReplacementMode
 }
 
-function startPendingReplacement(options: StartPendingReplacementOptions): Command {
-  return (state, dispatch) => {
+export function startPendingReplacement(options: StartPendingReplacementOptions): Command {
+  return (wg: Wordgard) => {
     const { from, to, mode } = options
-    if (from < 0 || to > state.doc.content.size || from > to) return false
+    if (from < 0 || to > wg.state.doc.length || from > to) return false
     if (from === to && mode === 'replace') return false
-    dispatch?.(
-      state.tr.setMeta(pendingReplacementKey, {
-        type: 'start',
-        from,
-        to,
-        mode,
-      } satisfies PendingReplacementMeta),
-    )
+    wg.dispatch({
+      effects: pendingReplacementEffect.of({ type: 'start', from, to, mode }),
+    })
     return true
   }
 }
 
-function appendPendingReplacementText(text: string): Command {
-  return (state, dispatch) => {
-    if (!getPendingReplacement(state)) return false
-    dispatch?.(
-      state.tr.setMeta(pendingReplacementKey, {
-        type: 'append',
-        text,
-      } satisfies PendingReplacementMeta),
-    )
+export function appendPendingReplacementText(text: string): Command {
+  return (wg: Wordgard) => {
+    if (!getPendingReplacement(wg.state)) return false
+    wg.dispatch({
+      effects: pendingReplacementEffect.of({ type: 'append', text }),
+    })
     return true
   }
 }
 
-function discardPendingReplacement(): Command {
-  return (state, dispatch) => {
-    if (!getPendingReplacement(state)) return false
-    dispatch?.(
-      state.tr.setMeta(pendingReplacementKey, { type: 'discard' } satisfies PendingReplacementMeta),
-    )
+export function discardPendingReplacement(): Command {
+  return (wg: Wordgard) => {
+    if (!getPendingReplacement(wg.state)) return false
+    wg.dispatch({
+      effects: pendingReplacementEffect.of({ type: 'discard' }),
+    })
     return true
   }
 }
 
-/**
- * Options for the `acceptPendingReplacement` command.
- */
 export interface AcceptPendingReplacementOptions {
-  /**
-   * Overrides the staged mode for this accept (e.g. "Insert below" on a replace stage).
-   */
   mode?: PendingReplacementMode | undefined
 }
 
-function acceptPendingReplacement(options: AcceptPendingReplacementOptions = {}): Command {
-  return (state, dispatch) => {
+export function acceptPendingReplacement(options: AcceptPendingReplacementOptions = {}): Command {
+  return (wg: Wordgard) => {
+    const { state } = wg
     const pending = getPendingReplacement(state)
     if (!pending || !pending.text.trim()) return false
-    if (dispatch) {
-      const mode = options.mode ?? pending.mode
-      const nodes = getNodeBuildersForSchema(state.schema)
-      const parsed = markdownToDoc(pending.text, { nodes })
-      const tr = state.tr
-      tr.setMeta(pendingReplacementKey, { type: 'accept' } satisfies PendingReplacementMeta)
 
-      if (mode === 'append') {
-        // Insert the parsed blocks after the top-level block containing `to`.
-        const insertPos = state.doc.resolve(pending.to).after(1)
-        tr.insert(insertPos, parsed.content)
-        tr.setSelection(TextSelection.near(tr.doc.resolve(insertPos + parsed.content.size), -1))
-      } else {
-        const $from = state.doc.resolve(pending.from)
-        const $to = state.doc.resolve(pending.to)
-        const paragraph = parsed.childCount === 1 ? parsed.firstChild : null
-        if (
-          paragraph != null &&
-          isNodeOfType(paragraph, 'paragraph') &&
-          $from.sameParent($to) &&
-          $from.parent.isTextblock
-        ) {
-          // A single-paragraph result inside one textblock stays inline, so a
-          // sentence-level fix does not split the surrounding paragraph.
-          tr.replaceWith(pending.from, pending.to, paragraph.content)
-          tr.setSelection(
-            TextSelection.near(tr.doc.resolve(pending.from + paragraph.content.size), -1),
-          )
-        } else {
-          tr.replaceRange(pending.from, pending.to, new Slice(parsed.content, 0, 0))
-          tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(pending.to)), -1))
-        }
-      }
-      dispatch(tr.scrollIntoView())
+    const mode = options.mode ?? pending.mode
+    const parsed = markdownToDoc(pending.text, { schema: state.schema })
+
+    if (mode === 'append') {
+      const $to = state.doc.resolve(pending.to)
+      const insertPos = $to.depth >= 1 ? $to.parentAt(1).after : state.doc.length
+      const slice = Slice.of(parsed.content)
+      wg.dispatch({
+        changes: { from: insertPos, to: insertPos, fit: slice },
+        effects: pendingReplacementEffect.of({ type: 'accept' }),
+        selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(insertPos, 1), -1, -1),
+        scrollIntoView: true,
+      })
+      return true
     }
+
+    const $from = state.doc.resolve(pending.from)
+    const $to = state.doc.resolve(pending.to)
+    const first = parsed.content.length === 1 ? parsed.content[0] : null
+    if (
+      first != null &&
+      first.isPlot &&
+      first.type === MeowdownParagraph.type &&
+      $from.parent.start === $to.parent.start &&
+      $from.parent.node.isTextblock
+    ) {
+      wg.dispatch({
+        changes: { from: pending.from, to: pending.to, insert: first.content },
+        effects: pendingReplacementEffect.of({ type: 'accept' }),
+        selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(pending.to, 1), -1, -1),
+        scrollIntoView: true,
+      })
+      return true
+    }
+
+    wg.dispatch({
+      changes: { from: pending.from, to: pending.to, fit: Slice.of(parsed.content) },
+      effects: pendingReplacementEffect.of({ type: 'accept' }),
+      selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(pending.to, 1), -1, -1),
+      scrollIntoView: true,
+    })
     return true
   }
 }
 
-function definePendingReplacementCommands() {
-  return defineCommands({
-    startPendingReplacement,
-    appendPendingReplacementText,
-    acceptPendingReplacement,
-    discardPendingReplacement,
-  })
-}
-
-/**
- * Accept on Mod-Enter and discard on Escape, only while a replacement is pending.
- */
-function definePendingReplacementKeymap(): PlainExtension {
+function definePendingReplacementKeymap(): GardState.Extension {
+  const accept = acceptPendingReplacement()
+  const discard = discardPendingReplacement()
   return defineKeymap({
-    'Mod-Enter': acceptPendingReplacement(),
-    Escape: discardPendingReplacement(),
+    'Mod-Enter': (wg) => accept(wg, null),
+    Escape: (wg) => discard(wg, null),
   })
 }
 
-/**
- * The pending-replacement primitive: staged Markdown over a source range,
- * previewed without touching the document. `startPendingReplacement` stages a
- * range (restarting resets the accumulated text, which is how a retry begins),
- * `appendPendingReplacementText` accumulates streamed text,
- * `acceptPendingReplacement` applies the result as one transaction — inline
- * when a single-paragraph result lands inside one textblock, as blocks
- * otherwise — and `discardPendingReplacement` clears the stage without a
- * document change. Other edits remap the staged range; a replace stage whose
- * source range is deleted is discarded.
- */
-export function definePendingReplacement() {
+export function definePendingReplacement(): GardState.Extension {
   return union(
-    definePlugin(pendingReplacementPlugin),
-    definePendingReplacementCommands(),
+    pendingReplacementField,
+    Decoration.Range.source.of(
+      guardDecorations((state) => {
+        const pending = getPendingReplacement(state)
+        if (!pending || pending.from >= pending.to) return Decoration.Range.none
+        return Decoration.Range.set([[pendingReplacementDeco, pending.from, pending.to]])
+      }, Decoration.Range.none),
+    ),
     definePendingReplacementKeymap(),
   )
 }
 
-/**
- * A pending-replacement change: text/range updates, or how the stage ended.
- */
 export type PendingReplacementEvent =
   | { type: 'update'; pending: PendingReplacement }
   | { type: 'ended'; pending: PendingReplacement; outcome: PendingReplacementOutcome }
 
 export type PendingReplacementHandler = (event: PendingReplacementEvent) => void
 
-/**
- * Watches pending-replacement state and reports changes, so a UI layer can
- * render the preview and know whether the stage was accepted or discarded.
- */
 export function definePendingReplacementHandler(
   handler: PendingReplacementHandler,
-): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      view: () => ({
-        update: (view, prevState) => {
-          const prev = pendingReplacementKey.getState(prevState)
-          const next = pendingReplacementKey.getState(view.state)
-          if (!next || prev === next) return
-          try {
-            if (next.pending) {
-              if (next.pending !== prev?.pending) handler({ type: 'update', pending: next.pending })
-            } else if (next.ended && next.ended !== prev?.ended) {
-              handler({ type: 'ended', pending: next.ended.pending, outcome: next.ended.outcome })
-            }
-          } catch (error) {
-            reportError(error)
-          }
-        },
-      }),
-    }),
-  )
+): GardState.Extension {
+  return Wordgard.updateListener.of((update) => {
+    const prev = update.startState.field(pendingReplacementField, false)
+    const next = update.state.field(pendingReplacementField, false)
+    if (!next || prev === next) return
+    try {
+      if (next.pending) {
+        if (next.pending !== prev?.pending) {
+          handler({ type: 'update', pending: next.pending })
+        }
+      } else if (next.ended && next.ended !== prev?.ended) {
+        handler({ type: 'ended', pending: next.ended.pending, outcome: next.ended.outcome })
+      }
+    } catch (error) {
+      reportError(error)
+    }
+  })
 }

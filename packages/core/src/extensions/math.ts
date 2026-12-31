@@ -1,103 +1,128 @@
-import { defineMarkView, type PlainExtension } from '@prosekit/core'
-import type { Mark } from '@prosekit/pm/model'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView, MarkView, ViewMutationRecord } from '@prosekit/pm/view'
+import { Node, type Mark, type Plot } from 'wordgard/doc'
+import { Decoration, Widget, type Wordgard } from 'wordgard/editor'
+import { GardSelection, GardState } from 'wordgard/state'
 
-import {
-  MATH_VIEW_CLASS,
-  MATH_VIEW_CONTENT_CLASS,
-  MATH_VIEW_PREVIEW_CLASS,
-} from '../class-names.ts'
-import { guardMarkView } from '../utils/guard-mark-view.ts'
+import { MATH_VIEW_CLASS, MATH_VIEW_PREVIEW_CLASS } from '../class-names.ts'
+import { isTextLeaf, MdMath, MdPack, type MdMathAttrs } from '../schema/index.ts'
+import { guardWidgetSpec } from '../utils/guard-mark-view.ts'
+import { guardDecorations } from '../utils/guard-plugin.ts'
 import { loadKaTeX, renderMathInto } from '../utils/katex.ts'
-import { NON_PROSE_ATTRS } from '../utils/non-prose-attrs.ts'
 
-import type { MdMathAttrs } from './inline-marks.ts'
-import type { MarkName } from './mark-names.ts'
-
-/**
- * Renders one inline math unit: a KaTeX preview next to the editable
- * `$formula$` source. CSS decides which of the two is visible; in hide and
- * focus modes the source collapses (`font-size: 0`) and the preview shows,
- * unless the caret is inside the unit (the `.show` reveal decoration), which
- * flips it back.
- */
-class MathMarkView implements MarkView {
-  readonly #dom: HTMLElement
-  readonly #contentDOM: HTMLElement
-  readonly #preview: HTMLElement
-  #formula: string
-
-  constructor(mark: Mark, view: EditorView) {
-    this.#formula = (mark.attrs as MdMathAttrs).formula
-
-    this.#dom = document.createElement('span')
-    this.#dom.className = MATH_VIEW_CLASS
-
-    this.#preview = document.createElement('span')
-    this.#preview.className = MATH_VIEW_PREVIEW_CLASS
-    this.#preview.dataset.testid = 'math-preview'
-    this.#preview.contentEditable = 'false'
-    // A non-editable preview swallows clicks, so place the caret at the start
-    // of the source ourselves; the reveal decoration then swaps it in.
-    this.#preview.addEventListener('mousedown', (event) => {
-      event.preventDefault()
-      const pos = view.posAtDOM(this.#contentDOM, 0)
-      if (pos < 0) return
-      const selection = TextSelection.near(view.state.doc.resolve(pos), 1)
-      view.dispatch(view.state.tr.setSelection(selection))
-      view.focus()
-    })
-
-    this.#contentDOM = document.createElement('span')
-    this.#contentDOM.className = MATH_VIEW_CONTENT_CLASS
-    for (const [name, value] of Object.entries(NON_PROSE_ATTRS)) {
-      this.#contentDOM.setAttribute(name, value)
-    }
-
-    this.#dom.appendChild(this.#preview)
-    this.#dom.appendChild(this.#contentDOM)
-
-    this.#render()
-  }
-
-  get dom(): HTMLElement {
-    return this.#dom
-  }
-
-  get contentDOM(): HTMLElement {
-    return this.#contentDOM
-  }
-
-  update(mark: Mark): boolean {
-    const next = (mark.attrs as MdMathAttrs).formula
-    if (next !== this.#formula) {
-      this.#formula = next
-      this.#render()
-    }
-    return true
-  }
-
-  ignoreMutation(mutation: ViewMutationRecord): boolean {
-    return !this.#contentDOM.contains(mutation.target)
-  }
-
-  #render(): void {
-    const formula = this.#formula
-    void loadKaTeX().then((katex) => {
-      // A newer formula may have rendered while the module loaded.
-      if (formula !== this.#formula) return
-      renderMathInto(katex, this.#preview, formula, false)
-    })
-  }
+interface MathWidgetParam {
+  from: number
+  to: number
+  formula: string
 }
 
+const MathWidget = Widget.define<MathWidgetParam>(
+  guardWidgetSpec({
+    eq: (a, b) => a.from === b.from && a.to === b.to && a.formula === b.formula,
+    render: (value, wg: Wordgard) => {
+      const preview = document.createElement('span')
+      preview.className = `${MATH_VIEW_PREVIEW_CLASS} ${MATH_VIEW_CLASS}`
+      preview.dataset.testid = 'math-preview'
+      preview.dataset.sourceFrom = String(value.from)
+      preview.dataset.sourceTo = String(value.to)
+      preview.contentEditable = 'false'
+      preview.style.userSelect = 'none'
+      preview.style.webkitUserSelect = 'none'
+
+      preview.addEventListener('mousedown', (event) => {
+        event.preventDefault()
+        const pos = Math.min(value.from + 1, wg.state.doc.length)
+        wg.dispatch({ selection: GardSelection.cursor(pos) })
+        wg.focus()
+      })
+
+      void loadKaTeX().then((katex) => {
+        if (!preview.isConnected) return
+        renderMathInto(katex, preview, value.formula, false)
+      })
+
+      return preview
+    },
+  }),
+)
+
+function buildMathDecorations(doc: Plot.Doc): Decoration.Point.Set {
+  const points: Array<[Decoration.Point, number]> = []
+
+  doc.iterate(0, doc.length, (node, pos) => {
+    if (!node.isPlot || !node.isTextblock) return
+    if (node.type.hasRole(Node.Role.Code)) return false
+
+    let offset = pos + 1
+    let runFrom = -1
+    let runTo = -1
+    let runMark: Mark<MdMathAttrs> | null = null
+    let runPack: Mark | null = null
+
+    const flush = () => {
+      if (runMark != null && runFrom >= 0 && runTo > runFrom) {
+        const widget = MathWidget.of({
+          from: runFrom,
+          to: runTo,
+          formula: runMark.value.formula,
+        })
+        points.push([Decoration.Point.widget(widget, { side: 1 }), runTo])
+      }
+      runFrom = -1
+      runTo = -1
+      runMark = null
+      runPack = null
+    }
+
+    for (const child of node.content) {
+      const len = child.length
+      if (isTextLeaf(child)) {
+        const mark = MdMath.isInSet(child.marks)
+        const pack = MdPack.isInSet(child.marks)
+        if (mark != null) {
+          const sameUnit =
+            runMark != null &&
+            ((pack != null && runPack != null && pack.eq(runPack)) ||
+              (pack == null && runPack == null && mark.eq(runMark)))
+          if (sameUnit) {
+            runTo = offset + len
+          } else {
+            flush()
+            runFrom = offset
+            runTo = offset + len
+            runMark = mark
+            runPack = pack
+          }
+        } else {
+          flush()
+        }
+      } else {
+        flush()
+      }
+      offset += len
+    }
+    flush()
+    return false
+  })
+
+  return points.length === 0 ? Decoration.Point.none : Decoration.Point.set(points)
+}
+
+const mathDecoField = GardState.Field.define<Decoration.Point.Set>({
+  name: 'meowdown-math-decorations',
+  create: (state) => buildMathDecorations(state.doc),
+  update: (value, tr) => (tr.docChanged ? buildMathDecorations(tr.newDoc) : value),
+})
+
 /**
- * Inline math rendering: a KaTeX preview on the `mdMath` mark.
+ * Inline math rendering: a KaTeX preview widget on each `MdMath` mark run.
  */
-export function defineMath(): PlainExtension {
-  return defineMarkView({
-    name: 'mdMath' satisfies MarkName,
-    constructor: guardMarkView((mark, view) => new MathMarkView(mark, view)),
-  }) as PlainExtension
+export function defineMath(): GardState.Extension {
+  return [
+    mathDecoField,
+    Decoration.Point.source.of(
+      guardDecorations(
+        (state) => state.field(mathDecoField, false) ?? Decoration.Point.none,
+        Decoration.Point.none,
+      ),
+    ),
+  ]
 }

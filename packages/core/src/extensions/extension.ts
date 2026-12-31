@@ -1,18 +1,9 @@
-import {
-  defineBaseCommands,
-  defineBaseKeymap,
-  defineHistory,
-  union,
-  type Editor,
-} from '@prosekit/core'
-import { defineDoc } from '@prosekit/extensions/doc'
-import { defineGapCursor } from '@prosekit/extensions/gap-cursor'
-import { defineModClickPrevention } from '@prosekit/extensions/mod-click-prevention'
-import { definePlaceholder } from '@prosekit/extensions/placeholder'
-import { defineText } from '@prosekit/extensions/text'
-import { defineVirtualSelection } from '@prosekit/extensions/virtual-selection'
+import { history } from 'wordgard/history'
+import { GardState } from 'wordgard/state'
 
 import { CONTENT_CLASS } from '../class-names.ts'
+import { union, type MeowdownEditor } from '../editor.ts'
+import { MEOWDOWN_NODE_ELEMENTS } from '../schema/index.ts'
 
 import { defineAtomMarkNavigation } from './atom-mark-navigation.ts'
 import { defineBackspaceEmptyFirstBlock } from './backspace-empty-first-block.ts'
@@ -56,6 +47,7 @@ import { defineMath } from './math.ts'
 import { defineMoveBlock } from './move-block.ts'
 import { defineMeowdownParagraph } from './paragraph.ts'
 import { definePendingReplacement } from './pending-replacement.ts'
+import { definePlaceholder } from './placeholder.ts'
 import { defineReadonly } from './readonly.ts'
 import { defineScrollToSelection } from './scroll-to-selection.ts'
 import { defineSelectDocBoundary } from './select-doc-boundary.ts'
@@ -73,13 +65,12 @@ import { defineWikilink } from './wikilink.ts'
 import { defineXPostMediaClickHandler } from './x-post-media-click.ts'
 import { defineYouTubeVideoClickHandler } from './youtube-video-click.ts'
 
-function defineEditorExtensionImpl(options: EditorExtensionOptions) {
+function defineEditorExtensionImpl(options: EditorExtensionOptions): GardState.Extension {
   return union(
-    // nodes
+    // schema elements
+    GardState.schemaElement.of(MEOWDOWN_NODE_ELEMENTS),
     defineMeowdownParagraph(),
-    defineDoc(),
     defineDocFrontmatterAttr(),
-    defineText(),
     defineMeowdownBlockquote(),
     defineMeowdownList(),
     defineHeading(),
@@ -91,11 +82,10 @@ function defineEditorExtensionImpl(options: EditorExtensionOptions) {
     // marks
     defineInlineMarks(),
 
-    // plugins
+    // plugins & behaviors
     defineEditorConfig(options),
     defineImage(getEditorConfig),
     defineFileView(getEditorConfig),
-    defineModClickPrevention(),
     defineFileClickHandler((state) => getEditorConfig(state).onFileClick),
     defineImageClickHandler((state) => getEditorConfig(state).onImageClick),
     defineXPostMediaClickHandler((state) => getEditorConfig(state).onXPostMediaClick),
@@ -176,19 +166,15 @@ function defineEditorExtensionImpl(options: EditorExtensionOptions) {
     defineSystemSubstitutionGuard(),
     defineAtomMarkNavigation(),
 
-    // others
-    defineBaseKeymap(),
-    defineBaseCommands(),
-    defineHistory(),
-    defineGapCursor(),
-    defineVirtualSelection(),
+    // history, commands, pending replacement, find
+    history(),
     defineEditorCommands(),
     definePendingReplacement(),
     defineFind(),
   )
 }
 
-export type EditorExtension = ReturnType<typeof defineEditorExtensionImpl>
+export type EditorExtension = GardState.Extension
 
 /**
  * Initial configuration, updatable with `updateEditorConfig`.
@@ -199,4 +185,4 @@ export function defineEditorExtension(options: EditorExtensionOptions = {}): Edi
   return defineEditorExtensionImpl(options)
 }
 
-export type TypedEditor = Editor<EditorExtension>
+export type TypedEditor = MeowdownEditor

@@ -1,44 +1,60 @@
-import { defaultBlockAt, defineKeymap, type PlainExtension } from '@prosekit/core'
-import { TextSelection, type Command } from '@prosekit/pm/state'
+import type { Command } from 'wordgard/command'
+import { Node } from 'wordgard/doc'
+import { GardSelection, type GardState } from 'wordgard/state'
 
-import { isNodeOfType } from './node-names.ts'
+import { defineKeymap } from '../editor.ts'
+import { MeowdownParagraph } from '../schema/index.ts'
 
 /**
  * With the caret at the end of a code block, move it into the block below when
  * that block is an empty paragraph, and into a new default block otherwise.
  */
-export const exitCodeBlockAtEnd: Command = (state, dispatch) => {
-  const { $head, empty } = state.selection
-  if (!empty) {
+export const exitCodeBlockAtEnd: Command.Pure = ({ state }) => {
+  if (!state.selection.isCursor) {
     return false
   }
 
-  const codeBlock = $head.parent
-  if (!codeBlock.type.spec.code || $head.parentOffset !== codeBlock.content.size) {
+  const head = state.sel.head
+  const block = head.textblockParent
+  if (!block || !block.type.hasRole(Node.Role.Code) || head.pos !== block.end) {
     return false
   }
 
-  const container = $head.node(-1)
-  const indexAfter = $head.indexAfter(-1)
-  const after = $head.after()
-  const next = container.maybeChild(indexAfter)
-  if (next && isNodeOfType(next, 'paragraph') && next.content.size === 0) {
-    dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, after + 1)).scrollIntoView())
-    return true
+  const after = block.after
+  const next = block.nextSibling
+  if (next && next.isPlot && next.type === MeowdownParagraph.type && next.contentLength === 0) {
+    return {
+      selection: GardSelection.cursor(after + 1),
+      scrollIntoView: true,
+    }
   }
 
-  const type = defaultBlockAt(container.contentMatchAt(indexAfter))
-  const block = type?.createAndFill()
-  if (!type || !block || !container.canReplaceWith(indexAfter, indexAfter, type)) {
+  if (!block.parent || !state.schema.canContain(block.parent.type, MeowdownParagraph.type)) {
     return false
   }
-  if (dispatch) {
-    const tr = state.tr.insert(after, block)
-    dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView())
+
+  const para = MeowdownParagraph.create()
+  return {
+    changes: { from: after, to: after, insert: [para] },
+    selection: GardSelection.cursor(after + 1),
+    scrollIntoView: true,
+    userEvent: 'insert',
   }
-  return true
 }
 
-export function defineCodeBlockExitKeymap(): PlainExtension {
-  return defineKeymap({ 'Mod-Enter': exitCodeBlockAtEnd })
+export function defineCodeBlockExitKeymap(): GardState.Extension {
+  return defineKeymap({
+    'Mod-Enter': (wg) => exitCodeBlockAtEnd(wg, null),
+    ArrowDown: (wg) => {
+      const { state } = wg
+      if (!state.selection.isCursor) return false
+      const head = state.sel.head
+      const block = head.textblockParent
+      if (!block || !block.type.hasRole(Node.Role.Code) || head.pos !== block.end) {
+        return false
+      }
+      if (block.nextSibling != null) return false
+      return exitCodeBlockAtEnd(wg, null)
+    },
+  })
 }

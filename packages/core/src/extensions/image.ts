@@ -1,21 +1,14 @@
 import { registerXPost, type Resolver } from '@meowdown/embed/x'
 import { registerYouTubeVideo, type YouTubeVideoElement } from '@meowdown/embed/youtube'
-import { matchEmbed, type EmbedKind } from '@meowdown/markdown'
+import { matchEmbed } from '@meowdown/markdown'
 import { noop } from '@ocavue/utils'
-import type { XPost, YouTubeVideo } from '@post-embed/types'
-import { defineMarkView, isApple, type PlainExtension } from '@prosekit/core'
-import type { Mark } from '@prosekit/pm/model'
-import type { EditorState } from '@prosekit/pm/state'
-import type { EditorView, MarkView, ViewMutationRecord } from '@prosekit/pm/view'
-import {
-  registerResizableHandleElement,
-  registerResizableRootElement,
-  type ResizeEndEvent,
-} from '@prosekit/web/resizable'
+import type { YouTubeVideo } from '@post-embed/types'
+import { Node, type Mark, type Plot } from 'wordgard/doc'
+import { Decoration, Widget, type Wordgard } from 'wordgard/editor'
+import { GardState, Transaction } from 'wordgard/state'
 
 import {
   ATOM_VIEW_CLASS,
-  ATOM_VIEW_CONTENT_CLASS,
   ATOM_VIEW_PREVIEW_CLASS,
   EMBED_MENU_BUTTON_CLASS,
   EMBED_RESIZABLE_CLASS,
@@ -25,20 +18,26 @@ import {
   IMAGE_RESIZABLE_CLASS,
   IMAGE_RESIZE_HANDLE_CLASS,
   IMAGE_VIEW_CLASS,
-  IMAGE_VIEW_CONTENT_CLASS,
   IMAGE_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
-import { guardMarkView } from '../utils/guard-mark-view.ts'
-import { NON_PROSE_ATTRS } from '../utils/non-prose-attrs.ts'
+import { isApple } from '../editor.ts'
+import {
+  isTextLeaf,
+  MdImage,
+  MdPack,
+  textToInlineLeaves,
+  type MdImageAttrs,
+} from '../schema/index.ts'
+import { guardWidgetSpec } from '../utils/guard-mark-view.ts'
+import { guardDecorations } from '../utils/guard-plugin.ts'
 
-import type { MdImageAttrs } from './inline-marks.ts'
+import { updateEditorConfigEffect } from './editor-config-getter.ts'
 import {
   formatMagicComment,
   parseMagicComment,
   stripMagicComment,
   type MagicComment,
 } from './magic-comment.ts'
-import type { MarkName } from './mark-names.ts'
 import { getMarkRangeAt } from './mark-range.ts'
 import {
   defaultResolveXPost,
@@ -50,10 +49,9 @@ import {
 } from './post-embed.ts'
 import { formatSizedWikiEmbed, parseWikiEmbed } from './wiki-embed.ts'
 
-/**
- * The menu button of an image or card, handled by `defineEmbedMenuHandler`.
- * It stays out of the tab order: `Mod-/` opens the menu from the keyboard.
- */
+const MAX_DISPLAY_HEIGHT = 500
+const MIN_RESIZE_WIDTH = 48
+
 function createEmbedMenuButton(): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
@@ -71,77 +69,37 @@ function createEmbedMenuButton(): HTMLButtonElement {
   return button
 }
 
-/**
- * The YouTube video saved in a mark's `snapshot` attr, or `null` to fetch it.
- */
 function getSavedYouTubeVideo(snapshot: object | null): YouTubeVideo | null {
   const saved = snapshot == null ? undefined : parsePostEmbedSnapshot(snapshot)
   return saved?.kind === 'youtube-video' ? saved.data : null
 }
 
-/**
- * Maps a markdown `src` to a displayable URL, or `undefined` to skip rendering
- * that image. May return a `Promise` when the answer needs data that is not
- * loaded yet: the image appears once it resolves, and a rejection or an
- * `undefined` result leaves the source without a preview.
- */
 export type ImageUrlResolver = (src: string) => string | undefined | Promise<string | undefined>
 
-/**
- * Options for {@link defineImage}.
- */
 export interface ImageOptions {
-  /**
-   * Map a markdown `src` to a displayable URL, or `undefined` to skip rendering
-   * that image. May return a `Promise`; while it is pending, an image whose
-   * `width` and `height` are both persisted shows a sized placeholder so the
-   * resolved image does not shift the layout. Defaults to
-   * `defaultResolveImageUrl`.
-   */
   resolveImageUrl?: ImageUrlResolver | undefined
-  /**
-   * Resolve the data behind an X post URL.
-   * When omitted, public posts use `defaultResolveXPost`.
-   */
   resolveXPost?: XPostResolver | undefined
-  /**
-   * Additional trusted protocols for X media URLs, such as `reflect-asset:`.
-   */
   mediaUrlProtocols?: string[] | undefined
-  /**
-   * Resolve the data behind a YouTube video URL, rendered as a
-   * `meowdown-embed-youtube` card. Defaults to `defaultResolveYouTubeVideo`,
-   * which reads YouTube's oEmbed endpoint.
-   */
   resolveYouTubeVideo?: YouTubeVideoResolver | undefined
 }
 
-/**
- * Show an `src` as-is when it is an http(s) URL, otherwise skip rendering it.
- */
 export function defaultResolveImageUrl(src: string): string | undefined {
   return /^https?:\/\//i.test(src) ? src : undefined
 }
 
-/**
- * Default cap on an image's displayed height in CSS pixels.
- */
-const MAX_DISPLAY_HEIGHT = 500
-
-/**
- * Write a persisted display size onto a resizable resizable root.
- */
 function applySize(root: HTMLElement, width: number | null, height: number | null): void {
-  if (width != null) root.setAttribute('data-width', String(Math.ceil(width)))
-  if (height != null) root.setAttribute('data-height', String(Math.ceil(height)))
+  if (width != null) {
+    const w = Math.ceil(width)
+    root.setAttribute('data-width', String(w))
+    root.style.width = `${w}px`
+  }
+  if (height != null) {
+    const h = Math.ceil(height)
+    root.setAttribute('data-height', String(h))
+    root.style.height = `${h}px`
+  }
 }
 
-/**
- * Write the display size onto the resizable root. Persisted dimensions win;
- * missing ones derive from the image's natural size (capping the height at
- * MAX_DISPLAY_HEIGHT, never upscaling). Before the image has loaded, only the
- * persisted dimensions are seeded; the load listener fills in the rest.
- */
 function applyImageDisplaySize(
   root: HTMLElement,
   image: HTMLImageElement,
@@ -163,23 +121,13 @@ function applyImageDisplaySize(
   applySize(root, displayWidth, displayHeight)
 }
 
-/**
- * Rewrite only the trailing magic comment of the image source at `range`,
- * merging `patch` into the existing metadata and leaving the `![alt](url)`
- * source untouched. The inline-mark plugin re-derives the `width`/`height`
- * attributes from the new text.
- */
 function rewriteMagicComment(
-  view: EditorView,
+  wg: Wordgard,
   range: { from: number; to: number },
   patch: MagicComment,
   addToHistory: boolean,
 ): void {
-  const current = view.state.doc.textBetween(range.from, range.to)
-
-  // Split the range into the `![alt](url)` source and its optional comment;
-  // positions in a textblock are 1:1 with characters, so `from + base.length` is
-  // exactly where the source ends and the comment begins.
+  const current = wg.state.doc.textContent({ from: range.from, to: range.to })
   const base = stripMagicComment(current)
   const commentFrom = range.from + base.length
   const currentComment = current.slice(base.length)
@@ -190,397 +138,394 @@ function rewriteMagicComment(
   })
   if (nextComment === currentComment) return
 
-  const transaction = view.state.tr.insertText(nextComment, commentFrom, range.to)
-  if (!addToHistory) transaction.setMeta('addToHistory', false)
-  view.dispatch(transaction)
+  wg.dispatch({
+    changes: { from: commentFrom, to: range.to, insert: textToInlineLeaves(nextComment) },
+    annotations: addToHistory ? undefined : Transaction.addToHistory.of(false),
+  })
 }
 
-/**
- * Persist a resized width and height into the trailing magic comment.
- */
 function commitImageSize(
-  view: EditorView,
-  content: HTMLElement,
+  wg: Wordgard,
+  sourceFrom: number,
   rawWidth: number,
   rawHeight: number,
 ): void {
-  const pos = view.posAtDOM(content, 0)
-  const range = getMarkRangeAt(view.state, pos, 'mdImage')
+  const range = getMarkRangeAt(wg.state, sourceFrom, 'mdImage')
   if (!range) return
-  const attrs = range.mark.attrs as MdImageAttrs
+  const attrs = range.mark.value as MdImageAttrs
 
   if (attrs.syntax === 'wikiEmbed') {
-    const current = view.state.doc.textBetween(range.from, range.to)
+    const current = wg.state.doc.textContent({ from: range.from, to: range.to })
     const target = attrs.wikiTarget || parseWikiEmbed(current).target
     if (!target) return
     const next = formatSizedWikiEmbed(target, rawWidth, rawHeight)
-    if (next !== current) view.dispatch(view.state.tr.insertText(next, range.from, range.to))
+    if (next !== current) {
+      wg.dispatch({ changes: { from: range.from, to: range.to, insert: textToInlineLeaves(next) } })
+    }
     return
   }
 
   rewriteMagicComment(
-    view,
+    wg,
     range,
     { width: Math.round(rawWidth), height: Math.round(rawHeight) },
     true,
   )
 }
 
-/**
- * Persist a resized width into the trailing magic comment. A card's height is
- * its content's, so any persisted height is dropped rather than carried over.
- */
-function commitEmbedWidth(view: EditorView, content: HTMLElement, rawWidth: number): void {
-  const pos = view.posAtDOM(content, 0)
-  const range = getMarkRangeAt(view.state, pos, 'mdImage')
+function commitEmbedWidth(wg: Wordgard, sourceFrom: number, rawWidth: number): void {
+  const range = getMarkRangeAt(wg.state, sourceFrom, 'mdImage')
   if (!range) return
-  rewriteMagicComment(view, range, { width: Math.round(rawWidth), height: undefined }, true)
+  rewriteMagicComment(wg, range, { width: Math.round(rawWidth), height: undefined }, true)
 }
 
-/**
- * Persist a resolved snapshot into the trailing magic comment. The whole
- * `![alt](src)<!-- ... -->` range is rewritten, not just the comment: the
- * transaction stays out of history, and undoing the edit that inserted the
- * image must delete the snapshot with it. prosemirror-history maps the
- * inverse deletion through this step, and a position at the end of a
- * replaced range maps to the end of the replacement, so the mapped deletion
- * covers the comment. An insertion at the range end would survive that undo
- * as an orphan comment rendered as plain text.
- */
 function commitSnapshot(
-  view: EditorView,
-  content: HTMLElement,
+  wg: Wordgard,
+  sourceFrom: number,
   src: string,
   snapshot: PostEmbedSnapshot,
 ): void {
-  const pos = view.posAtDOM(content, 0)
-  const range = getMarkRangeAt(view.state, pos, 'mdImage')
+  if (!wg.dom.isConnected) return
+  const range = getMarkRangeAt(wg.state, sourceFrom, 'mdImage')
   if (!range) return
-  const attrs = range.mark.attrs as MdImageAttrs
+  const attrs = range.mark.value as MdImageAttrs
   if (attrs.src !== src) return
 
-  const current = view.state.doc.textBetween(range.from, range.to)
+  const current = wg.state.doc.textContent({ from: range.from, to: range.to })
   const base = stripMagicComment(current)
   const comment = formatMagicComment({ ...parseMagicComment(current.slice(base.length)), snapshot })
   if (base + comment === current) return
 
-  view.dispatch(
-    view.state.tr.insertText(base + comment, range.from, range.to).setMeta('addToHistory', false),
+  wg.dispatch({
+    changes: { from: range.from, to: range.to, insert: textToInlineLeaves(base + comment) },
+    annotations: Transaction.addToHistory.of(false),
+  })
+}
+
+function attachResizeHandle(
+  root: HTMLElement,
+  keepAspectRatio: boolean,
+  onResizeEnd: (width: number, height: number) => void,
+): HTMLElement {
+  const handle = document.createElement('div')
+  handle.className = IMAGE_RESIZE_HANDLE_CLASS
+  handle.setAttribute('position', 'bottom-right')
+  handle.addEventListener('click', (event) => event.stopPropagation())
+
+  handle.addEventListener('pointerdown', (downEvent) => {
+    downEvent.preventDefault()
+    downEvent.stopPropagation()
+
+    const rect = root.getBoundingClientRect()
+    const startX = downEvent.clientX
+    const startWidth = rect.width || Number(root.getAttribute('data-width')) || 100
+    const startHeight = rect.height || Number(root.getAttribute('data-height')) || 100
+    const ratioAttr = Number(root.getAttribute('data-aspect-ratio'))
+    const ratio =
+      Number.isFinite(ratioAttr) && ratioAttr > 0
+        ? ratioAttr
+        : startHeight > 0
+          ? startWidth / startHeight
+          : 1
+
+    let nextWidth = startWidth
+    let nextHeight = startHeight
+    root.setAttribute('data-resizing', '')
+
+    const ownerDoc = root.ownerDocument
+    const onMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX
+      nextWidth = Math.max(MIN_RESIZE_WIDTH, Math.round(startWidth + dx))
+      nextHeight = keepAspectRatio ? Math.max(1, Math.round(nextWidth / ratio)) : startHeight
+      applySize(root, nextWidth, keepAspectRatio ? nextHeight : null)
+    }
+
+    const onUp = () => {
+      ownerDoc.removeEventListener('pointermove', onMove)
+      ownerDoc.removeEventListener('pointerup', onUp)
+      ownerDoc.removeEventListener('pointercancel', onUp)
+      root.removeAttribute('data-resizing')
+      onResizeEnd(nextWidth, nextHeight)
+    }
+
+    ownerDoc.addEventListener('pointermove', onMove)
+    ownerDoc.addEventListener('pointerup', onUp)
+    ownerDoc.addEventListener('pointercancel', onUp)
+  })
+
+  root.appendChild(handle)
+  return handle
+}
+
+interface ImageWidgetParam {
+  from: number
+  to: number
+  attrs: MdImageAttrs
+  options: ImageOptions
+}
+
+function sameImageAttrs(a: MdImageAttrs, b: MdImageAttrs): boolean {
+  return (
+    a.src === b.src &&
+    a.alt === b.alt &&
+    a.title === b.title &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.snapshot === b.snapshot &&
+    a.syntax === b.syntax &&
+    a.wikiTarget === b.wikiTarget
   )
 }
 
-class ImageMarkView implements MarkView {
-  readonly #dom: HTMLElement
-  readonly #contentDOM: HTMLElement
-  readonly #view: EditorView
-  #resolveImageUrl: ImageUrlResolver | undefined
-  #resolveXPost: XPostResolver
-  #mediaUrlProtocols: string[] | undefined
-  #resolveYouTubeVideo: YouTubeVideoResolver
-  #attrs: MdImageAttrs
-  #resizableRoot: HTMLElement | undefined
-  #image: HTMLImageElement | undefined
-  #youtube: YouTubeVideoElement | undefined
-  #destroyed = false
+function buildResizableImage(
+  wg: Wordgard,
+  param: ImageWidgetParam,
+  url: string | null,
+): { root: HTMLElement; attach: (resolvedUrl: string) => void } {
+  const { attrs, from } = param
+  const root = document.createElement('div')
+  root.className = IMAGE_RESIZABLE_CLASS
+  root.dataset.testid = 'image-resizable'
+  root.setAttribute('data-loading', '')
+  applySize(root, attrs.width, attrs.height)
 
-  constructor(mark: Mark, view: EditorView, options: ImageOptions) {
-    this.#attrs = mark.attrs as MdImageAttrs
-    this.#view = view
-    this.#resolveImageUrl = options.resolveImageUrl
-    this.#resolveXPost = options.resolveXPost ?? defaultResolveXPost
-    this.#mediaUrlProtocols = options.mediaUrlProtocols
-    this.#resolveYouTubeVideo = options.resolveYouTubeVideo ?? defaultResolveYouTubeVideo
+  attachResizeHandle(root, true, (nextWidth, nextHeight) => {
+    commitImageSize(wg, from, nextWidth, nextHeight)
+  })
 
-    this.#dom = document.createElement('span')
-    this.#dom.className = `${IMAGE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`
-
-    this.#contentDOM = document.createElement('span')
-    this.#contentDOM.className = `${IMAGE_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`
-    this.#contentDOM.dataset.testid = 'image-source'
-    for (const [name, value] of Object.entries(NON_PROSE_ATTRS)) {
-      this.#contentDOM.setAttribute(name, value)
-    }
-
-    this.#dom.appendChild(this.#contentDOM)
-    this.#mountPreview()
-  }
-
-  get dom(): HTMLElement {
-    return this.#dom
-  }
-
-  get contentDOM(): HTMLElement {
-    return this.#contentDOM
-  }
-
-  update(mark: Mark): boolean {
-    const next = mark.attrs as MdImageAttrs
-    const previous = this.#attrs
-    // False rebuilds the view from the constructor: a new src can change the
-    // preview shape.
-    if (next.src !== previous.src) return false
-    this.#attrs = next
-    // A new snapshot (usually the card persisting its first fetch) updates the
-    // card in place, so the wrapper and its menu button stay in the document.
-    if (this.#youtube && next.snapshot !== previous.snapshot) {
-      this.#youtube.data = getSavedYouTubeVideo(next.snapshot)
-    }
-    if (this.#image && next.alt !== previous.alt) {
-      this.#image.alt = next.alt
-    }
-    if (this.#resizableRoot && (next.width !== previous.width || next.height !== previous.height)) {
-      if (this.#image) {
-        applyImageDisplaySize(this.#resizableRoot, this.#image, next.width, next.height)
-      } else {
-        applySize(this.#resizableRoot, next.width, next.height)
-      }
-    }
-    return true
-  }
-
-  ignoreMutation(mutation: ViewMutationRecord): boolean {
-    return !this.#contentDOM.contains(mutation.target)
-  }
-
-  destroy(): void {
-    this.#destroyed = true
-  }
-
-  /**
-   * Mount the inline preview for the image `src`, if any: a post-embed card, a
-   * resizable `<img>`, or, while an asynchronous resolver is pending and the
-   * size is persisted, an empty box of that size that the image later fills.
-   */
-  #mountPreview(): void {
-    const { src } = this.#attrs
-    const kind = matchEmbed(src)
-    if (kind) {
-      const wrapper = this.#createWrapper()
-      wrapper.dataset.testid = `${kind}-embed`
-      wrapper.dataset.postEmbed = kind
-      wrapper.appendChild(this.#buildPostEmbed(kind, src))
-      wrapper.appendChild(createEmbedMenuButton())
-      this.#insertPreview(wrapper)
-      return
-    }
-
-    const resolved = (this.#resolveImageUrl ?? defaultResolveImageUrl)(src)
-    if (resolved instanceof Promise) {
-      // Only a fully persisted size can reserve the box; a lone width cannot
-      // tell the height before the image loads.
-      const placeholder = this.#hasPersistedSize() ? this.#renderImage(null) : undefined
-      if (placeholder) this.#insertPreview(placeholder)
-      void resolved.then(
-        (url) => this.#settle(placeholder, url),
-        () => this.#settle(placeholder, undefined),
-      )
-      return
-    }
-    if (resolved) this.#insertPreview(this.#renderImage(resolved))
-  }
-
-  #hasPersistedSize(): boolean {
-    return this.#attrs.width != null && this.#attrs.height != null
-  }
-
-  /**
-   * Apply a resolver's asynchronous answer: fill the placeholder with the
-   * image, mount the image from scratch, or drop the placeholder when there is
-   * nothing to show. A view destroyed in the meantime (its `src` changed, or it
-   * left the document) ignores the answer.
-   */
-  #settle(placeholder: HTMLElement | undefined, url: string | undefined): void {
-    if (this.#destroyed) return
-    if (!url) {
-      placeholder?.remove()
-      this.#resizableRoot = undefined
-      return
-    }
-    if (placeholder && this.#resizableRoot) {
-      this.#attachImage(this.#resizableRoot, url)
-    } else {
-      this.#insertPreview(this.#renderImage(url))
-    }
-  }
-
-  #createWrapper(): HTMLElement {
-    const wrapper = document.createElement('span')
-    wrapper.className = `${IMAGE_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`
-    return wrapper
-  }
-
-  /**
-   * Insert a preview in front of the source text.
-   */
-  #insertPreview(preview: HTMLElement): void {
-    preview.contentEditable = 'false'
-    this.#dom.insertBefore(preview, this.#contentDOM)
-  }
-
-  /**
-   * The resizable image preview. `null` builds the sized box without its
-   * `<img>`, for an asynchronous resolver to fill through `#attachImage`.
-   */
-  #renderImage(url: string | null): HTMLElement {
-    const wrapper = this.#createWrapper()
-    wrapper.dataset.testid = 'image-preview'
-    wrapper.appendChild(this.#buildResizableImage(url))
-    wrapper.appendChild(createEmbedMenuButton())
-    return wrapper
-  }
-
-  /**
-   * Resolve X cards from their URL; YouTube cards may reuse a saved snapshot.
-   */
-  #buildPostEmbed(kind: EmbedKind, src: string): HTMLElement {
-    if (kind === 'x-post') {
-      registerXPost()
-      const element = document.createElement('meowdown-embed-x')
-      element.mediaUrlProtocols = this.#mediaUrlProtocols ?? null
-      element.resolver = this.#resolveXPost
-      element.url = src
-      return element
-    }
-    if (kind === 'youtube-video') {
-      registerYouTubeVideo()
-      const element = document.createElement('meowdown-embed-youtube')
-      element.playback = 'inline'
-      element.data = getSavedYouTubeVideo(this.#attrs.snapshot)
-      element.resolver = this.#persisting(kind, this.#resolveYouTubeVideo)
-      element.url = src
-      this.#youtube = element
-      return this.#buildResizableVideo(element)
-    }
-    throw new Error(`Unexpected embed kind ${kind satisfies never}`)
-  }
-
-  /**
-   * Wrap a resolver so its first valid answer is persisted under `kind`.
-   * post-embed only calls it while `data` is null, and logs a rejection
-   * itself.
-   */
-  #persisting<T extends XPost | YouTubeVideo>(kind: EmbedKind, resolver: Resolver<T>): Resolver<T> {
-    return (url) => {
-      const result = resolver(url)
-      void Promise.resolve(result).then((value) => {
-        if (this.#destroyed || value == null) return
-        const snapshot = parsePostEmbedSnapshot({ kind, data: value })
-        if (snapshot) commitSnapshot(this.#view, this.#contentDOM, url, snapshot)
-      }, noop)
-      return result
-    }
-  }
-
-  /**
-   * A resizable video card: the same resizable web component as images, but
-   * only the dragged width is persisted, as `<!-- {"width":N} -->`; the card
-   * keeps its content height.
-   */
-  #buildResizableVideo(element: HTMLElement): HTMLElement {
-    registerResizableRootElement()
-    registerResizableHandleElement()
-
-    const root = document.createElement('prosekit-resizable-root')
-    root.className = EMBED_RESIZABLE_CLASS
-    root.dataset.testid = 'embed-resizable'
-    applySize(root, this.#attrs.width, null)
-    root.appendChild(element)
-
-    const handle = document.createElement('prosekit-resizable-handle')
-    handle.className = IMAGE_RESIZE_HANDLE_CLASS
-    handle.setAttribute('position', 'bottom-right')
-    // A click (no drag) on the handle must not bubble to the image-click handler.
-    handle.addEventListener('click', (event) => event.stopPropagation())
-    root.appendChild(handle)
-
-    root.addEventListener('resizeEnd', (event) => {
-      commitEmbedWidth(this.#view, this.#contentDOM, (event as ResizeEndEvent).detail.width)
-    })
-
-    this.#resizableRoot = root
-    return root
-  }
-
-  /**
-   * A resizable `<img>`: ProseKit's resizable web component wrapping the image,
-   * plus a drag handle. Releasing a drag writes the new width and height into
-   * the markdown source as a `<!-- {"width":N,"height":M} -->` comment, which
-   * the inline-mark plugin re-derives back into the mark's `width`/`height`
-   * attributes.
-   */
-  #buildResizableImage(url: string | null): HTMLElement {
-    registerResizableRootElement()
-    registerResizableHandleElement()
-
-    const root = document.createElement('prosekit-resizable-root')
-    root.className = IMAGE_RESIZABLE_CLASS
-    root.dataset.testid = 'image-resizable'
-    // Show a placeholder background until the image paints, so a freshly dropped,
-    // not-yet-loaded image still fills a visible box. Removed on load/error.
-    root.setAttribute('data-loading', '')
-    // A persisted size is known up front, so seed both dimensions before the
-    // image loads (or before there is an image at all). This gives the box its
-    // final dimensions immediately, with no layout shift when the natural size
-    // arrives.
-    applySize(root, this.#attrs.width, this.#attrs.height)
-
-    const handle = document.createElement('prosekit-resizable-handle')
-    handle.className = IMAGE_RESIZE_HANDLE_CLASS
-    handle.setAttribute('position', 'bottom-right')
-    // A click (no drag) on the handle must not bubble to the image-click handler.
-    handle.addEventListener('click', (event) => event.stopPropagation())
-    root.appendChild(handle)
-
-    root.addEventListener('resizeEnd', (event) => {
-      const { width: nextWidth, height: nextHeight } = (event as ResizeEndEvent).detail
-      commitImageSize(this.#view, this.#contentDOM, nextWidth, nextHeight)
-    })
-
-    this.#resizableRoot = root
-    if (url != null) this.#attachImage(root, url)
-    return root
-  }
-
-  /**
-   * Put the `<img>` for `url` into a resizable root built by
-   * `#buildResizableImage`, in front of its handle.
-   */
-  #attachImage(root: HTMLElement, url: string): void {
+  const attach = (resolvedUrl: string) => {
     const image = document.createElement('img')
-    image.src = url
-    image.alt = this.#attrs.alt
+    image.src = resolvedUrl
+    image.alt = attrs.alt
     image.draggable = false
-    applyImageDisplaySize(root, image, this.#attrs.width, this.#attrs.height)
+    applyImageDisplaySize(root, image, attrs.width, attrs.height)
     image.addEventListener('load', () => {
       root.removeAttribute('data-loading')
       const ratio = image.naturalWidth / image.naturalHeight
       if (!Number.isFinite(ratio) || ratio <= 0) return
       root.setAttribute('data-aspect-ratio', String(ratio))
-      // Reread the attrs: an update() may have landed while the image was loading.
-      applyImageDisplaySize(root, image, this.#attrs.width, this.#attrs.height)
+      applyImageDisplaySize(root, image, attrs.width, attrs.height)
     })
     image.addEventListener('error', () => {
       root.removeAttribute('data-loading')
     })
     root.prepend(image)
-    this.#image = image
   }
+
+  if (url != null) attach(url)
+  return { root, attach }
 }
 
-/**
- * Inline image/embed rendering: a mark view on the `mdImage` mark. Images
- * render in place from their literal Markdown source. Drag a rendered image's
- * corner handle to write the size back into the source as a trailing comment,
- * `![alt](src)<!-- {"width":320,"height":240} -->`, which round-trips as
- * plain Markdown.
- */
+function buildResizableVideo(
+  wg: Wordgard,
+  param: ImageWidgetParam,
+  element: HTMLElement,
+): HTMLElement {
+  const root = document.createElement('div')
+  root.className = EMBED_RESIZABLE_CLASS
+  root.dataset.testid = 'embed-resizable'
+  applySize(root, param.attrs.width, null)
+  root.appendChild(element)
+
+  attachResizeHandle(root, false, (nextWidth) => {
+    commitEmbedWidth(wg, param.from, nextWidth)
+  })
+
+  return root
+}
+
+const ImageWidget = Widget.define<ImageWidgetParam>(
+  guardWidgetSpec({
+    eq: (a, b) =>
+      a.from === b.from &&
+      a.to === b.to &&
+      sameImageAttrs(a.attrs, b.attrs) &&
+      a.options.resolveImageUrl === b.options.resolveImageUrl &&
+      a.options.resolveXPost === b.options.resolveXPost &&
+      a.options.resolveYouTubeVideo === b.options.resolveYouTubeVideo &&
+      a.options.mediaUrlProtocols === b.options.mediaUrlProtocols,
+    render: (param, wg) => {
+      const { attrs, options, from, to } = param
+      const { src } = attrs
+
+      const wrapper = document.createElement('span')
+      wrapper.className = `${IMAGE_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS} ${IMAGE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`
+      wrapper.contentEditable = 'false'
+      wrapper.style.userSelect = 'none'
+      wrapper.style.webkitUserSelect = 'none'
+      wrapper.dataset.sourceFrom = String(from)
+      wrapper.dataset.sourceTo = String(to)
+
+      const kind = matchEmbed(src)
+      if (kind) {
+        wrapper.dataset.testid = `${kind}-embed`
+        wrapper.dataset.postEmbed = kind
+
+        if (kind === 'x-post') {
+          registerXPost()
+          const element = document.createElement('meowdown-embed-x')
+          element.mediaUrlProtocols = options.mediaUrlProtocols ?? null
+          element.resolver = options.resolveXPost ?? defaultResolveXPost
+          element.url = src
+          wrapper.appendChild(element)
+        } else if (kind === 'youtube-video') {
+          registerYouTubeVideo()
+          const element = document.createElement('meowdown-embed-youtube') as YouTubeVideoElement
+          element.playback = 'inline'
+          element.data = getSavedYouTubeVideo(attrs.snapshot)
+          const baseResolver = options.resolveYouTubeVideo ?? defaultResolveYouTubeVideo
+          const persistingResolver: Resolver<YouTubeVideo> = (url) => {
+            const result = baseResolver(url)
+            void Promise.resolve(result).then((value) => {
+              if (!wrapper.isConnected || value == null) return
+              const snapshot = parsePostEmbedSnapshot({ kind, data: value })
+              if (snapshot) commitSnapshot(wg, from, url, snapshot)
+            }, noop)
+            return result
+          }
+          element.resolver = persistingResolver
+          element.url = src
+          wrapper.appendChild(buildResizableVideo(wg, param, element))
+        }
+
+        wrapper.appendChild(createEmbedMenuButton())
+        return wrapper
+      }
+
+      const resolved = (options.resolveImageUrl ?? defaultResolveImageUrl)(src)
+      if (resolved instanceof Promise) {
+        wrapper.dataset.testid = 'image-preview'
+        const hasSize = attrs.width != null && attrs.height != null
+        const placeholder = hasSize ? buildResizableImage(wg, param, null) : undefined
+        if (placeholder) {
+          wrapper.appendChild(placeholder.root)
+          wrapper.appendChild(createEmbedMenuButton())
+        } else {
+          wrapper.hidden = true
+        }
+        void resolved.then(
+          (url) => {
+            if (!wrapper.isConnected) return
+            if (!url) {
+              placeholder?.root.remove()
+              wrapper.hidden = true
+              return
+            }
+            wrapper.hidden = false
+            if (placeholder) {
+              placeholder.attach(url)
+            } else {
+              const built = buildResizableImage(wg, param, url)
+              wrapper.appendChild(built.root)
+              wrapper.appendChild(createEmbedMenuButton())
+            }
+          },
+          () => {
+            if (!wrapper.isConnected) return
+            placeholder?.root.remove()
+            wrapper.hidden = true
+          },
+        )
+        return wrapper
+      }
+
+      if (resolved) {
+        wrapper.dataset.testid = 'image-preview'
+        const built = buildResizableImage(wg, param, resolved)
+        wrapper.appendChild(built.root)
+        wrapper.appendChild(createEmbedMenuButton())
+      } else {
+        wrapper.hidden = true
+      }
+
+      return wrapper
+    },
+  }),
+)
+
+function buildImageDecorations(doc: Plot.Doc, options: ImageOptions): Decoration.Point.Set {
+  const points: Array<[Decoration.Point, number]> = []
+
+  doc.iterate(0, doc.length, (node, pos) => {
+    if (!node.isPlot || !node.isTextblock) return
+    if (node.type.hasRole(Node.Role.Code)) return false
+
+    let offset = pos + 1
+    let runFrom = -1
+    let runTo = -1
+    let runMark: Mark<MdImageAttrs> | null = null
+    let runPack: Mark | null = null
+
+    const flush = () => {
+      if (runMark != null && runFrom >= 0 && runTo > runFrom) {
+        const widget = ImageWidget.of({
+          from: runFrom,
+          to: runTo,
+          attrs: runMark.value,
+          options,
+        })
+        points.push([Decoration.Point.widget(widget, { side: 1 }), runTo])
+      }
+      runFrom = -1
+      runTo = -1
+      runMark = null
+      runPack = null
+    }
+
+    for (const child of node.content) {
+      const len = child.length
+      if (isTextLeaf(child)) {
+        const mark = MdImage.isInSet(child.marks)
+        const pack = MdPack.isInSet(child.marks)
+        if (mark != null) {
+          const sameUnit =
+            runMark != null &&
+            ((pack != null && runPack != null && pack.eq(runPack)) ||
+              (pack == null && runPack == null && mark.eq(runMark)))
+          if (sameUnit) {
+            runTo = offset + len
+          } else {
+            flush()
+            runFrom = offset
+            runTo = offset + len
+            runMark = mark
+            runPack = pack
+          }
+        } else {
+          flush()
+        }
+      } else {
+        flush()
+      }
+      offset += len
+    }
+    flush()
+    return false
+  })
+
+  return points.length === 0 ? Decoration.Point.none : Decoration.Point.set(points)
+}
+
 export function defineImage(
-  getOptions?: (state: EditorState) => ImageOptions | undefined,
-): PlainExtension {
-  return defineMarkView({
-    name: 'mdImage' satisfies MarkName,
-    constructor: guardMarkView(
-      (mark, view) => new ImageMarkView(mark, view, getOptions?.(view.state) ?? {}),
+  getOptions?: (state: GardState) => ImageOptions | undefined,
+): GardState.Extension {
+  const field = GardState.Field.define<Decoration.Point.Set>({
+    name: 'meowdown-image-decorations',
+    create: (state) => buildImageDecorations(state.doc, getOptions?.(state) ?? {}),
+    update: (value, tr) => {
+      const configChanged = tr.effects.some((effect) => effect.is(updateEditorConfigEffect))
+      if (!tr.docChanged && !configChanged) return value
+      return buildImageDecorations(tr.newDoc, getOptions?.(tr.state) ?? {})
+    },
+  })
+
+  return [
+    field,
+    Decoration.Point.source.of(
+      guardDecorations(
+        (state) => state.field(field, false) ?? Decoration.Point.none,
+        Decoration.Point.none,
+      ),
     ),
-  }) as PlainExtension
+  ]
 }

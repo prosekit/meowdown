@@ -1,28 +1,16 @@
-import { definePlugin, Priority, withPriority, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
+
+import { Priority, union, withPriority } from '../editor.ts'
+import { textToInlineLeaves } from '../schema/index.ts'
 
 export type FilePasteHandler = (file: File) => string | undefined | Promise<string | undefined>
 export type FileSaveErrorHandler = (error: unknown, file: File) => void
 
-const filePasteKey = new PluginKey('file-paste')
-
 const IMAGE_FILE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp'])
 
-/**
- * Options for {@link defineFilePaste}.
- */
 export interface FilePasteOptions {
-  /**
-   * Persist a pasted/dropped file and return its markdown destination, or
-   * `undefined` to decline (nothing is inserted, but the event is consumed).
-   * An image (`image/*` MIME type or a recognized image filename extension)
-   * inserts `![](src)`; any other file inserts a `[name](src)` link.
-   */
   onFilePaste?: FilePasteHandler | undefined
-  /**
-   * Called when persisting a pasted/dropped file throws. Defaults to `console.error`.
-   */
   onFileSaveError?: FileSaveErrorHandler | undefined
 }
 
@@ -36,13 +24,6 @@ function isImageFile(file: { name: string; type?: string }): boolean {
   return IMAGE_FILE_EXTENSIONS.has(extension)
 }
 
-/**
- * The markdown a saved file becomes: `![](destination)` for an image (a
- * `type` starting with `image/` or a recognized image filename extension), a
- * `[name](destination)` link otherwise, with `\`, `[`, and `]` escaped in the
- * name. Exported so a host command that inserts file links itself (e.g. an
- * attach-file picker) produces markdown byte-identical to a paste/drop.
- */
 export function buildFileMarkdown(
   file: { name: string; type?: string | undefined },
   destination: string,
@@ -52,11 +33,6 @@ export function buildFileMarkdown(
     : `[${escapeLinkText(file.name)}](${destination})`
 }
 
-/**
- * The files a configured `onFilePaste` can take, in DataTransfer order.
- * Without a handler no file is taken, so the event is not consumed and the
- * browser's default handling stays in charge.
- */
 function takePastedFiles(data: DataTransfer | null, options: FilePasteOptions): File[] {
   if (!data || !options.onFilePaste) return []
   return Array.from(data.files)
@@ -66,15 +42,12 @@ const defaultOnFileSaveError: FileSaveErrorHandler = (error) => {
   console.error('[meowdown] failed to save pasted file:', error)
 }
 
-/**
- * Escape `\`, `[`, and `]` so a filename stays inside its `[text]` label.
- */
 function escapeLinkText(name: string): string {
   return name.replaceAll(/[\\[\]]/g, String.raw`\$&`)
 }
 
 async function insertSavedFiles(
-  view: EditorView,
+  wg: Wordgard,
   files: File[],
   options: FilePasteOptions,
   at?: number,
@@ -92,57 +65,46 @@ async function insertSavedFiles(
       onSaveError(error, file)
       continue
     }
-    if (!saved || view.isDestroyed) continue
+    if (!saved || !wg.dom.isConnected) continue
     const link = buildFileMarkdown(file, saved)
-    // Each link after the first starts its own line. `\n` is a soft break in
-    // this schema (paragraphs are `whitespace: 'pre'`) and serializes as a
-    // literal newline, so the links round-trip one per line.
     const markdown = insertedAny ? `\n${link}` : link
-    const transaction =
-      position == null
-        ? view.state.tr.insertText(markdown)
-        : view.state.tr.insertText(markdown, position)
-    view.dispatch(transaction)
+    if (position == null) {
+      const { from, to } = wg.state.selection
+      wg.dispatch({
+        changes: { from, to, insert: textToInlineLeaves(markdown) },
+        scrollIntoView: true,
+      })
+    } else {
+      wg.dispatch({
+        changes: { from: position, to: position, insert: textToInlineLeaves(markdown) },
+        scrollIntoView: true,
+      })
+      position += markdown.length
+    }
     insertedAny = true
-    // Chain later drops after the one just inserted.
-    if (position != null) position += markdown.length
   }
 }
 
-function createFilePastePlugin(
-  getOptions?: (state: EditorState) => FilePasteOptions | undefined,
-): Plugin {
-  return new Plugin({
-    key: filePasteKey,
-    props: {
-      handlePaste: (view, event) => {
-        const currentOptions = getOptions?.(view.state) ?? {}
+export function defineFilePaste(
+  getOptions?: (state: GardState) => FilePasteOptions | undefined,
+): GardState.Extension {
+  return withPriority(
+    union(
+      Wordgard.pasteHandler.of((wg, event) => {
+        const currentOptions = getOptions?.(wg.state) ?? {}
         const files = takePastedFiles(event.clipboardData, currentOptions)
         if (files.length === 0) return false
-        void insertSavedFiles(view, files, currentOptions)
+        void insertSavedFiles(wg, files, currentOptions)
         return true
-      },
-      handleDrop: (view, event) => {
-        const currentOptions = getOptions?.(view.state) ?? {}
+      }),
+      Wordgard.dropHandler.of((wg, event, pos) => {
+        const currentOptions = getOptions?.(wg.state) ?? {}
         const files = takePastedFiles(event.dataTransfer, currentOptions)
         if (files.length === 0) return false
-        const drop = view.posAtCoords({ left: event.clientX, top: event.clientY })
-        void insertSavedFiles(view, files, currentOptions, drop?.pos)
+        void insertSavedFiles(wg, files, currentOptions, pos)
         return true
-      },
-    },
-  })
-}
-
-/**
- * Persist pasted/dropped files via `onFilePaste` and insert the returned
- * markdown destination: `![](src)` for an image, a `[name](src)` link for any
- * other file. Multiple files insert one link per line, in DataTransfer order.
- */
-export function defineFilePaste(
-  getOptions?: (state: EditorState) => FilePasteOptions | undefined,
-): PlainExtension {
-  // High priority so the drop/paste handler runs before ProseKit's
-  // drop-indicator plugin.
-  return withPriority(definePlugin(createFilePastePlugin(getOptions)), Priority.high)
+      }),
+    ),
+    Priority.high,
+  )
 }
