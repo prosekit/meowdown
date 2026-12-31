@@ -215,6 +215,21 @@ function wrapSelection(children: GardNode[], context: readonly Plot.Tag[]) {
   return documentSchema.doc(children)
 }
 
+export function getSelectedText(state: GardState) {
+  if (state.selection.empty) return ''
+  const slice = state.selection.toSlice(state.doc)
+  if (
+    state.sel.from.textblockParent?.node &&
+    state.sel.from.textblockParent.before === state.sel.to.textblockParent?.before
+  )
+    return slice.textContent()
+  try {
+    return docToMarkdown(closeSlice(slice)).replace(/\n+$/, '')
+  } catch {
+    return slice.textContent({ blockSeparator: '\n\n' })
+  }
+}
+
 export function serializeClipboardSlice(slice: Slice, options: InlineOptions = {}) {
   const doc = closeSlice(slice)
   const root = document.createElement('div')

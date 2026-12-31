@@ -15,7 +15,7 @@ import { history } from 'wordgard/history'
 import { GardSelection, GardState } from 'wordgard/state'
 
 import { defineBlocks } from './wordgard/blocks.ts'
-import { defineClipboard } from './wordgard/clipboard.ts'
+import { defineClipboard, getSelectedText } from './wordgard/clipboard.ts'
 import { codeEditing } from './wordgard/code.ts'
 import {
   markdownToDoc,
@@ -332,7 +332,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
         scrollIntoView: true,
       })
     },
-    getSelectedText: () => editor.state.selection.toSlice(editor.state.doc).textContent(),
+    getSelectedText: () => getSelectedText(editor.state),
     focus: () => editor.focus(),
     scrollIntoView: () => editor.dispatch({ scrollIntoView: true }),
     isAtTextblockBoundary(direction: 'up' | 'down' | 'left' | 'right' | 'forward' | 'backward') {

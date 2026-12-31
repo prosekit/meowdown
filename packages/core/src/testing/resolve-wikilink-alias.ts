@@ -1,4 +1,4 @@
-import type { WikilinkResolver } from '../extensions/wikilink.ts'
+import type { WikilinkResolver } from '../wordgard/inline-parser.ts'
 
 /**
  * A host resolver that splits `[[target|alias]]` into its target and label.

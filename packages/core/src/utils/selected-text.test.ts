@@ -1,46 +1,40 @@
 import { describe, expect, it } from 'vitest'
+import { GardState } from 'wordgard/state'
 
-import { setupHeadlessFixture } from '../testing/headless.ts'
+import { getSelectedText } from '../wordgard/clipboard.ts'
+import { markdownToDoc } from '../wordgard/converters.ts'
+import { schema } from '../wordgard/schema.ts'
 
-import { getSelectedText } from './selected-text.ts'
+function selection(markdown: string) {
+  const doc = markdownToDoc(markdown.replaceAll(/<[ab]>/g, ''))
+  let anchor = 0,
+    head = 0
+  markdownToDoc(markdown).iterate((node, pos) => {
+    if (!node.isPlot || !node.isTextblock) return
+    const text = node.textContent()
+    if (text.includes('<a>')) anchor = pos + 1 + text.indexOf('<a>')
+    if (text.includes('<b>')) head = pos + 1 + text.indexOf('<b>') - 3
+    return false
+  })
+  return GardState.create({ doc, config: schema, selection: { anchor, head } })
+}
 
 describe('getSelectedText', () => {
   it('returns bare text for a selection inside one textblock', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('say <a>hello **bold**<b> end')))
-    expect(getSelectedText(fixture.state)).toBe('hello **bold**')
+    expect(getSelectedText(selection('say <a>hello **bold**<b> end'))).toBe('hello **bold**')
   })
 
   it('returns an empty string for an empty selection', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('say <a><b>hello')))
-    expect(getSelectedText(fixture.state)).toBe('')
+    expect(getSelectedText(selection('say <a><b>hello'))).toBe('')
   })
 
   it('keeps block markers for a multi-block selection', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.heading({ level: 2 }, '<a>Title'),
-        n.list({ kind: 'bullet' }, n.paragraph('one')),
-        n.list({ kind: 'bullet' }, n.paragraph('two<b>')),
-      ),
+    expect(getSelectedText(selection('## <a>Title\n\n- one\n- two<b>'))).toBe(
+      '## Title\n\n- one\n- two',
     )
-    expect(getSelectedText(fixture.state)).toBe('## Title\n\n- one\n- two')
   })
 
   it('keeps list markers when the selection spans list items partially', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list({ kind: 'bullet' }, n.paragraph('first <a>item')),
-        n.list({ kind: 'bullet' }, n.paragraph('second<b> item')),
-      ),
-    )
-    expect(getSelectedText(fixture.state)).toBe('- item\n- second')
+    expect(getSelectedText(selection('- first <a>item\n- second<b> item'))).toBe('- item\n- second')
   })
 })
