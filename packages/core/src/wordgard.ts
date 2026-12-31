@@ -434,7 +434,11 @@ export {
   Fence,
   documentSchema,
 } from './wordgard/schema.ts'
-export { references, collectReferenceDefinitions } from './wordgard/references.ts'
+export {
+  references,
+  collectReferenceDefinitions,
+  isReferenceDefinitionNode,
+} from './wordgard/references.ts'
 export * from './wordgard/code-view.ts'
 export { defaultResolveImageUrl } from './wordgard/media.ts'
 export {

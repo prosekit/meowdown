@@ -1,4 +1,4 @@
-import type { Plot } from 'wordgard/doc'
+import type { Node, Plot } from 'wordgard/doc'
 import type { Transaction } from 'wordgard/state'
 
 import {
@@ -22,6 +22,14 @@ function definitionFor(node: Plot) {
   return value
 }
 
+export function isReferenceDefinitionNode(node: Node, parent: Node | null, index: number) {
+  if (!node.isPlot || node.type !== Paragraph.type) return false
+  if (parent?.type === BlockCell.type || parent?.type === BlockHeaderCell.type) return false
+  if (index === 0 && parent?.isPlot && parent.tag.is(ListItem) && parent.tag.param.kind === 'task')
+    return false
+  return definitionFor(node) !== null
+}
+
 export function collectReferenceDefinitions(doc: Plot.Doc) {
   const nodes = new Set<Plot>()
   const result = new Map<string, ReferenceDefinition>()
@@ -29,7 +37,7 @@ export function collectReferenceDefinitions(doc: Plot.Doc) {
     if (!node.isPlot) return
     if (node.type === BlockCell.type || node.type === BlockHeaderCell.type) return false
     if (node.type !== Paragraph.type) return
-    if (index === 0 && parent?.tag.is(ListItem) && parent.tag.param.kind === 'task') return false
+    if (!isReferenceDefinitionNode(node, parent, index)) return false
     const definition = definitionFor(node)
     if (definition) nodes.add(node)
     if (definition && !result.has(definition.key)) result.set(definition.key, definition)
