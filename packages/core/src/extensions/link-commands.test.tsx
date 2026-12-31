@@ -1,10 +1,12 @@
 import type { EditorState } from '@prosekit/pm/state'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 
 import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { getLinkUnitAt } from './get-link-unit-at.ts'
+import { defineLinkEditKeymap, type LinkEditHandler } from './link-commands.ts'
 
 describe('insertLink', () => {
   it('wraps the selection as a link', () => {
@@ -228,5 +230,22 @@ describe('removeLink', () => {
 
     expect(editor.commands.removeLink()).toBe(false)
     expect(fixture.doc.textContent).toContain('[Docs][doc]')
+  })
+})
+
+describe('defineLinkEditKeymap', () => {
+  it('Mod-k in a link selects the whole link and reports it', async () => {
+    const onLinkEdit = vi.fn<LinkEditHandler>()
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    editor.use(defineLinkEditKeymap(onLinkEdit))
+    fixture.set(n.doc(n.paragraph('see [do<a>cs](https://example.com) now')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
+    expect(onLinkEdit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ from: 5, to: 32, text: 'docs' }),
+    )
+    expect(onLinkEdit.mock.calls[0][0].link?.href).toBe('https://example.com')
+    expect(fixture.selectionSnapshot).toBe('see ❰[docs](https://example.com)❱ now')
   })
 })

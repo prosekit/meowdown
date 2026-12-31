@@ -98,6 +98,15 @@ describe('defineWikilinkTrigger', () => {
     expect(fixture.selectionSnapshot).toBe('Cat [[┃')
   })
 
+  it('Mod-Shift-k inserts an open wikilink inside a word', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat na<a>ps')))
+    fixture.view.focus()
+    await pressModShiftK()
+    expect(fixture.selectionSnapshot).toBe('Cat na[[┃ps')
+  })
+
   it('Mod-Shift-k wraps a selection like the bracket does', async () => {
     using fixture = setup()
     const { n } = fixture
@@ -159,5 +168,27 @@ describe('defineWikilinkTrigger', () => {
 
     expect(fixture.selectionSnapshot).toBe('[[C┃at')
     expect(matches).toEqual([])
+  })
+})
+
+describe('wikilinkEnabled', () => {
+  it('turns off the bracket trigger and Mod-Shift-k', async () => {
+    using fixture = setupFixture({ extensionOptions: { wikilinkEnabled: false } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat <a>naps<b>')))
+    fixture.view.focus()
+    await pressModShiftK()
+    expect(fixture.selectionSnapshot).toBe('Cat ❰naps❱')
+    await pressBracket()
+    expect(fixture.selectionSnapshot).toBe('Cat [┃')
+  })
+
+  it('turns on the bracket trigger', async () => {
+    using fixture = setupFixture({ extensionOptions: { wikilinkEnabled: true } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('Cat <a>naps<b>')))
+    fixture.view.focus()
+    await pressBracket()
+    expect(fixture.selectionSnapshot).toBe('Cat [[naps┃')
   })
 })
