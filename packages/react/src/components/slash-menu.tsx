@@ -1,23 +1,13 @@
 import {
   buildFileMarkdown,
   isSelectionInTableCell,
-  type EditorExtension,
   type FilePasteOptions,
   type FileSaveErrorHandler,
   type TypedEditor,
 } from '@meowdown/core'
-import { canUseRegexLookbehind } from '@prosekit/core'
-import { useEditor, useEditorDerivedValue } from '@prosekit/react'
-import {
-  AutocompleteEmpty,
-  AutocompleteItem,
-  AutocompletePopup,
-  AutocompletePositioner,
-  AutocompleteRoot,
-} from '@prosekit/react/autocomplete'
+import { supportsRegexLookbehind } from '@ocavue/utils'
 import {
   memo,
-  use,
   useCallback,
   useEffect,
   useRef,
@@ -26,18 +16,29 @@ import {
   type ReactElement,
 } from 'react'
 
+import { useEditor, useEditorDerivedValue } from '../hooks/use-editor.tsx'
 import { formatNowTime, type TimeFormat } from '../utils/date-format.ts'
 
 import styles from './autocomplete-menu.module.css'
-import { CollisionBoundaryContext, toFloatingBoundary } from './collision-boundary.ts'
+import {
+  AutocompleteEmpty,
+  AutocompleteItem,
+  AutocompletePopup,
+  useAutocompleteState,
+} from './autocomplete-popup.tsx'
+import { AutocompleteStore } from './autocomplete-store.ts'
 import type { SlashMenuItem, SlashMenuSearchHandler } from './types.ts'
 
 // Match inputs like "/", "/table", "/heading 1" etc. Do not match "/ heading"
 // or "//", so double-slash text like "Name // Table" never runs a command.
 const regex = new RegExp(
-  (canUseRegexLookbehind() ? String.raw`(?<!\S)` : '') + String.raw`\/(?!\/)(\S.*)?$`,
+  (supportsRegexLookbehind() ? String.raw`(?<!\S)` : '') + String.raw`\/(?!\/)(\S.*)?$`,
   'u',
 )
+
+function createStore(): AutocompleteStore {
+  return new AutocompleteStore({ regex })
+}
 
 const defaultOnFileSaveError: FileSaveErrorHandler = (error) => {
   console.error('[meowdown] failed to save attached file:', error)
@@ -53,11 +54,7 @@ interface SlashMenuItemProps {
 
 function SlashMenuItem({ label, keywords, detail, kbd, onSelect }: SlashMenuItemProps) {
   return (
-    <AutocompleteItem
-      value={[label, ...(keywords ?? [])].join(' ')}
-      className={styles.Item}
-      onSelect={onSelect}
-    >
+    <AutocompleteItem value={[label, ...(keywords ?? [])].join(' ')} onSelect={onSelect}>
       <span className={detail ? styles.Label : undefined}>{label}</span>
       {detail ? <span className={styles.Detail}>{detail}</span> : null}
       {kbd && <kbd>{kbd}</kbd>}
@@ -212,12 +209,11 @@ export function SlashMenu({
   onFilePaste,
   onFileSaveError,
 }: SlashMenuProps): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const collisionBoundary = use(CollisionBoundaryContext)
+  const editor = useEditor()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const [store] = useState(createStore)
+  const { open, query } = useAutocompleteState(store)
   const [hostItems, setHostItems] = useState<SlashMenuItem[]>([])
 
   const fetchHostItems = useCallback(
@@ -272,11 +268,7 @@ export function SlashMenu({
   )
 
   return (
-    <AutocompleteRoot
-      regex={regex}
-      onOpenChange={(event) => setOpen(event.detail)}
-      onQueryChange={(event) => setQuery(event.detail)}
-    >
+    <>
       {onFilePaste ? (
         <input
           ref={fileInputRef}
@@ -287,28 +279,23 @@ export function SlashMenu({
           onChange={handleFileInputChange}
         />
       ) : null}
-      <AutocompletePositioner
-        className={styles.Positioner}
-        boundary={toFloatingBoundary(collisionBoundary)}
-      >
-        <AutocompletePopup className={styles.Popup} data-testid="slash-menu">
-          <BuiltinSlashMenuItemsMemo
-            editor={editor}
-            timeFormat={timeFormat}
-            onAttachFile={onFilePaste ? openFilePicker : undefined}
+      <AutocompletePopup store={store} testId="slash-menu">
+        <BuiltinSlashMenuItemsMemo
+          editor={editor}
+          timeFormat={timeFormat}
+          onAttachFile={onFilePaste ? openFilePicker : undefined}
+        />
+        {hostItems.map((item) => (
+          <SlashMenuItem
+            key={item.id ?? item.label}
+            label={item.label}
+            keywords={item.keywords}
+            detail={item.detail}
+            onSelect={item.onSelect}
           />
-          {hostItems.map((item) => (
-            <SlashMenuItem
-              key={item.id ?? item.label}
-              label={item.label}
-              keywords={item.keywords}
-              detail={item.detail}
-              onSelect={item.onSelect}
-            />
-          ))}
-          <AutocompleteEmpty className={styles.Item}>No results</AutocompleteEmpty>
-        </AutocompletePopup>
-      </AutocompletePositioner>
-    </AutocompleteRoot>
+        ))}
+        <AutocompleteEmpty>No results</AutocompleteEmpty>
+      </AutocompletePopup>
+    </>
   )
 }

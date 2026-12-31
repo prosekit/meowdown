@@ -1,15 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import {
-  convertEmbedToLink,
-  defineEmbedMenuHandler,
-  deleteEmbed,
-  type EditorExtension,
-  type TypedEditor,
-} from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
+import { convertEmbedToLink, defineEmbedMenuHandler, deleteEmbed } from '@meowdown/core'
 import { useCallback, useEffect, useReducer, type ReactElement } from 'react'
 
+import { useEditor } from '../hooks/use-editor.tsx'
 import { writeClipboardText } from '../utils/write-clipboard-text.ts'
 
 import { ActionMenuItem, ActionMenuPopup } from './action-menu.tsx'
@@ -24,14 +17,14 @@ export interface EmbedMenuProps {
  * button or with `Mod-/` while one is selected. One instance serves them all.
  */
 export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [state, dispatch] = useReducer(reduceEmbedMenu, EMBED_MENU_IDLE)
 
   useEffect(() => {
     const extension = defineEmbedMenuHandler((embed, button) => {
       dispatch({ type: 'toggle', embed, button })
     })
-    return queueExtension(editor, extension)
+    return editor.use(extension)
   }, [editor])
 
   const open = state.phase === 'open'

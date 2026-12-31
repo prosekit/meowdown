@@ -1,19 +1,16 @@
-import type { EditorExtension } from '@meowdown/core'
-import { canUseRegexLookbehind } from '@prosekit/core'
-import { useEditor } from '@prosekit/react'
+import { returnTrue, supportsRegexLookbehind } from '@ocavue/utils'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
+
+import { useEditor } from '../hooks/use-editor.tsx'
+
+import styles from './autocomplete-menu.module.css'
 import {
   AutocompleteEmpty,
   AutocompleteItem,
   AutocompletePopup,
-  AutocompletePositioner,
-  AutocompleteRoot,
-} from '@prosekit/react/autocomplete'
-import { use, useCallback, useEffect, useState, type ReactElement } from 'react'
-
-import { returnsTrue } from '../utils/returns-true.ts'
-
-import styles from './autocomplete-menu.module.css'
-import { CollisionBoundaryContext, toFloatingBoundary } from './collision-boundary.ts'
+  useAutocompleteState,
+} from './autocomplete-popup.tsx'
+import { AutocompleteStore } from './autocomplete-store.ts'
 import type { WikilinkItem, WikilinkSearchHandler } from './types.ts'
 
 // Open the wikilink menu on either "[[" or "@", and close on "[" or "]".
@@ -26,13 +23,17 @@ import type { WikilinkItem, WikilinkSearchHandler } from './types.ts'
 //   triggering; the fallback drops only that boundary guard.
 const regex = new RegExp(
   String.raw`(?:\[\[[^[\]]*|` +
-    (canUseRegexLookbehind() ? String.raw`(?<!\S)` : '') +
+    (supportsRegexLookbehind() ? String.raw`(?<!\S)` : '') +
     String.raw`@(?:[^[\]\s][^[\]]*)?)$`,
   'u',
 )
 
-function queryFromRegexMatch(match: RegExpExecArray): string {
+function buildQuery(match: RegExpExecArray): string {
   return match[0].replace(/^(?:\[\[|@)/, '').trim()
+}
+
+function createStore(): AutocompleteStore {
+  return new AutocompleteStore({ regex, filter: returnTrue, buildQuery, followCursor: true })
 }
 
 interface WikilinkMenuProps {
@@ -43,10 +44,9 @@ interface WikilinkMenuProps {
 // diverge, so the duplication is kept until the differences are clear.
 
 export function WikilinkMenu({ onWikilinkSearch }: WikilinkMenuProps): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const collisionBoundary = use(CollisionBoundaryContext)
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const editor = useEditor()
+  const [store] = useState(createStore)
+  const { open, query } = useAutocompleteState(store)
   const [items, setItems] = useState<WikilinkItem[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -77,42 +77,25 @@ export function WikilinkMenu({ onWikilinkSearch }: WikilinkMenuProps): ReactElem
   }, [open, query, fetchItems])
 
   return (
-    <AutocompleteRoot
-      regex={regex}
-      filter={returnsTrue}
-      followCursor
-      queryBuilder={queryFromRegexMatch}
-      onOpenChange={(event) => setOpen(event.detail)}
-      onQueryChange={(event) => setQuery(event.detail)}
-    >
-      <AutocompletePositioner
-        className={styles.Positioner}
-        boundary={toFloatingBoundary(collisionBoundary)}
-      >
-        <AutocompletePopup className={styles.Popup} data-testid="wikilink-menu">
-          {items.map((item) => (
-            <AutocompleteItem
-              key={item.target}
-              value={item.target}
-              className={styles.Item}
-              onSelect={() => {
-                editor.commands.insertText({ text: `[[${item.target}]]` })
-                item.onSelect?.()
-              }}
-            >
-              <span className={styles.Label}>{item.label ?? item.target}</span>
-              {item.detail ? (
-                <span className={styles.Detail} title={item.detail}>
-                  {item.detail}
-                </span>
-              ) : null}
-            </AutocompleteItem>
-          ))}
-          <AutocompleteEmpty className={styles.Item}>
-            {loading ? 'Loading...' : 'No notes found'}
-          </AutocompleteEmpty>
-        </AutocompletePopup>
-      </AutocompletePositioner>
-    </AutocompleteRoot>
+    <AutocompletePopup store={store} testId="wikilink-menu">
+      {items.map((item) => (
+        <AutocompleteItem
+          key={item.target}
+          value={item.target}
+          onSelect={() => {
+            editor.commands.insertText({ text: `[[${item.target}]]` })
+            item.onSelect?.()
+          }}
+        >
+          <span className={styles.Label}>{item.label ?? item.target}</span>
+          {item.detail ? (
+            <span className={styles.Detail} title={item.detail}>
+              {item.detail}
+            </span>
+          ) : null}
+        </AutocompleteItem>
+      ))}
+      <AutocompleteEmpty>{loading ? 'Loading...' : 'No notes found'}</AutocompleteEmpty>
+    </AutocompletePopup>
   )
 }

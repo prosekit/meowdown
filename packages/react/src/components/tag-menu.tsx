@@ -1,27 +1,28 @@
-import type { EditorExtension } from '@meowdown/core'
-import { canUseRegexLookbehind } from '@prosekit/core'
-import { useEditor } from '@prosekit/react'
+import { returnTrue, supportsRegexLookbehind } from '@ocavue/utils'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
+
+import { useEditor } from '../hooks/use-editor.tsx'
+
+import styles from './autocomplete-menu.module.css'
 import {
   AutocompleteEmpty,
   AutocompleteItem,
   AutocompletePopup,
-  AutocompletePositioner,
-  AutocompleteRoot,
-} from '@prosekit/react/autocomplete'
-import { use, useCallback, useEffect, useState, type ReactElement } from 'react'
-
-import { returnsTrue } from '../utils/returns-true.ts'
-
-import styles from './autocomplete-menu.module.css'
-import { CollisionBoundaryContext, toFloatingBoundary } from './collision-boundary.ts'
+  useAutocompleteState,
+} from './autocomplete-popup.tsx'
+import { AutocompleteStore } from './autocomplete-store.ts'
 import type { TagItem, TagSearchHandler } from './types.ts'
 
 // Match "#tag" with at least one character, so typing a heading ("# ") never
 // opens the menu. Do not match "abc#def".
 const regex = new RegExp(
-  (canUseRegexLookbehind() ? String.raw`(?<!\S)` : '') + String.raw`#[\da-z]+$`,
+  (supportsRegexLookbehind() ? String.raw`(?<!\S)` : '') + String.raw`#[\da-z]+$`,
   'iu',
 )
+
+function createStore(): AutocompleteStore {
+  return new AutocompleteStore({ regex, filter: returnTrue })
+}
 
 interface TagMenuProps {
   onTagSearch: TagSearchHandler
@@ -31,10 +32,9 @@ interface TagMenuProps {
 // diverge, so the duplication is kept until the differences are clear.
 
 export function TagMenu({ onTagSearch }: TagMenuProps): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const collisionBoundary = use(CollisionBoundaryContext)
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const editor = useEditor()
+  const [store] = useState(createStore)
+  const { open, query } = useAutocompleteState(store)
   const [items, setItems] = useState<TagItem[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -65,36 +65,21 @@ export function TagMenu({ onTagSearch }: TagMenuProps): ReactElement {
   }, [open, query, fetchItems])
 
   return (
-    <AutocompleteRoot
-      regex={regex}
-      filter={returnsTrue}
-      onOpenChange={(event) => setOpen(event.detail)}
-      onQueryChange={(event) => setQuery(event.detail)}
-    >
-      <AutocompletePositioner
-        className={styles.Positioner}
-        boundary={toFloatingBoundary(collisionBoundary)}
-      >
-        <AutocompletePopup className={styles.Popup} data-testid="tag-menu">
-          {items.map((item) => (
-            <AutocompleteItem
-              key={item.tag}
-              value={item.tag}
-              className={styles.Item}
-              onSelect={() => {
-                editor.commands.insertText({ text: `#${item.tag} ` })
-                item.onSelect?.()
-              }}
-            >
-              <span className={styles.Label}>{item.label ?? `#${item.tag}`}</span>
-              {item.detail ? <span className={styles.Detail}>{item.detail}</span> : null}
-            </AutocompleteItem>
-          ))}
-          <AutocompleteEmpty className={styles.Item}>
-            {loading ? 'Loading...' : 'No tags found'}
-          </AutocompleteEmpty>
-        </AutocompletePopup>
-      </AutocompletePositioner>
-    </AutocompleteRoot>
+    <AutocompletePopup store={store} testId="tag-menu">
+      {items.map((item) => (
+        <AutocompleteItem
+          key={item.tag}
+          value={item.tag}
+          onSelect={() => {
+            editor.commands.insertText({ text: `#${item.tag} ` })
+            item.onSelect?.()
+          }}
+        >
+          <span className={styles.Label}>{item.label ?? `#${item.tag}`}</span>
+          {item.detail ? <span className={styles.Detail}>{item.detail}</span> : null}
+        </AutocompleteItem>
+      ))}
+      <AutocompleteEmpty>{loading ? 'Loading...' : 'No tags found'}</AutocompleteEmpty>
+    </AutocompletePopup>
   )
 }

@@ -8,7 +8,6 @@ import {
   isLinkTextForHref,
   isModEvent,
   normalizeHref,
-  type EditorExtension,
   type LinkClickHandler,
   type LinkCopyHandler,
   type LinkEditOptions,
@@ -18,8 +17,6 @@ import {
   type TypedEditor,
   type VirtualElement,
 } from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
 import {
   use,
   useCallback,
@@ -30,6 +27,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+
+import { useEditor } from '../hooks/use-editor.tsx'
 
 import { CollisionBoundaryContext } from './collision-boundary.ts'
 import { CopyButton } from './copy-button.tsx'
@@ -418,7 +417,7 @@ export function LinkMenu({
   resolveLinkPreview,
   readOnly = false,
 }: LinkMenuProps): ReactNode {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [state, dispatch] = useReducer(reduceLinkMenu, LINK_MENU_IDLE)
   const isPointerOverPopupRef = useRef(false)
 
@@ -432,13 +431,16 @@ export function LinkMenu({
       },
       { canLeave },
     )
-    return queueExtension(editor, linkHoverExtension)
+    const removeExtension = editor.use(linkHoverExtension)
+    // Listen before the browser reports a pointer that already rests on a link.
+    if (editor.mounted) editor.view.flush()
+    return removeExtension
   }, [editor])
 
   useEffect(() => {
     if (readOnly) return
     const linkEditExtension = defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit }))
-    return queueExtension(editor, linkEditExtension)
+    return editor.use(linkEditExtension)
   }, [editor, readOnly])
 
   const handlePointerHover = useCallback((over: boolean) => {

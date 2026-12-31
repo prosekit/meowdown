@@ -4,9 +4,10 @@ import {
   type VirtualElement,
   type WikilinkHoverHit,
 } from '@meowdown/core'
-import { useExtension } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+
+import { useEditor } from '../hooks/use-editor.tsx'
 
 import styles from './wikilink-hover-card.module.css'
 
@@ -34,6 +35,7 @@ export interface WikilinkHoverCardProps {
  * open and close delays live in the core hover handler.
  */
 export function WikilinkHoverCard({ children, className }: WikilinkHoverCardProps): ReactNode {
+  const editor = useEditor()
   const [hit, setHit] = useState<WikilinkHoverHit>()
   const lastRectRef = useRef<DOMRect>(null)
   // The last entered link, kept through the close transition so the body
@@ -49,7 +51,12 @@ export function WikilinkHoverCard({ children, className }: WikilinkHoverCardProp
       if (nextHit) setDisplayed(nextHit)
     })
   })
-  useExtension(hoverExtension)
+  useEffect(() => {
+    const removeExtension = editor.use(hoverExtension)
+    // Listen before the browser reports a pointer that already rests on a link.
+    if (editor.mounted) editor.view.flush()
+    return removeExtension
+  }, [editor, hoverExtension])
 
   const getRect = useCallback((): DOMRect => {
     const rect = hit?.element?.getBoundingClientRect()

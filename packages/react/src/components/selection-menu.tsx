@@ -1,13 +1,10 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Popover } from '@base-ui/react/popover'
-import {
-  getVirtualElementFromRange,
-  type EditorExtension,
-  type VirtualElement,
-} from '@meowdown/core'
-import type { EditorView } from '@prosekit/pm/view'
-import { useEditor } from '@prosekit/react'
+import { getVirtualElementFromRange, type VirtualElement } from '@meowdown/core'
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { Wordgard } from 'wordgard/editor'
+
+import { useEditor } from '../hooks/use-editor.tsx'
 
 import menuStyles from './autocomplete-menu.module.css'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
@@ -51,7 +48,7 @@ export function SelectionMenu({
   onClose,
   affordance = true,
 }: SelectionMenuProps): ReactNode {
-  const editor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const collisionBoundary = use(CollisionBoundaryContext)
 
   const close = useCallback(() => {
@@ -102,7 +99,7 @@ export function SelectionMenu({
  * is taller than a third of the visible height: such a range leaves no room
  * for the menu above or below it.
  */
-function getMenuAnchor(view: EditorView, from: number, to: number): VirtualElement {
+function getMenuAnchor(view: Wordgard, from: number, to: number): VirtualElement {
   const range = getVirtualElementFromRange(view, { from, to })
   if (from === to) return range
   const end = getVirtualElementFromRange(view, { from: to, to })
@@ -112,7 +109,7 @@ function getMenuAnchor(view: EditorView, from: number, to: number): VirtualEleme
       const visibleHeight = view.dom.ownerDocument.defaultView?.visualViewport?.height ?? Infinity
       return rect.height > visibleHeight / 3 ? end.getBoundingClientRect() : rect
     },
-    contextElement: view.dom,
+    contextElement: view.contentDOM,
   }
 }
 

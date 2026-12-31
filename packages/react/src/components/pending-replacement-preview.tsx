@@ -3,12 +3,12 @@ import {
   definePendingReplacementHandler,
   getPendingReplacement,
   getVirtualElementFromRange,
-  type EditorExtension,
   type PendingReplacement,
   type VirtualElement,
 } from '@meowdown/core'
-import { useEditor, useExtension } from '@prosekit/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+
+import { useEditor, useExtension } from '../hooks/use-editor.tsx'
 
 import styles from './pending-replacement-preview.module.css'
 import type { PendingReplacementResolveHandler } from './types.ts'
@@ -63,7 +63,7 @@ export function PendingReplacementPreview({
   actions,
   onResolve,
 }: PendingReplacementPreviewProps): ReactNode {
-  const editor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [pending, setPending] = useState<PendingReplacement | null>(null)
 
   const extension = useMemo(() => {
@@ -98,7 +98,8 @@ export function PendingReplacementPreview({
   const staged = pending !== null
   useEffect(() => {
     if (!staged) return
-    const view = editor.view
+    const { view } = editor
+    view.flush()
     const position = getPendingReplacement(view.state)?.to
     if (position == null) return
     const clearanceBottom = window.innerHeight - PREVIEW_CLEARANCE
@@ -119,8 +120,6 @@ export function PendingReplacementPreview({
     }
   }, [staged, editor])
 
-  if (!pending) return null
-
   const discard = (): void => {
     editor.commands.discardPendingReplacement()
     editor.focus()
@@ -132,51 +131,53 @@ export function PendingReplacementPreview({
 
   return (
     <Popover.Root
-      open
+      open={staged}
       onOpenChange={(next) => {
         if (!next) discard()
       }}
     >
-      <Popover.Portal>
-        <Popover.Positioner
-          anchor={anchor}
-          side="bottom"
-          sideOffset={8}
-          className={styles.Positioner}
-        >
-          <Popover.Popup
-            className={styles.Popup}
-            data-testid="pending-replacement"
-            initialFocus={false}
-            finalFocus={false}
+      {pending && (
+        <Popover.Portal>
+          <Popover.Positioner
+            anchor={anchor}
+            side="bottom"
+            sideOffset={8}
+            className={styles.Positioner}
           >
-            <div className={styles.Text} data-testid="pending-replacement-text">
-              {pending.text || <span className={styles.Waiting}>Waiting for text...</span>}
-            </div>
-            <div className={styles.Footer}>
-              {actions}
-              <span className={styles.Spacer} />
-              <button
-                type="button"
-                className={styles.Button}
-                data-testid="pending-replacement-discard"
-                onClick={discard}
-              >
-                Discard
-              </button>
-              <button
-                type="button"
-                className={styles.AcceptButton}
-                data-testid="pending-replacement-accept"
-                disabled={!pending.text.trim()}
-                onClick={accept}
-              >
-                {pending.mode === 'replace' ? 'Replace selection' : 'Insert below'}
-              </button>
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
+            <Popover.Popup
+              className={styles.Popup}
+              data-testid="pending-replacement"
+              initialFocus={false}
+              finalFocus={false}
+            >
+              <div className={styles.Text} data-testid="pending-replacement-text">
+                {pending.text || <span className={styles.Waiting}>Waiting for text...</span>}
+              </div>
+              <div className={styles.Footer}>
+                {actions}
+                <span className={styles.Spacer} />
+                <button
+                  type="button"
+                  className={styles.Button}
+                  data-testid="pending-replacement-discard"
+                  onClick={discard}
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  className={styles.AcceptButton}
+                  data-testid="pending-replacement-accept"
+                  disabled={!pending.text.trim()}
+                  onClick={accept}
+                >
+                  {pending.mode === 'replace' ? 'Replace selection' : 'Insert below'}
+                </button>
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      )}
     </Popover.Root>
   )
 }

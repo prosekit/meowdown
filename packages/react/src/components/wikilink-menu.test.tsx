@@ -1,7 +1,7 @@
 import '../testing/index.ts'
 
 import { waitForAnimationFrame } from '@meowdown/vitest/helpers'
-import { canUseRegexLookbehind } from '@prosekit/core'
+import { supportsRegexLookbehind } from '@ocavue/utils'
 import { createRef, type RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -174,7 +174,7 @@ describe('WikilinkMenu', () => {
 
   it('does not open when "@" follows a non-space character', async () => {
     // The fallback regex (no lookbehind support) intentionally triggers mid-word.
-    if (!canUseRegexLookbehind()) return
+    if (!supportsRegexLookbehind()) return
     await render(<ProseKitEditor onWikilinkSearch={searchNotes} />)
     await pmRoot.click()
     await userEvent.keyboard('foo@')

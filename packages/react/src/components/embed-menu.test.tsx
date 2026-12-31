@@ -69,7 +69,9 @@ describe('embed menu', () => {
     await setup(`![](${TWEET})`)
 
     await openFromButton()
-    await menuButton.click()
+    // The backdrop of the menu covers the button: `.wg-scroller` is a stacking
+    // context below it.
+    await menuButton.click({ force: true })
 
     await expect.element(copyItem).not.toBeInTheDocument()
     await expect.element(menuButton).not.toHaveAttribute('aria-expanded')

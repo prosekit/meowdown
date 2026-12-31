@@ -2,12 +2,11 @@ import '../testing/index.ts'
 
 import { isNodeOfType } from '@meowdown/core'
 import { noop } from '@ocavue/utils'
-import type { EditorNode } from '@prosekit/pm/model'
-import { TextSelection } from '@prosekit/pm/state'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
 
 import { setupCollisionBoundary } from '../testing/collision-boundary.ts'
 
@@ -399,11 +398,7 @@ describe('SlashMenu', () => {
 
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, firstBodyCellCaret(view.state.doc)),
-      ),
-    )
+    view.dispatch({ selection: { anchor: firstBodyCellCaret(view.state.doc) } })
     view.focus()
 
     await userEvent.keyboard('/')
@@ -424,12 +419,12 @@ describe('SlashMenu', () => {
 })
 
 /**
- * A caret position inside the first body cell's paragraph.
+ * A caret position inside the first body cell.
  */
-function firstBodyCellCaret(doc: EditorNode): number {
+function firstBodyCellCaret(doc: Plot.Doc): number {
   let caret = -1
-  doc.descendants((node, pos) => {
-    if (caret < 0 && isNodeOfType(node, 'tableCell')) caret = pos + 2
+  doc.iterate(0, doc.contentLength, (node, pos) => {
+    if (caret < 0 && isNodeOfType(node, 'tableCell')) caret = pos + 1
     return caret < 0
   })
   if (caret < 0) throw new Error('no body cell found')
