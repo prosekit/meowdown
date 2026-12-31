@@ -116,18 +116,19 @@ function inlineRanges(options: InlineOptions) {
   const preview = createPreview(options)
   function build(doc: Plot.Doc, blocks: Map<number, Plot>) {
     const points: [Decoration.Point, number][] = []
+    const delimiters: [Decoration.Range, number, number][] = []
     const ranges: [Decoration.Range, number, number][] = []
     for (const [pos, plot] of blocks) {
       for (const { mark, from, to } of getInlineRuns(plot, options, doc)) {
         const start = pos + 1 + from
         const wrapper = decoration(mark, options, from)
-        if (wrapper) ranges.push([wrapper, start, pos + 1 + to])
+        if (wrapper) (wrapper === syntax ? delimiters : ranges).push([wrapper, start, pos + 1 + to])
         if (isAtom(mark) || (mark.name === 'mdMath' && options.markMode !== 'show')) {
           points.push([Decoration.Point.widget(preview.of(mark), { side: 1 }), start])
         }
       }
     }
-    return { ranges, points }
+    return { ranges, points, delimiters }
   }
   function collect(doc: Plot.Doc, blocks: Map<number, Plot>, from: number, to: number) {
     doc.iterate(from, to, (plot, pos) => {
@@ -137,10 +138,11 @@ function inlineRanges(options: InlineOptions) {
     })
   }
   function full(doc: Plot.Doc, blocks: Map<number, Plot>) {
-    const { ranges, points } = build(doc, blocks)
+    const { ranges, points, delimiters } = build(doc, blocks)
     return {
       pending: false,
       ranges: Decoration.Range.set(ranges),
+      delimiters: Decoration.Range.set(delimiters),
       points: Decoration.Point.set(points),
     }
   }
@@ -168,6 +170,9 @@ function inlineRanges(options: InlineOptions) {
       const next = build(doc, blocks)
       return {
         pending,
+        delimiters: value.delimiters
+          .map(transaction.changes, replace)
+          .modify({ add: next.delimiters }),
         ranges: value.ranges.map(transaction.changes, replace).modify({ add: next.ranges }),
         points: value.points.map(transaction.changes, replace).modify({ add: next.points }),
       }
@@ -195,6 +200,7 @@ function inlineRanges(options: InlineOptions) {
       }
     }),
     Decoration.Range.source.of((state) => state.field(field).ranges),
+    Decoration.Range.source.of((state) => state.field(field).delimiters),
     Decoration.Point.source.of((state) => state.field(field).points),
   ]
 }
