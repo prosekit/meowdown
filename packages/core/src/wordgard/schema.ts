@@ -59,7 +59,13 @@ export const ListItem = Plot.Type.define<ListItemAttrs>('ListItem', {
 
 export const CellAlign = Mark.Type.define<NonNullable<MarkdownTableCell['align']>>('CellAlign', {
   target: Node.Group.TableCell,
-  shape: { attribute: 'data-align', value: 0 },
+  shape: {
+    attribute: 'data-align',
+    value: 0,
+    readAttribute(value) {
+      return value === 'left' || value === 'center' || value === 'right' ? value : parse.Reject
+    },
+  },
 })
 
 export const HeadingSyntax = Mark.Type.define<
@@ -134,6 +140,8 @@ const elements = [
   TableRow,
   BlockCell,
   BlockHeaderCell,
+  Schema.Override.plotContent(BlockCell, Paragraph),
+  Schema.Override.plotContent(BlockHeaderCell, Paragraph),
   CellAlign,
   LineBreak,
 ]

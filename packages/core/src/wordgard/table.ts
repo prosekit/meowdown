@@ -1,10 +1,10 @@
 import type { Command } from 'wordgard/command'
-import type { ChangeSet, Pos } from 'wordgard/doc'
+import { Leaf, Node, type ChangeSet, type Pos } from 'wordgard/doc'
 import { KeyBinding, Wordgard } from 'wordgard/editor'
 import { Correction, GardSelection, type GardState } from 'wordgard/state'
 import { CellSelection, TableMap, tables } from 'wordgard/table'
 
-import { BlockCell, BlockHeaderCell, CellAlign, Table } from './schema.ts'
+import { BlockCell, BlockHeaderCell, CellAlign, Paragraph, Table } from './schema.ts'
 
 export type TableColumnAlign = 'left' | 'center' | 'right'
 
@@ -92,22 +92,48 @@ export const setTableColumnAlign: Command.Pure<TableColumnAlign | null> = ({ sta
   return { changes }
 }
 
-function syncAlignment(table: Pos.Plot) {
+function syncAlignment(table: Pos.Plot, cell?: Pos.Node) {
   const map = TableMap.get(table.node, table.start)
   const changes: ChangeSet.Change[] = []
-  const header = table.content.findIndex(
-    (row) => row.isPlot && row.content.some((cell) => cell.type === BlockHeaderCell.type),
+  const header = Math.max(
+    0,
+    table.content.findIndex(
+      (row) => row.isPlot && row.content.some((child) => child.type === BlockHeaderCell.type),
+    ),
   )
-  for (let column = 0; column < map.width; column++) {
-    const source = map.cellAt(column, Math.max(header, 0))
+  const rect = cell && map.cellRect(cell.before)
+  for (let column = rect?.startCol ?? 0; column < (rect?.endCol ?? map.width); column++) {
+    const source = map.cellAt(column, header)
     if (source == null) continue
     const align = map.getCell(source).mark(CellAlign) ?? null
-    for (let row = 0; row < map.height; row++) alignCell(map, column, row, align, changes)
+    if (rect && rect.startRow !== header) {
+      alignCell(map, column, rect.startRow, align, changes)
+    } else {
+      for (let row = 0; row < map.height; row++) alignCell(map, column, row, align, changes)
+    }
   }
   return changes.length > 0 ? changes.sort((left, right) => left.from - right.from) : null
 }
 
+function syncCellAlignment(cell: Pos.Node) {
+  const table = cell.parent?.parent
+  return table?.type === Table.type ? syncAlignment(table, cell) : null
+}
+
+function singleParagraph(cell: Pos.Plot) {
+  if (cell.content.length <= 1) return null
+  const text = cell.node.textContent({ blockSeparator: ' ' })
+  return {
+    from: cell.start,
+    to: cell.end,
+    insert: [Paragraph.create(text ? [Leaf.text(text)] : [])],
+  }
+}
+
 export const tableEditing = [
+  KeyBinding.of({ key: 'Enter', run: ({ state }) => isSelectionInTableCell(state) }),
+  Correction.onChildList(Node.Group.TableCell, singleParagraph),
+  Correction.onMarks(Node.Group.TableCell, syncCellAlignment),
   KeyBinding.of({ key: 'Tab', run: navigateCell(1), shift: navigateCell(-1) }),
   KeyBinding.of({ key: 'Backspace', run: deleteFullTable }),
   KeyBinding.of({ key: 'Delete', run: deleteFullTable }),

@@ -1,94 +1,56 @@
-import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { Command } from 'wordgard/command'
+import { parse, serialize, type Plot } from 'wordgard/doc'
+import { undo } from 'wordgard/history'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
-
-import { isNodeOfType } from './node-names.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { CellAlign, TableRow } from '../wordgard/schema.ts'
+import { alignedTable, plainTable, setupTable } from '../wordgard/table-fixture.ts'
 import {
+  addTableColumnAfter,
+  addTableRowBelow,
   getTableColumnAlign,
-  type MeowdownTableCellAttrs,
-  type TableColumnAlign,
-} from './table-column-align.ts'
+  selectTableRow,
+} from '../wordgard/table-ui.ts'
+import { setTableColumnAlign, type TableColumnAlign } from '../wordgard/table.ts'
 
-type Builders = ReturnType<typeof setupFixture>['n']
-
-/**
- * An unaligned table with the caret in the first data cell.
- */
-function plainTable(n: Builders): EditorNode {
-  return n.doc(
-    n.table(
-      n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-      n.tableRow(n.tableCell(n.paragraph('<a>1')), n.tableCell(n.paragraph('2'))),
-    ),
-  )
-}
-
-/**
- * A table whose first column is centered, with the caret in the first data cell.
- */
-function alignedTable(n: Builders): EditorNode {
-  return n.doc(
-    n.table(
-      n.tableRow(
-        n.tableHeaderCell({ align: 'center' }, n.paragraph('a')),
-        n.tableHeaderCell(n.paragraph('b')),
-      ),
-      n.tableRow(
-        n.tableCell({ align: 'center' }, n.paragraph('<a>1')),
-        n.tableCell(n.paragraph('2')),
-      ),
-    ),
-  )
-}
-
-function getCellAligns(doc: EditorNode): Array<Array<TableColumnAlign | null>> {
-  const rows: Array<Array<TableColumnAlign | null>> = []
-  doc.descendants((node) => {
-    if (!isNodeOfType(node, 'tableRow')) return true
-    const cells: Array<TableColumnAlign | null> = []
-    node.forEach((cell) => {
-      cells.push((cell.attrs as MeowdownTableCellAttrs).align ?? null)
-    })
-    rows.push(cells)
-    return false
+function getCellAligns(doc: Plot.Doc) {
+  const rows: (TableColumnAlign | null)[][] = []
+  doc.iterate((node) => {
+    if (node.isPlot && node.type === TableRow.type) {
+      rows.push(node.content.map((cell) => cell.mark(CellAlign) ?? null))
+      return false
+    }
   })
   return rows
 }
 
-function getFirstDataCellPos(doc: EditorNode): number {
-  let found = -1
-  doc.descendants((node, pos) => {
-    if (found >= 0) return false
-    if (isNodeOfType(node, 'tableCell')) {
-      found = pos
-      return false
-    }
-    return true
-  })
-  return found
-}
-
-function getCellHitPositions(doc: EditorNode): number[] {
-  const positions: number[] = []
-  doc.descendants((node, pos) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      positions.push(pos + 1)
-      return false
-    }
-    return true
-  })
-  return positions
-}
-
 describe('table align sync', () => {
-  it('inherits column alignment when a row is inserted', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(alignedTable(n))
+  it('updates the data cells when the header mark changes', () => {
+    using fixture = setupTable(alignedTable)
+    fixture.editor.dispatch({ changes: { from: fixture.cells[0].pos, add: CellAlign.of('left') } })
+    expect(getCellAligns(fixture.doc)).toEqual([
+      ['left', null],
+      ['left', null],
+    ])
+  })
 
-    editor.commands.addTableRowBelow()
+  it('ignores invalid DOM alignment values', () => {
+    using fixture = setupTable(alignedTable)
+    const dom = serialize(fixture.doc).toDOM()
+    dom.querySelector('td')!.setAttribute('data-align', 'unknown')
+    const parsed = parse(fixture.doc.schema, dom)
+    expect(getCellAligns(parsed)).toEqual([
+      ['center', null],
+      [null, null],
+    ])
+  })
+
+  it('inherits column alignment when a row is inserted', () => {
+    using fixture = setupTable(alignedTable)
+    const { editor } = fixture
+
+    Command.dispatch(editor, addTableRowBelow)
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['center', null],
@@ -98,11 +60,10 @@ describe('table align sync', () => {
   })
 
   it('leaves an inserted column unaligned', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(alignedTable(n))
+    using fixture = setupTable(alignedTable)
+    const { editor } = fixture
 
-    editor.commands.addTableColumnAfter()
+    Command.dispatch(editor, addTableColumnAfter)
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['center', null, null],
@@ -111,16 +72,10 @@ describe('table align sync', () => {
   })
 
   it('restores a data cell align that drifts from the alignment row', () => {
-    using fixture = setupFixture()
-    const { n, view } = fixture
-    fixture.set(alignedTable(n))
+    using fixture = setupTable(alignedTable)
+    const { editor } = fixture
 
-    const cellPos = getFirstDataCellPos(view.state.doc)
-    const cell = view.state.doc.nodeAt(cellPos)
-    if (cell == null) throw new Error('missing data cell')
-    view.dispatch(
-      view.state.tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, align: 'right' }),
-    )
+    editor.dispatch({ changes: { from: fixture.cells[2].pos, add: CellAlign.of('right') } })
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['center', null],
@@ -131,11 +86,10 @@ describe('table align sync', () => {
 
 describe('setTableColumnAlign', () => {
   it('aligns the column at the caret', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(plainTable(n))
+    using fixture = setupTable(plainTable)
+    const { editor } = fixture
 
-    editor.commands.setTableColumnAlign('center')
+    Command.dispatch(editor, setTableColumnAlign, 'center')
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['center', null],
@@ -145,13 +99,11 @@ describe('setTableColumnAlign', () => {
   })
 
   it('aligns every column a cell selection touches', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(plainTable(n))
+    using fixture = setupTable(plainTable)
+    const { editor } = fixture
 
-    const [headerA, headerB] = getCellHitPositions(fixture.doc)
-    editor.commands.selectTableRow({ anchor: headerA, head: headerB })
-    editor.commands.setTableColumnAlign('right')
+    Command.dispatch(editor, selectTableRow, fixture.cells[0].pos)
+    Command.dispatch(editor, setTableColumnAlign, 'right')
 
     expect(getCellAligns(fixture.doc)).toEqual([
       ['right', 'right'],
@@ -160,11 +112,10 @@ describe('setTableColumnAlign', () => {
   })
 
   it('clears alignment with null', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(alignedTable(n))
+    using fixture = setupTable(alignedTable)
+    const { editor } = fixture
 
-    editor.commands.setTableColumnAlign(null)
+    Command.dispatch(editor, setTableColumnAlign, null)
 
     expect(getCellAligns(fixture.doc)).toEqual([
       [null, null],
@@ -174,20 +125,18 @@ describe('setTableColumnAlign', () => {
   })
 
   it('cannot exec outside a table', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>outside')))
+    using fixture = setupTable('outside', null)
+    const { editor } = fixture
 
-    expect(editor.commands.setTableColumnAlign.canExec('left')).toBe(false)
+    expect(setTableColumnAlign(editor, 'left')).toBe(false)
   })
 
   it('undoes the alignment and its sync in one step', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(plainTable(n))
+    using fixture = setupTable(plainTable)
+    const { editor } = fixture
 
-    editor.commands.setTableColumnAlign('center')
-    editor.commands.undo()
+    Command.dispatch(editor, setTableColumnAlign, 'center')
+    Command.dispatch(editor, undo)
 
     expect(getCellAligns(fixture.doc)).toEqual([
       [null, null],
@@ -198,25 +147,22 @@ describe('setTableColumnAlign', () => {
 
 describe('getTableColumnAlign', () => {
   it('reads the alignment of the caret column', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(alignedTable(n))
+    using fixture = setupTable(alignedTable)
+    const { editor } = fixture
 
     expect(getTableColumnAlign(editor.state)).toBe('center')
   })
 
   it('returns undefined for an unaligned column', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(plainTable(n))
+    using fixture = setupTable(plainTable)
+    const { editor } = fixture
 
     expect(getTableColumnAlign(editor.state)).toBeUndefined()
   })
 
   it('returns undefined outside a table', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>outside')))
+    using fixture = setupTable('outside', null)
+    const { editor } = fixture
 
     expect(getTableColumnAlign(editor.state)).toBeUndefined()
   })

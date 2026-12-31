@@ -1,452 +1,192 @@
-import { getNodeType } from '@prosekit/core'
-import { Fragment, type EditorNode } from '@prosekit/pm/model'
-import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { Leaf } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 
-import { setupFixture } from '../testing/index.ts'
+import { toggleBlockquote, toggleHeading } from '../wordgard/blocks.ts'
+import { setCodeBlock } from '../wordgard/code.ts'
+import {
+  cycleCheckableList,
+  wrapInCircleTask,
+  wrapInList,
+  wrapInSquareTask,
+} from '../wordgard/list.ts'
+import {
+  BlockCell,
+  BlockHeaderCell,
+  HorizontalRule,
+  ListItem,
+  Paragraph,
+  Table,
+} from '../wordgard/schema.ts'
+import { plainTable, setupTable } from '../wordgard/table-fixture.ts'
+import {
+  addTableColumnBefore,
+  addTableColumnAfter,
+  addTableRowAbove,
+  addTableRowBelow,
+  deleteCellSelection,
+  deleteTableColumn,
+  deleteTableRow,
+  insertTable,
+  selectTableColumn,
+  selectTableRow,
+  selectTable,
+} from '../wordgard/table-ui.ts'
+import { deleteTable, setTableColumnAlign } from '../wordgard/table.ts'
 
-import { isNodeOfType, type NodeName } from './node-names.ts'
+const afterText = 'before\n\n' + plainTable
 
 describe('table', () => {
   it('deletes the whole selected table when Backspace', async () => {
-    using fixture = setupFixture()
-    const { n, view } = fixture
-    const doc = n.doc(
-      n.paragraph('before'),
-      n.table(
-        n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-        n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-      ),
-    )
-    fixture.set(doc)
-
-    const tablePos = getTablePos(fixture.doc)
-    const selection = NodeSelection.create(view.state.doc, tablePos)
-    view.dispatch(view.state.tr.setSelection(selection))
-
-    view.focus()
-    expect(hasTable(fixture.doc)).toBe(true)
+    using fixture = setupTable(afterText, null)
+    const table = fixture.table
+    if (!table) throw new Error('Missing table')
+    fixture.editor.dispatch({ selection: GardSelection.node(fixture.doc.content[0].length, table) })
     await userEvent.keyboard('{Backspace}')
-    expect(hasTable(fixture.doc)).toBe(false)
+    expect(fixture.table).toBeUndefined()
+    expect(fixture.doc.textContent()).toBe('before')
   })
-
   it('clears only the selected cells when Backspace over a partial cell selection', async () => {
-    using fixture = setupFixture()
-    const { editor, n, view } = fixture
-    const doc = n.doc(
-      n.paragraph('before'),
-      n.table(
-        n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-        n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-      ),
-    )
-    fixture.set(doc)
-
-    const [headerA, headerB] = getCellHitPositions(fixture.doc)
-    editor.commands.selectTableRow({ anchor: headerA, head: headerB })
-
-    view.focus()
+    using fixture = setupTable(afterText, null)
+    Command.dispatch(fixture.editor, selectTableRow, fixture.cells[0].pos)
     await userEvent.keyboard('{Backspace}')
-
-    expect(hasTable(fixture.doc)).toBe(true)
-    expect(getCellTexts(fixture.doc)).toEqual(['', '', '1', '2'])
+    expect(fixture.texts).toEqual(['', '', '1', '2'])
   })
-
   it('deletes the whole table when Backspace over a full cell selection', async () => {
-    using fixture = setupFixture()
-    const { editor, n, view } = fixture
-    const doc = n.doc(
-      n.paragraph('before'),
-      n.table(
-        n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-        n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-      ),
-    )
-    fixture.set(doc)
-
-    const [headerA] = getCellHitPositions(fixture.doc)
-    editor.commands.selectTable({ pos: headerA })
-
-    view.focus()
-    expect(hasTable(fixture.doc)).toBe(true)
+    using fixture = setupTable(afterText, null)
+    Command.dispatch(fixture.editor, selectTable, fixture.cells[0].pos)
     await userEvent.keyboard('{Backspace}')
-    expect(hasTable(fixture.doc)).toBe(false)
+    expect(fixture.table).toBeUndefined()
+    expect(fixture.doc.textContent()).toBe('before')
   })
 })
 
 describe('Tab and Shift-Tab in a table', () => {
-  function setupCaretInCell(index: number) {
-    const fixture = setupFixture()
-    const { n, view } = fixture
-    fixture.set(
-      n.doc(
-        n.table(
-          n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-          n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-        ),
-      ),
-    )
-    const pos = getCellHitPositions(fixture.doc)[index]
-    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
-    view.focus()
-    return fixture
-  }
-
-  it('Tab selects the next cell', async () => {
-    using fixture = setupCaretInCell(0)
-    await userEvent.keyboard('{Tab}')
-    await userEvent.keyboard('X')
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
+  const shiftTab = '{Shift>}{Tab}{/Shift}'
+  it.each([
+    ['Tab selects the next cell', 0, '{Tab}', ['a', 'X', '1', '2']],
+    [
+      'Tab at the end of a row selects the first cell of the next row',
+      1,
+      '{Tab}',
+      ['a', 'b', 'X', '2'],
+    ],
+    ['Shift-Tab selects the previous cell', 1, shiftTab, ['X', 'b', '1', '2']],
+    [
+      'Shift-Tab at the start of a row selects the last cell of the previous row',
+      2,
+      shiftTab,
+      ['a', 'X', '1', '2'],
+    ],
+  ] as const)('%s', async (_name, index, keys, texts) => {
+    using fixture = setupTable(plainTable, index)
+    await userEvent.keyboard(keys + 'X')
+    expect(fixture.texts).toEqual(texts)
   })
-
-  it('Tab at the end of a row selects the first cell of the next row', async () => {
-    using fixture = setupCaretInCell(1)
-    await userEvent.keyboard('{Tab}')
-    await userEvent.keyboard('X')
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
-  })
-
-  it('Shift-Tab selects the previous cell', async () => {
-    using fixture = setupCaretInCell(1)
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-    await userEvent.keyboard('X')
-    expect(getCellTexts(fixture.doc)).toEqual(['X', 'b', '1', '2'])
-  })
-
-  it('Shift-Tab at the start of a row selects the last cell of the previous row', async () => {
-    using fixture = setupCaretInCell(2)
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-    await userEvent.keyboard('X')
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'X', '1', '2'])
-  })
-})
-
-describe('Shift-Tab in a table inside a list item', () => {
-  function setupCaretInFirstCell() {
-    const fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet' },
-          n.table(
-            n.tableRow(n.tableHeaderCell(n.paragraph('<a>a')), n.tableHeaderCell(n.paragraph('b'))),
-            n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-          ),
-        ),
-      ),
-    )
-    fixture.view.focus()
-    return fixture
-  }
-
   it('Shift-Tab in the first cell keeps the table inside its list item', async () => {
-    using fixture = setupCaretInFirstCell()
+    using fixture = setupTable('- ' + plainTable.replaceAll('\n', '\n  '), 0)
     const before = fixture.doc
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(before.content[0].type).toBe(ListItem)
+    await userEvent.keyboard(shiftTab)
     expect(fixture.doc.eq(before)).toBe(true)
   })
 })
 
 describe('table commands outside a table', () => {
-  // Each command is unavailable with the caret outside a table and available
-  // once a column or row of the table is selected.
-  function setupCaretOutsideTable() {
-    const fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.paragraph('<a>before'),
-        n.table(
-          n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-          n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
-        ),
-      ),
-    )
-    fixture.view.focus()
-    return fixture
-  }
-
-  function selectFirstDataColumn(fixture: ReturnType<typeof setupFixture>) {
-    fixture.editor.commands.selectTableColumn({ head: getFirstDataCellPos(fixture.doc) })
-  }
-
-  function selectFirstDataRow(fixture: ReturnType<typeof setupFixture>) {
-    fixture.editor.commands.selectTableRow({ head: getFirstDataCellPos(fixture.doc) })
-  }
-
-  it('addTableColumnBefore', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.addTableColumnBefore.canExec()).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.addTableColumnBefore.canExec()).toBe(true)
-  })
-
-  it('addTableColumnAfter', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.addTableColumnAfter.canExec()).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.addTableColumnAfter.canExec()).toBe(true)
-  })
-
-  it('setTableColumnAlign', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.setTableColumnAlign.canExec('left')).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.setTableColumnAlign.canExec('left')).toBe(true)
-  })
-
-  it('deleteCellSelection', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.deleteCellSelection.canExec()).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.deleteCellSelection.canExec()).toBe(true)
-  })
-
-  it('deleteTableColumn', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.deleteTableColumn.canExec()).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.deleteTableColumn.canExec()).toBe(true)
-  })
-
-  it('addTableRowAbove', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.addTableRowAbove.canExec()).toBe(false)
-    selectFirstDataRow(fixture)
-    expect(commands.addTableRowAbove.canExec()).toBe(true)
-  })
-
-  it('addTableRowBelow', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.addTableRowBelow.canExec()).toBe(false)
-    selectFirstDataRow(fixture)
-    expect(commands.addTableRowBelow.canExec()).toBe(true)
-  })
-
-  it('deleteTableRow', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.deleteTableRow.canExec()).toBe(false)
-    selectFirstDataRow(fixture)
-    expect(commands.deleteTableRow.canExec()).toBe(true)
-  })
-
-  it('deleteTable', () => {
-    using fixture = setupCaretOutsideTable()
-    const { commands } = fixture.editor
-    expect(commands.deleteTable.canExec()).toBe(false)
-    selectFirstDataColumn(fixture)
-    expect(commands.deleteTable.canExec()).toBe(true)
+  const align: Command.Pure = (target) => setTableColumnAlign(target, 'left')
+  it.each([
+    ['addTableColumnBefore', addTableColumnBefore, selectTableColumn],
+    ['addTableColumnAfter', addTableColumnAfter, selectTableColumn],
+    ['setTableColumnAlign', align, selectTableColumn],
+    ['deleteCellSelection', deleteCellSelection, selectTableColumn],
+    ['deleteTableColumn', deleteTableColumn, selectTableColumn],
+    ['addTableRowAbove', addTableRowAbove, selectTableRow],
+    ['addTableRowBelow', addTableRowBelow, selectTableRow],
+    ['deleteTableRow', deleteTableRow, selectTableRow],
+    ['deleteTable', deleteTable, selectTableColumn],
+  ] as const)('%s', (_name, command, select) => {
+    using fixture = setupTable(afterText, null)
+    expect(command(fixture.editor, null)).toBe(false)
+    expect(Command.dispatch(fixture.editor, select, fixture.cells[2].pos)).toBe(true)
+    expect(command(fixture.editor, null)).toBeTruthy()
   })
 })
 
 describe('table cell is inline-only', () => {
+  const emptyCell = plainTable.replace('1', '')
   it('cell schema forbids block children', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    const cellType = getNodeType(editor.schema, 'tableCell')
-    const headerType = getNodeType(editor.schema, 'tableHeaderCell')
-    const list = n.list({ kind: 'bullet' }, n.paragraph('x'))
-    const nestedTable = n.table(n.tableRow(n.tableCell(n.paragraph('x'))))
-
-    expect(cellType.validContent(Fragment.from(list))).toBe(false)
-    expect(headerType.validContent(Fragment.from(list))).toBe(false)
-    expect(cellType.validContent(Fragment.from(nestedTable))).toBe(false)
-    expect(cellType.validContent(Fragment.from(n.paragraph('a')))).toBe(true)
-    // A cell holds exactly one paragraph, so two paragraphs are rejected.
-    expect(() => n.tableCell(n.paragraph('a'), n.paragraph('b'))).toThrow()
+    using fixture = setupTable()
+    const { schema } = fixture.editor.state
+    for (const cell of [BlockCell, BlockHeaderCell]) {
+      expect(schema.canContain(cell.type, ListItem)).toBe(false)
+      expect(schema.canContain(cell.type, Table.type)).toBe(false)
+      expect(schema.canContain(cell.type, Paragraph.type)).toBe(true)
+    }
+  })
+  it('keeps a single paragraph after inserting multiple paragraphs', () => {
+    using fixture = setupTable()
+    const from = fixture.cells[2].pos + 1
+    fixture.editor.dispatch({
+      changes: {
+        from,
+        to: from + 3,
+        insert: [Paragraph.create([Leaf.text('a')]), Paragraph.create([Leaf.text('b')])],
+      },
+    })
+    const cell = fixture.cells[2].node
+    expect(cell.content).toHaveLength(1)
+    expect(cell.textContent()).toMatch(/a.*b/s)
+  })
+  it('pastes multiline text into a single cell paragraph', () => {
+    using fixture = setupTable(emptyCell)
+    fixture.editor.paste('', 'first\n\nsecond')
+    expect(fixture.cells[2].node.content).toHaveLength(1)
+    expect(fixture.texts).toEqual(['a', 'b', 'first\nsecond', '2'])
   })
 
   it('block-creating commands add nothing inside a cell', () => {
-    using fixture = setupFixture()
-    const { editor, n, view } = fixture
-    fixture.set(cellCaretTable(n))
-    view.focus()
-
-    // setBlockType/wrapIn commands gate on the schema, while flat-list's
-    // wrapInList optimistically reports canExec but guards the actual wrap with
-    // findWrapping. Either way, executing each must not nest a block in the cell.
-    const commands = editor.commands
-    commands.wrapInList({ kind: 'bullet' })
-    commands.wrapInList({ kind: 'ordered' })
-    commands.wrapInCircleTask()
-    commands.wrapInSquareTask()
-    commands.cycleCheckableList()
-    commands.setBlockquote()
-    commands.setHeading({ level: 1 })
-    commands.setCodeBlock()
-
-    expect(cellChildTypeNames(fixture.doc)).toEqual(['paragraph'])
-    expect(maxCellChildCount(fixture.doc)).toBe(1)
+    using fixture = setupTable(emptyCell)
+    const { editor, doc } = fixture
+    Command.dispatch(editor, wrapInList, { kind: 'bullet' })
+    Command.dispatch(editor, wrapInList, { kind: 'ordered' })
+    Command.dispatch(editor, wrapInCircleTask)
+    Command.dispatch(editor, wrapInSquareTask)
+    Command.dispatch(editor, cycleCheckableList)
+    Command.dispatch(editor, toggleBlockquote)
+    Command.dispatch(editor, toggleHeading, 1)
+    Command.dispatch(editor, setCodeBlock, '')
+    Command.dispatch(editor, insertTable, { row: 2, col: 2, header: true })
+    expect(fixture.doc.eq(doc)).toBe(true)
   })
-
   it('keeps block-creating commands enabled outside a cell', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>hello')))
-    fixture.view.focus()
-
-    const commands = editor.commands
-    expect(commands.wrapInList.canExec({ kind: 'bullet' })).toBe(true)
-    expect(commands.setBlockquote.canExec()).toBe(true)
-    expect(commands.setHeading.canExec({ level: 1 })).toBe(true)
-    expect(commands.setCodeBlock.canExec()).toBe(true)
-    expect(commands.insertTable.canExec({ row: 2, col: 2, header: true })).toBe(true)
+    using fixture = setupTable('hello', null)
+    const { editor } = fixture
+    expect(wrapInList(editor, { kind: 'bullet' })).toBeTruthy()
+    expect(toggleBlockquote(editor, null)).toBeTruthy()
+    expect(toggleHeading(editor, 1)).toBeTruthy()
+    expect(setCodeBlock(editor, '')).toBeTruthy()
+    expect(insertTable(editor, { row: 2, col: 2, header: true })).toBeTruthy()
   })
-
-  it('bullet list input rule is inert inside a cell', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(cellCaretTable(n))
-    fixture.view.focus()
-
-    await userEvent.keyboard('- ')
-    expect(hasNodeType(fixture.doc, 'list')).toBe(false)
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '- ', '2'])
+  it.each([
+    ['bullet list', '- '],
+    ['horizontal rule', '---'],
+  ])('%s input rule is inert inside a cell', async (_name, keys) => {
+    using fixture = setupTable(emptyCell)
+    await userEvent.keyboard(keys)
+    expect(fixture.texts).toEqual(['a', 'b', keys, '2'])
+    expect(fixture.cells[2].node.content[0].type).toBe(Paragraph.type)
   })
-
-  it('horizontal rule input rule is inert inside a cell', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(cellCaretTable(n))
-    fixture.view.focus()
-
-    await userEvent.keyboard('---')
-    expect(hasNodeType(fixture.doc, 'horizontalRule')).toBe(false)
-    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '---', '2'])
-  })
-
   it('horizontal rule input rule still fires outside a cell', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    fixture.view.focus()
-
+    using fixture = setupTable('', null)
     await userEvent.keyboard('---')
-    expect(hasNodeType(fixture.doc, 'horizontalRule')).toBe(true)
+    expect(fixture.doc.content[0].type).toBe(HorizontalRule.type)
   })
-
   it('Enter does not split a cell into two paragraphs', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.table(
-          n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-          n.tableRow(n.tableCell(n.paragraph('x<a>y')), n.tableCell(n.paragraph('2'))),
-        ),
-      ),
-    )
-    fixture.view.focus()
-
+    using fixture = setupTable(plainTable.replace('1', 'xy'), 2, 1)
     await userEvent.keyboard('{Enter}')
-    expect(maxCellChildCount(fixture.doc)).toBe(1)
+    expect(fixture.cells[2].node.content).toHaveLength(1)
+    expect(fixture.cells[2].node.textContent()).toBe('xy')
   })
 })
-
-/**
- * A header row plus a data row whose first cell holds the caret.
- */
-function cellCaretTable(n: ReturnType<typeof setupFixture>['n']): EditorNode {
-  return n.doc(
-    n.table(
-      n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-      n.tableRow(n.tableCell(n.paragraph('<a>')), n.tableCell(n.paragraph('2'))),
-    ),
-  )
-}
-
-function hasNodeType(doc: EditorNode, name: NodeName): boolean {
-  return countNodeType(doc, name) > 0
-}
-
-function countNodeType(doc: EditorNode, name: NodeName): number {
-  let count = 0
-  doc.descendants((node) => {
-    if (isNodeOfType(node, name)) count++
-    return true
-  })
-  return count
-}
-
-function cellChildTypeNames(doc: EditorNode): string[] {
-  const names = new Set<string>()
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      node.forEach((child) => names.add(child.type.name))
-      return false
-    }
-    return true
-  })
-  return [...names].sort()
-}
-
-function maxCellChildCount(doc: EditorNode): number {
-  let max = 0
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      max = Math.max(max, node.childCount)
-      return false
-    }
-    return true
-  })
-  return max
-}
-
-function getCellTexts(doc: EditorNode): string[] {
-  const texts: string[] = []
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      texts.push(node.textContent)
-      return false
-    }
-    return true
-  })
-  return texts
-}
-
-function getCellHitPositions(doc: EditorNode): number[] {
-  const positions: number[] = []
-  doc.descendants((node, pos) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      positions.push(pos + 1)
-      return false
-    }
-    return true
-  })
-  return positions
-}
-
-function hasTable(doc: EditorNode): boolean {
-  return getTablePos(doc) > -1
-}
-
-function getTablePos(doc: EditorNode): number {
-  let tablePos = -1
-  doc.forEach((node, offset) => {
-    if (isNodeOfType(node, 'table')) tablePos = offset
-  })
-  return tablePos
-}
-
-function getFirstDataCellPos(doc: EditorNode): number {
-  let cellPos = -1
-  doc.descendants((node, pos) => {
-    if (cellPos > -1) return false
-    if (isNodeOfType(node, 'tableCell')) {
-      cellPos = pos
-      return false
-    }
-    return true
-  })
-  return cellPos
-}
