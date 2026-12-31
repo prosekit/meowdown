@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import { markdownToDoc } from '../converters/md-to-pm.ts'
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { serializeClipboardRange } from './clipboard.ts'
+
 function serializeToClipboardHTML(fixture: Fixture, markdown: string): string {
-  const { editor, view } = fixture
+  const { editor } = fixture
   fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
-  const doc = view.state.doc
-  const slice = doc.slice(0, doc.content.size)
-  return view.serializeForClipboard(slice).dom.innerHTML
+  return serializeClipboardRange(fixture.view.state, 0, fixture.view.state.doc.length).html
 }
 
 function roundTripThroughClipboard(fixture: Fixture, markdown: string): string {
   const html = serializeToClipboardHTML(fixture, markdown)
-  const { n, view } = fixture
+  const { n } = fixture
   fixture.set(n.doc(n.paragraph()))
-  view.pasteHTML(html)
-  return docToMarkdown(view.state.doc)
+  fixture.view.paste(html)
+  return docToMarkdown(fixture.view.state.doc)
 }
 
 describe('list clipboard serializer', () => {

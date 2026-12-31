@@ -1,6 +1,8 @@
-import type { Slice } from '@prosekit/pm/model'
+import type { Node } from 'wordgard/doc'
 
-import { SYNTAX_MARK_NAMES, type MarkName } from '../extensions/mark-names.ts'
+import type { ChunkSource, MarkedSlice } from '../extensions/clipboard-slice.ts'
+import { hasSyntaxMark, groupInlineRuns } from '../extensions/inline-runs.ts'
+import { isMarkOfType } from '../extensions/mark-names.ts'
 
 interface CleanTextOptions {
   /**
@@ -9,25 +11,29 @@ interface CleanTextOptions {
   preserveMathSource?: boolean
 }
 
+function getCleanText(node: Node, getChunks: ChunkSource, preserveMathSource: boolean): string {
+  if (!node.isPlot) return ''
+  if (!node.isTextblock) {
+    return node.content.map((child) => getCleanText(child, getChunks, preserveMathSource)).join('')
+  }
+  let output = ''
+  for (const run of groupInlineRuns(node.textContent(), getChunks(node))) {
+    const keepsSource = preserveMathSource && run.atom != null && isMarkOfType(run.atom, 'mdMath')
+    for (const child of run.children) {
+      if (keepsSource || !hasSyntaxMark(child.marks)) output += child.text
+    }
+  }
+  return output
+}
+
 /**
  * Projects a document slice to syntax-clean text, omitting inline markers and
  * hidden link destinations. Set `preserveMathSource` when the result must keep
  * complete `$...$` expressions rather than only their formula text.
  */
-export function cleanTextFromSlice(slice: Slice, options: CleanTextOptions = {}): string {
-  const blocks: string[] = []
-  slice.content.forEach((blockNode) => {
-    const parts: string[] = []
-    blockNode.descendants((textNode) => {
-      if (!textNode.isText || !textNode.text) return true
-      const textNodeMarks = textNode.marks.map((mark) => mark.type.name as MarkName)
-      const stripped =
-        textNodeMarks.some((markName) => SYNTAX_MARK_NAMES.includes(markName)) &&
-        !(options.preserveMathSource && textNodeMarks.includes('mdMath'))
-      if (!stripped) parts.push(textNode.text)
-      return false
-    })
-    blocks.push(parts.join(''))
-  })
-  return blocks.join('\n')
+export function cleanTextFromSlice(slice: MarkedSlice, options: CleanTextOptions = {}): string {
+  const preserveMathSource = options.preserveMathSource ?? false
+  return slice.content
+    .map((node) => getCleanText(node, slice.getChunks, preserveMathSource))
+    .join('\n')
 }
