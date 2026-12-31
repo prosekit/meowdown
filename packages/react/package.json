@@ -28,6 +28,7 @@
     "./dist/**/*.css"
   ],
   "scripts": {
+    "bench:editor": "vitest run --config vitest.performance.config.ts --bail 1 --reporter verbose --silent=false",
     "build": "cmk && tsdown"
   },
   "dependencies": {
