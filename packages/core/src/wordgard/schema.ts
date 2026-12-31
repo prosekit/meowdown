@@ -110,7 +110,16 @@ export const HTMLComment = Leaf.Type.define<string>('HTMLComment', {
   group: Node.Group.Content,
   validate: 'string',
   selectable: true,
-  shape: { structure: (value) => Elt.mk('div', { 'data-html-comment': '' }, [value]) },
+  shape: {
+    element: 'div',
+    selector: 'div[data-html-comment]',
+    attributes: (value) => ({
+      'data-html-comment': value,
+      style: 'display:none',
+      spellcheck: 'false',
+    }),
+    readElement: (element) => element.getAttribute('data-html-comment') ?? '',
+  },
   toText: (node) => String(node.param),
 })
 

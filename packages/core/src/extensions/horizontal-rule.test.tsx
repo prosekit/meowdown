@@ -1,39 +1,30 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
-
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
+import { nodes as n, setupFixture } from '../wordgard/blocks-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { documentSchema, HorizontalRule, RuleMarker } from '../wordgard/schema.ts'
 
 describe('horizontal rule marker', () => {
   it('keeps a non-canonical marker through a DOM round-trip', () => {
-    const { schema, n } = setupEditor()
     const doc = n.doc(n.horizontalRule({ marker: '***' }))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM()
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs.marker).toBe('***')
+    const parsed = parse(documentSchema, container)
+    expect(parsed.content[0].mark(RuleMarker)).toBe('***')
   })
 
   it('parses a bare foreign hr as a default rule', () => {
-    const { schema } = setupEditor()
     const container = document.createElement('div')
     container.innerHTML = '<hr>'
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).type.name).toBe('horizontalRule')
-    expect(parsed.child(0).attrs.marker).toBe(null)
+    const parsed = parse(documentSchema, container)
+    expect(parsed.content[0].type).toBe(HorizontalRule.type)
+    expect(parsed.content[0].mark(RuleMarker)).toBeFalsy()
   })
 })
 
@@ -49,7 +40,7 @@ describe('horizontal rule input rule in lists', () => {
 
     await userEvent.keyboard('- ')
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -64,7 +55,7 @@ describe('horizontal rule input rule in lists', () => {
 
     await userEvent.keyboard('1. ')
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -78,7 +69,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -100,7 +91,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('- a\n\n---\n\n- b\n')
   })
 
@@ -116,7 +107,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('- first\n\n  ---\n\n')
   })
 
@@ -138,7 +129,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('- foo\n\n  ---\n\n')
   })
 
@@ -152,6 +143,6 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(fixture.doc.eq(doc2)).toBe(true)
   })
 })

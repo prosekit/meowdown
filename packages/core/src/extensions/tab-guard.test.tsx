@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
 
 const firstEditor = page.locate('#first-editor')
 const secondEditor = page.locate('#second-editor')

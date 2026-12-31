@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import { updateEditorConfig } from './editor-config.ts'
-import type { ExitBoundaryHandler } from './exit-boundary.ts'
+import { setupFixture, type Fixture } from '../wordgard/blocks-fixture.ts'
+import type { ExitBoundaryHandler } from '../wordgard/blocks.ts'
 
 function setup(): Fixture {
   return setupFixture({ extensionOptions: { markMode: 'hide' } })
@@ -25,8 +23,8 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
     const selection = fixture.state.selection
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('todo one')
-    expect(selection.$head.parentOffset).toBe(0)
+    expect(fixture.state.sel.head.textblockParent?.node.textContent()).toBe('todo one')
+    expect(selection.head - (fixture.state.sel.head.textblockParent?.start ?? 0)).toBe(0)
   })
 
   it('moves the caret to the document start when the document begins with a bullet list', async () => {
@@ -43,8 +41,8 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
     const selection = fixture.state.selection
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('bullet one')
-    expect(selection.$head.parentOffset).toBe(0)
+    expect(fixture.state.sel.head.textblockParent?.node.textContent()).toBe('bullet one')
+    expect(selection.head - (fixture.state.sel.head.textblockParent?.start ?? 0)).toBe(0)
   })
 
   it('moves the caret to the document start in a plain paragraph document, even right after focus', async () => {
@@ -83,8 +81,10 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
     const selection = fixture.state.selection
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('todo two')
-    expect(selection.$head.parentOffset).toBe(selection.$head.parent.content.size)
+    expect(fixture.state.sel.head.textblockParent?.node.textContent()).toBe('todo two')
+    expect(selection.head - (fixture.state.sel.head.textblockParent?.start ?? 0)).toBe(
+      fixture.state.sel.head.textblockParent?.node.contentLength,
+    )
   })
 
   it('extends the selection to the document start on Mod-Shift-ArrowUp', async () => {
@@ -108,15 +108,15 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     await userEvent.keyboard('{Shift>}{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}{/Shift}')
     const selection = fixture.state.selection
     expect(selection.anchor).toBe(anchor)
-    expect(selection.head).toBe(fixture.doc.content.size - 1)
+    expect(selection.head).toBe(fixture.doc.length - 1)
   })
 
   it('does not fire the exit-boundary handler from the document start', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup()
+    fixture.editor.patchConfig({ onExitBoundary })
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('<a>alpha'), n.paragraph('beta')))
-    updateEditorConfig(fixture.editor, { onExitBoundary })
     fixture.view.focus()
     await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
     expect(onExitBoundary).not.toHaveBeenCalled()

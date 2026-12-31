@@ -47,10 +47,9 @@ function pasteEmbed(editor: Wordgard, url: string) {
 }
 
 export function definePaste(options: PasteOptions = {}): GardState.Extension {
-  if (!options.linkPaste && !options.embedPaste) return []
   return Wordgard.pasteHandler.of((editor, event, slice, _html, text) => {
     const { state } = editor
-    if (state.readOnly) return false
+    if (state.readOnly || (!options.linkPaste && !options.embedPaste)) return false
     const source = text || event.clipboardData?.getData('text/plain') || slice.textContent()
     if (options.linkPaste && !state.selection.empty) {
       const href = detectLinkUrl(source)

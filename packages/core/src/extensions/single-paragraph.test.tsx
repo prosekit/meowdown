@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo, redo } from 'wordgard/history'
 
-import { setupFixture } from '../testing/index.ts'
-
-import { getEditorConfig } from './editor-config-getter.ts'
-import { updateEditorConfig } from './editor-config.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
+import { toggleHeading } from '../wordgard/blocks.ts'
+import { Paragraph } from '../wordgard/schema.ts'
 
 it('keeps typed block prefixes as paragraph content and supports undo', async () => {
   using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })
@@ -12,12 +13,12 @@ it('keeps typed block prefixes as paragraph content and supports undo', async ()
   fixture.set(n.doc(n.paragraph('<a>')))
   fixture.view.focus()
   await userEvent.keyboard('# literal')
-  expect(fixture.doc.child(0).type.name).toBe('paragraph')
-  expect(fixture.doc.textContent).toBe('# literal')
-  editor.commands.undo()
-  expect(fixture.doc.textContent).toBe('')
-  editor.commands.redo()
-  expect(fixture.doc.textContent).toBe('# literal')
+  expect(fixture.doc.content[0].type).toBe(Paragraph.type)
+  expect(fixture.doc.textContent()).toBe('# literal')
+  Command.dispatch(editor.getEditor(), undo)
+  expect(fixture.doc.textContent()).toBe('')
+  Command.dispatch(editor.getEditor(), redo)
+  expect(fixture.doc.textContent()).toBe('# literal')
 })
 
 it('updates external reference definitions without changing paragraph content', async () => {
@@ -31,18 +32,15 @@ it('updates external reference definitions without changing paragraph content', 
   })
   const { n, editor } = fixture
   fixture.set(n.doc(n.paragraph('[label][ref]<a>')))
-  expect(getEditorConfig(editor.state).referenceDefinitions?.get('REF')?.href).toBe(
-    'https://example.com/old',
-  )
-  const link = page.locate('.ProseMirror').getByRole('link')
+  const link = page.locate('wg-content').getByRole('link')
   await expect.element(link).toHaveAttribute('href', 'https://example.com/old')
-  updateEditorConfig(editor, {
+  editor.patchConfig({
     referenceDefinitions: new Map([
       ['REF', { key: 'REF', href: 'https://example.com/new', title: '' }],
     ]),
   })
   await expect.element(link).toHaveAttribute('href', 'https://example.com/new')
-  expect(fixture.doc.textContent).toBe('[label][ref]')
+  expect(fixture.doc.textContent()).toBe('[label][ref]')
 })
 
 it.each(['[ ] ', '[x] ', ' + ', ' - ', '1. ', '> ', '``` '])(
@@ -51,10 +49,10 @@ it.each(['[ ] ', '[x] ', ' + ', ' - ', '1. ', '> ', '``` '])(
     using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })
     fixture.set(fixture.n.doc(fixture.n.paragraph('<a>')))
     fixture.view.focus()
-    await userEvent.type(fixture.view.dom, prefix.replaceAll('[', '[['))
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
-    expect(fixture.doc.textContent).toBe(prefix)
+    await userEvent.type(fixture.view.contentDOM, prefix.replaceAll('[', '[['))
+    expect(fixture.doc.content.length).toBe(1)
+    expect(fixture.doc.content[0].type).toBe(Paragraph.type)
+    expect(fixture.doc.textContent()).toBe(prefix)
   },
 )
 
@@ -64,14 +62,14 @@ it('still substitutes typed sequences', async () => {
   fixture.set(n.doc(n.paragraph('<a>')))
   fixture.view.focus()
   await userEvent.keyboard('a -> b ')
-  expect(fixture.doc.textContent).toBe('a → b ')
+  expect(fixture.doc.textContent()).toBe('a → b ')
 })
 
 it('flattens an inserted block into paragraph text', () => {
   using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })
   const { n, editor } = fixture
   fixture.set(n.doc(n.paragraph('one<a>')))
-  editor.commands.setHeading({ level: 1 })
-  expect(fixture.doc.childCount).toBe(1)
-  expect(fixture.doc.child(0).type.name).toBe('paragraph')
+  Command.dispatch(editor.getEditor(), toggleHeading, 1)
+  expect(fixture.doc.content.length).toBe(1)
+  expect(fixture.doc.content[0].type).toBe(Paragraph.type)
 })

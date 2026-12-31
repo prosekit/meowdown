@@ -128,7 +128,10 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter: options.frontmatter })
   }
-  let currentOptions = options
+  let currentOptions = { ...options }
+  const behavior = { ...options }
+  let rendering = { ...options }
+  let inline = defineInline(rendering)
   let settingState = false
   const installed = new Set<GardState.Extension>()
   const extensions = GardState.Compartment.define('host')
@@ -156,12 +159,12 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
         lang: config.lang ?? null,
         'aria-label': config.ariaLabel ?? null,
       }),
-      defineInline(config),
-      defineInteractions(config),
-      defineFilePaste(config),
-      definePaste(config),
-      defineSubstitution(config),
-      defineClipboard(config),
+      inline,
+      defineInteractions(behavior),
+      defineFilePaste(behavior),
+      definePaste(behavior),
+      defineSubstitution(behavior),
+      defineClipboard(behavior),
     ]
   }
   const editor = Wordgard.create({
@@ -177,7 +180,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       appearance.of(viewOptions(options)),
       defineFind(options),
       options.singleParagraph ? [] : [defineCrossEditorDrag(), tableEditing, codeEditing],
-      defineBlocks(options),
+      defineBlocks(behavior),
       options.singleParagraph ? [] : listEditing,
       formattingKeys,
 
@@ -220,14 +223,72 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     settingState = true
     try {
       editor.dispatch({
-        ...(doc && { changes: { from: 0, to: editor.state.doc.length, insert: doc.slice(0) } }),
+        ...(doc && {
+          annotations: history.isolate.of(true),
+          changes: { from: 0, to: editor.state.doc.length, insert: doc.slice(0) },
+        }),
         ...(selection && { selection: resolveSelection(selection), scrollIntoView: true }),
       })
     } finally {
       settingState = false
     }
   }
+  function updateOptions(config: EditorOptions, force = false) {
+    const changed = new Set<keyof EditorOptions>()
+    for (const key of Object.keys({ ...currentOptions, ...config }) as (keyof EditorOptions)[]) {
+      if (!Object.is(currentOptions[key], config[key])) changed.add(key)
+    }
+    if (!force && changed.size === 0) return
+    currentOptions = { ...config }
+    for (const key of changed) {
+      Object.assign(behavior, { [key]: config[key] })
+      Object.assign(rendering, { [key]: config[key] })
+    }
+    const reparse =
+      force ||
+      (
+        [
+          'markMode',
+          'resolveFileLink',
+          'resolveWikiEmbed',
+          'resolveWikilink',
+          'referenceDefinitions',
+          'mediaUrlProtocols',
+          'readOnly',
+        ] as const
+      ).some((key) => changed.has(key))
+    if (reparse) {
+      rendering = { ...config }
+      inline = defineInline(rendering)
+    }
+    if (
+      reparse ||
+      (
+        [
+          'editorClassName',
+          'placeholder',
+          'caretGlide',
+          'spellCheck',
+          'writingSuggestions',
+          'autoCorrect',
+          'autoCapitalize',
+          'enterKeyHint',
+          'dir',
+          'lang',
+          'ariaLabel',
+          'onLinkHover',
+          'onWikilinkHover',
+          'canLeaveLink',
+        ] as const
+      ).some((key) => changed.has(key))
+    ) {
+      editor.dispatch({ effects: appearance.reconfigure(viewOptions(currentOptions)) })
+    }
+  }
   return {
+    getOptions: () => currentOptions as Readonly<EditorOptions>,
+    patchConfig: (patch: EditorOptions) => updateOptions({ ...currentOptions, ...patch }),
+    resetConfig: () => updateOptions(options),
     getEditor: () => editor,
     install(extension: GardState.Extension) {
       const entry = [extension]
@@ -251,14 +312,8 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     setSearchQuery: (query: string) => Command.dispatch(editor, setSearchQuery, query),
     findNext: () => Command.dispatch(editor, findNext),
     findPrevious: () => Command.dispatch(editor, findPrevious),
-    refreshMarkdownRendering() {
-      currentOptions = { ...currentOptions }
-      editor.dispatch({ effects: appearance.reconfigure(viewOptions(currentOptions)) })
-    },
-    updateOptions(config: EditorOptions) {
-      currentOptions = config
-      editor.dispatch({ effects: appearance.reconfigure(viewOptions(config)) })
-    },
+    refreshMarkdownRendering: () => updateOptions(currentOptions, true),
+    updateOptions,
     getMarkdown,
     getSelection,
     setState,

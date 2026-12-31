@@ -1,17 +1,14 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import type { ExitBoundaryHandler } from './exit-boundary.ts'
+import { setupFixture, type Fixture } from '../wordgard/blocks-fixture.ts'
+import type { ExitBoundaryHandler } from '../wordgard/blocks.ts'
 
 function setup(onExitBoundary: ExitBoundaryHandler): Fixture {
   const fixture = setupFixture({ extensionOptions: { onExitBoundary } })
   return fixture
 }
 
-// A block node that can be wrapped in a NodeSelection.
 function makeTable(n: Fixture['n']) {
   return n.table(
     n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
@@ -92,7 +89,7 @@ describe('defineExitBoundaryHandler', () => {
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    fixture.selectNode(0)
     view.focus()
     // First press: gapcursor moves the selection to a gap above the table. The
     // caret is still inside the document, so the boundary handler must not fire.
@@ -110,8 +107,7 @@ describe('defineExitBoundaryHandler', () => {
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('before'), makeTable(n)))
-    const tablePos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)))
+    fixture.selectNode(1)
     view.focus()
     // First press: gapcursor moves the selection to a gap below the table.
     await userEvent.keyboard('{ArrowDown}')
@@ -122,12 +118,12 @@ describe('defineExitBoundaryHandler', () => {
     expect(onExitBoundary).toHaveBeenCalledWith(expect.objectContaining({ direction: 'down' }))
   })
 
-  it('does not fire "down" for a NodeSelection with content below', async () => {
+  it('does not fire "down" for a node selection with content below', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    fixture.selectNode(0)
     view.focus()
     await userEvent.keyboard('{ArrowDown}')
     expect(onExitBoundary).not.toHaveBeenCalled()

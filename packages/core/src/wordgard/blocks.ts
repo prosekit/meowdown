@@ -5,11 +5,21 @@ import {
   toggleBlock,
   unwrapBlock,
 } from 'wordgard/command'
-import { Leaf, Plot, type Pos } from 'wordgard/doc'
+import { Leaf, type Node, Plot, type Pos } from 'wordgard/doc'
 import { InputRule, KeyBinding, Wordgard } from 'wordgard/editor'
-import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
+import { GardSelection, type GardState, Transaction } from 'wordgard/state'
 
-import { Blockquote, CodeBlock, Heading, HorizontalRule, ListItem, Paragraph } from './schema.ts'
+import { docToParagraphMarkdown, paragraphMarkdownToDoc } from './converters.ts'
+import {
+  LineBreak,
+  Table,
+  Blockquote,
+  CodeBlock,
+  Heading,
+  HorizontalRule,
+  ListItem,
+  Paragraph,
+} from './schema.ts'
 import { isSelectionInTableCell } from './table.ts'
 
 export interface ExitBoundaryOptions {
@@ -120,7 +130,7 @@ export const insertSoftBreak: Command.Pure = ({ state }) => {
     }
   }
   return {
-    changes: { from, to, insert: [Leaf.text('\n')] },
+    changes: { from, to, insert: [block.type === CodeBlock.type ? Leaf.text('\n') : LineBreak] },
     selection: GardSelection.cursor(from + 1),
     scrollIntoView: true,
   }
@@ -165,13 +175,16 @@ export function defineBackspaceEmptyFirstBlock(enabled?: (state: GardState) => b
         block.before !== 0 ||
         block.type !== Paragraph.type ||
         block.node.contentLength ||
-        !block.nextSibling ||
-        enabled?.(state) === false
+        !block.nextSibling
       )
         return false
+      if (enabled?.(state) === false) return true
       return {
         changes: { from: 0, to: block.after },
-        selection: (context) => GardSelection.atStart(context),
+        selection:
+          block.nextSibling.type === HorizontalRule.type
+            ? GardSelection.node(0, block.nextSibling)
+            : (context) => GardSelection.atStart(context),
         scrollIntoView: true,
       }
     },
@@ -239,9 +252,81 @@ export function defineExitBoundaryHandler(
   })
 }
 
+const singleParagraph = Transaction.extender.of((tr) => {
+  if (!tr.docChanged) return null
+  const doc = tr.newDoc
+  const markdown = docToParagraphMarkdown(doc)
+  if (
+    doc.content.length === 1 &&
+    doc.content[0].type === Paragraph.type &&
+    doc.textContent() === markdown
+  )
+    return null
+  const next = paragraphMarkdownToDoc(markdown)
+  return {
+    sequential: true,
+    changes: { from: 0, to: doc.length, insert: next.slice(0) },
+    selection: GardSelection.cursor(Math.max(1, Math.min(tr.newSelection.head, next.length - 1))),
+  }
+})
+
+function bottomCaret(last: Node, end: number) {
+  let bottom = last
+  let folded = false
+  while (
+    bottom.isPlot &&
+    !bottom.isTextblock &&
+    bottom.type !== Table.type &&
+    bottom.content.length > 0
+  ) {
+    if (bottom.tag.is(ListItem) && bottom.tag.param.collapsed) {
+      folded = true
+      end = end - bottom.length + 1 + bottom.content[0].length
+      bottom = bottom.content[0]
+    } else {
+      end--
+      bottom = bottom.content[bottom.content.length - 1]
+    }
+  }
+  return bottom.isPlot &&
+    bottom.isTextblock &&
+    bottom.type !== CodeBlock.type &&
+    (folded || !bottom.contentLength)
+    ? end - 1
+    : null
+}
+
+const clickBelow = Wordgard.domEventHandler('mousedown', (event, editor) => {
+  if (event.button !== 0 || event.target !== editor.contentDOM || editor.state.readOnly)
+    return false
+  const { doc, selection } = editor.state
+  const last = doc.content.at(-1)
+  if (!last || (last.isPlot && last.isTextblock && last.type !== CodeBlock.type)) return false
+  const dom = editor.nodeDOM(doc.length - last.length)
+  if (!(dom instanceof HTMLElement) || event.clientY <= dom.getBoundingClientRect().bottom)
+    return false
+  const caret = bottomCaret(last, doc.length)
+  event.preventDefault()
+  if (caret != null) {
+    editor.dispatch({
+      selection: event.shiftKey
+        ? GardSelection.range(selection.anchor, caret)
+        : GardSelection.cursor(caret),
+    })
+  } else {
+    editor.dispatch({
+      changes: { from: doc.length, insert: [Paragraph.create()] },
+      selection: GardSelection.cursor(doc.length + 1),
+      scrollIntoView: true,
+    })
+  }
+  editor.focus()
+  return true
+})
+
 export function defineBlocks(options: BlockOptions = {}): GardState.Extension {
   return [
-    options.onExitBoundary ? defineExitBoundaryHandler(() => options.onExitBoundary) : [],
+    defineExitBoundaryHandler(() => options.onExitBoundary),
     KeyBinding.of({
       key: 'Escape',
       run: (editor) => {
@@ -262,8 +347,9 @@ export function defineBlocks(options: BlockOptions = {}): GardState.Extension {
       shift: Command.bind(moveToDocSide, { side: 'end', extend: true }),
     }),
     options.singleParagraph
-      ? []
+      ? singleParagraph
       : [
+          clickBelow,
           blockRule,
           ...[1, 2, 3, 4, 5, 6].map((level) => {
             return KeyBinding.of({
@@ -273,9 +359,12 @@ export function defineBlocks(options: BlockOptions = {}): GardState.Extension {
           }),
           KeyBinding.of({ key: 'Mod-Shift-b', run: toggleBlockquote }),
           KeyBinding.of({ key: 'Backspace', run: unsetBlock }),
-          KeyBinding.of({ key: 'Shift-Enter', run: insertSoftBreak }),
-          options.bulletAfterHeading ? defineBulletAfterHeading() : [],
-          options.backspaceDeletesEmptyFirstBlock ? defineBackspaceEmptyFirstBlock() : [],
+          KeyBinding.of({
+            key: 'Shift-Enter',
+            run: (editor) => insertSoftBreak(editor, null) || true,
+          }),
+          defineBulletAfterHeading(() => !!options.bulletAfterHeading),
+          defineBackspaceEmptyFirstBlock(() => !!options.backspaceDeletesEmptyFirstBlock),
         ],
   ]
 }

@@ -68,7 +68,7 @@ export function paragraphMarkdownToDoc(
 ): Plot.Doc {
   return schema.doc([
     Paragraph.create(
-      textContent(markdown.replaceAll(/\r\n?/g, '\n').replaceAll(/\n[ \t]*\n+/g, '\n')),
+      inlineContent(markdown.replaceAll(/\r\n?/g, '\n').replaceAll(/\n[ \t]*\n+/g, '\n')),
     ),
   ])
 }
@@ -84,8 +84,15 @@ export function docToParagraphMarkdown(doc: Plot): string {
   return paragraphs.join('\n').replaceAll(/\n[ \t]*\n+/g, '\n')
 }
 
-function textContent(value: string): Leaf<string>[] {
-  return value ? [Leaf.text(value)] : []
+export function inlineContent(value: string): Leaf[] {
+  if (!value) return []
+  if (!value.includes('\n')) return [Leaf.text(value)]
+  const leaves: Leaf[] = []
+  for (const [i, line] of value.split('\n').entries()) {
+    if (i) leaves.push(LineBreak)
+    if (line) leaves.push(Leaf.text(line))
+  }
+  return leaves
 }
 
 export function astToDoc(node: MarkdownDocument, schema?: Schema): Plot.Doc
@@ -103,14 +110,14 @@ export function astToDoc(node: MarkdownNode, schema: Schema = documentSchema): N
 function buildNode(node: Exclude<MarkdownNode, MarkdownDocument>): Node {
   switch (node.type) {
     case 'paragraph':
-      return Paragraph.create(textContent(node.value))
+      return Paragraph.create(inlineContent(node.value))
     case 'heading': {
       const { level, setextUnderline, closingHashes } = node
       const marks =
         setextUnderline != null || closingHashes != null
           ? [HeadingSyntax.of({ setextUnderline, closingHashes })]
           : Mark.none
-      return Heading.of(level, marks).create(textContent(node.value))
+      return Heading.of(level, marks).create(inlineContent(node.value))
     }
     case 'blockquote':
       return Blockquote.create(node.children.map(buildNode))
@@ -125,7 +132,7 @@ function buildNode(node: Exclude<MarkdownNode, MarkdownDocument>): Node {
       let marks = language ? [CodeBlockLanguage.of(language)] : Mark.none
       if (fenceLength != null || fenceStyle != null)
         marks = Fence.of({ fenceLength, fenceStyle }).addToSet(marks)
-      return CodeBlock.withMarks(marks).create(textContent(node.value))
+      return CodeBlock.withMarks(marks).create(node.value ? [Leaf.text(node.value)] : [])
     }
     case 'horizontalRule':
       return node.marker == null
@@ -210,6 +217,12 @@ function readInline(node: Plot): MarkdownInline {
   if (!first) return { value: '' }
   if (node.content.length === 1 && first.isLeaf && first.is(Leaf.Text))
     return { value: first.param }
+  if (
+    node.content.every(
+      (child) => child.marks.length === 0 && (child.type === LineBreak.type || child.isText),
+    )
+  )
+    return { value: node.textContent() }
   const chunks = node.content.map((child) => {
     if (child.isLeaf && child.is(Leaf.Text)) return child.param
     if (child.type === LineBreak.type) return '\n'

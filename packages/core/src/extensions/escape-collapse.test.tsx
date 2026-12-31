@@ -1,8 +1,7 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
 
 describe('defineEscapeCollapse', () => {
   it('collapses a text selection to a caret at its head', async () => {
@@ -37,8 +36,7 @@ describe('defineEscapeCollapse', () => {
     using fixture = setupFixture()
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('before'), n.horizontalRule(), n.paragraph('after')))
-    const hrPos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    fixture.selectNode(1)
     view.focus()
     expect(fixture.state.selection.empty).toBe(false)
     await userEvent.keyboard('{Escape}')

@@ -1,29 +1,28 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
+import { nodes as n, setupFixture } from '../wordgard/blocks-fixture.ts'
+import { documentSchema } from '../wordgard/schema.ts'
 
 describe('soft line break', () => {
-  it('declares whitespace: pre', () => {
-    const { schema } = setupEditor()
-    expect(schema.nodes.paragraph.spec.whitespace).toBe('pre')
+  it('preserves line breaks in the editor', () => {
+    using fixture = setupFixture()
+    fixture.set(n.doc(n.paragraph('a\nb')))
+    expect(getComputedStyle(page.locate('wg-content').locate('p').element()).whiteSpace).toBe(
+      'pre-wrap',
+    )
   })
 
   it('keeps a soft line break through a DOM round-trip', () => {
-    const { schema, n } = setupEditor()
     const doc = n.doc(n.list({ kind: 'bullet' }, n.paragraph('line one\nline two')))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM()
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).child(0).textContent).toBe('line one\nline two')
+    const parsed = parse(documentSchema, container)
+    expect(parsed.eq(doc)).toBe(true)
+    expect(parsed.textContent()).toBe('line one\nline two')
   })
 })

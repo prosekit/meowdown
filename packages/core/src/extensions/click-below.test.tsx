@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
+import { getSelectionSnapshot, setupFixture } from '../wordgard/blocks-fixture.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 async function clickBelowLastBlock(): Promise<void> {
-  const rect = pmRoot.element().getBoundingClientRect()
-  await userEvent.click(pmRoot, { position: { x: rect.width / 2, y: rect.height - 4 } })
+  const rect = editorRoot.element().getBoundingClientRect()
+  await userEvent.click(editorRoot, { position: { x: rect.width / 2, y: rect.height - 4 } })
 }
 
 describe('a click below the last block', () => {
@@ -144,8 +144,8 @@ describe('a click below an empty bottom line', () => {
       ),
     )
     fixture.view.focus()
-    const rect = pmRoot.element().getBoundingClientRect()
-    await userEvent.click(pmRoot, {
+    const rect = editorRoot.element().getBoundingClientRect()
+    await userEvent.click(editorRoot, {
       position: { x: rect.width / 2, y: rect.height - 4 },
       modifiers: ['Shift'],
     })

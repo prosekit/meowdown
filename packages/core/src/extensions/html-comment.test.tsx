@@ -1,23 +1,16 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
-
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
+import { nodes as n, setupFixture } from '../wordgard/blocks-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { documentSchema, HTMLComment } from '../wordgard/schema.ts'
 
 describe('html comment node', () => {
   it('serializes to a hidden element and recovers its content from the DOM', () => {
-    const { schema, n } = setupEditor()
     const doc = n.doc(n.htmlComment({ content: '<!-- marker -->' }))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM()
     const container = document.createElement('div')
     container.appendChild(dom)
 
@@ -25,9 +18,10 @@ describe('html comment node', () => {
     expect(element).not.toBeNull()
     expect(element?.style.display).toBe('none')
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).type.name).toBe('htmlComment')
-    expect(parsed.child(0).attrs.content).toBe('<!-- marker -->')
+    const parsed = parse(documentSchema, container)
+    const comment = parsed.content[0]
+    expect(comment.type).toBe(HTMLComment)
+    expect(comment.isLeaf && comment.is(HTMLComment) && comment.param).toBe('<!-- marker -->')
   })
 })
 
@@ -43,9 +37,9 @@ describe('html comment in a mounted editor', () => {
       ),
     )
 
-    const element = fixture.dom.querySelector<HTMLElement>('[data-html-comment]')
+    const element = page.locate('wg-content').locate('[data-html-comment]').element()
     expect(element).not.toBeNull()
-    expect(getComputedStyle(element as HTMLElement).display).toBe('none')
+    expect(getComputedStyle(element).display).toBe('none')
     expect(element?.getAttribute('spellcheck')).toBe('false')
     // The raw comment must not read as body text in the editor.
     expect(fixture.dom.textContent).not.toContain('reflect-capture-page-text')

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { findText } from '../testing/find-text.ts'
-import { setupFixture, type SetupFixtureOptions } from '../testing/index.ts'
-import { marksAt } from '../testing/marks-at.ts'
+import { setupFixture, type SetupFixtureOptions } from '../wordgard/blocks-fixture.ts'
+import { insertSoftBreak } from '../wordgard/blocks.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { getInlineRuns } from '../wordgard/inline-runs.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 function setupEditor(options?: SetupFixtureOptions) {
   const fixture = setupFixture(options)
@@ -59,8 +61,13 @@ describe('one press inserts a soft break', () => {
     fixture.set(n.doc(n.paragraph('foo **ba<a>r** qux')))
     await pressShiftEnter()
     expect(docToMarkdown(fixture.doc)).toBe('foo **ba\nr** qux\n')
-    const breakPos = findText(fixture.doc, '\n')
-    expect(marksAt(fixture.doc, breakPos + 1)).toContain('mdStrong')
+    const block = fixture.state.sel.head.textblockParent!
+    const offset = fixture.state.selection.head - block.start
+    expect(
+      getInlineRuns(block.node).some(
+        (run) => run.mark.name === 'mdStrong' && run.from < offset && run.to > offset,
+      ),
+    ).toBe(true)
   })
 
   it('replaces a non-empty selection', async () => {
@@ -228,7 +235,7 @@ describe('a second press splits the block', () => {
     fixture.set(n.doc(n.paragraph('foo<a>bar')))
     await pressShiftEnter()
     await pressShiftEnter()
-    editor.commands.undo()
+    Command.dispatch(editor.getEditor(), undo)
     expect(fixture.doc.eq(n.doc(n.paragraph('foobar')))).toBe(true)
   })
 })
@@ -300,25 +307,25 @@ describe('the insertSoftBreak command', () => {
     using fixture = setupEditor()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('foo<a>bar')))
-    editor.commands.insertSoftBreak()
-    editor.commands.insertSoftBreak()
+    Command.dispatch(editor.getEditor(), insertSoftBreak)
+    Command.dispatch(editor.getEditor(), insertSoftBreak)
     expect(fixture.doc.eq(n.doc(n.paragraph('foo'), n.paragraph('bar')))).toBe(true)
   })
 
-  it('reports the guard through canExec', () => {
+  it('reports where the command is available', () => {
     using fixture = setupEditor()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('foo<a>bar')))
-    expect(editor.commands.insertSoftBreak.canExec()).toBe(true)
+    expect(!!insertSoftBreak(editor.getEditor(), null)).toBe(true)
     fixture.set(n.doc(n.heading({ level: 2 }, 'foo<a>bar')))
-    expect(editor.commands.insertSoftBreak.canExec()).toBe(false)
+    expect(!!insertSoftBreak(editor.getEditor(), null)).toBe(false)
   })
 
-  it('reports canExec on a caret that would split', () => {
+  it('is available when a break would split the paragraph', () => {
     using fixture = setupEditor()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('foo\n<a>bar')))
-    expect(editor.commands.insertSoftBreak.canExec()).toBe(true)
+    expect(!!insertSoftBreak(editor.getEditor(), null)).toBe(true)
   })
 })
 
@@ -327,7 +334,7 @@ describe('rendering', () => {
     using fixture = setupEditor()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('foo<a>bar')))
-    const root = pmRoot.element()
+    const root = editorRoot.element()
     const before = root.getBoundingClientRect().height
     await pressShiftEnter()
     await expect.poll(() => root.getBoundingClientRect().height).toBeGreaterThan(before)

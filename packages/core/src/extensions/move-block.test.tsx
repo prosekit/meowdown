@@ -1,11 +1,11 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
-
-import { swapTopLevelBlock } from './move-block.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { moveBlock } from '../wordgard/drag.ts'
+import { HorizontalRule } from '../wordgard/schema.ts'
 
 const pressAltUp = () => userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
 const pressAltDown = () => userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
@@ -96,10 +96,10 @@ describe('defineMoveBlock', () => {
     fixture.view.focus()
     await pressAltUp()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       p┃2
       p1
-      "
+      """
     `)
   })
 
@@ -107,14 +107,13 @@ describe('defineMoveBlock', () => {
     using fixture = setupFixture()
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('p1'), n.horizontalRule(), n.paragraph('p2')))
-    const hrPos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    fixture.selectNode(1)
     view.focus()
     await pressAltUp()
     expect(docToMarkdown(fixture.doc)).toBe('---\n\np1\n\np2\n')
     const { selection } = fixture.state
-    expect(selection).toBeInstanceOf(NodeSelection)
-    expect((selection as NodeSelection).node.type.name).toBe('horizontalRule')
+    expect(selection).toBeInstanceOf(GardSelection.Node)
+    expect(selection instanceof GardSelection.Node && selection.node.type).toBe(HorizontalRule.type)
   })
 
   it('moves the whole blockquote when the caret sits inside it', async () => {
@@ -125,10 +124,10 @@ describe('defineMoveBlock', () => {
     await pressAltUp()
     expect(docToMarkdown(fixture.doc)).toBe('> quote\n\np1\n')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       q┃uote
       p1
-      "
+      """
     `)
   })
 
@@ -164,10 +163,10 @@ describe('defineMoveBlock', () => {
     expect(docToMarkdown(fixture.doc)).toBe(before)
   })
 
-  it('swapTopLevelBlock rejects a selection spanning two top-level blocks', () => {
+  it('moveBlock rejects a selection spanning two top-level blocks', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('p<a>1'), n.paragraph('p<b>2'), n.paragraph('p3')))
-    expect(swapTopLevelBlock(1)(fixture.state)).toBe(false)
+    expect(moveBlock(fixture.view, 1)).toBe(false)
   })
 })

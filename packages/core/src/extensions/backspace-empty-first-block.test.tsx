@@ -1,8 +1,8 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
 
 function setupBackspaceFixture() {
   return setupFixture({ extensionOptions: { backspaceDeletesEmptyFirstBlock: true } })
@@ -72,7 +72,7 @@ describe('defineBackspaceEmptyFirstBlock', () => {
     fixture.view.focus()
     await userEvent.keyboard('{Backspace}')
     expect(fixture.doc.eq(n.doc(n.horizontalRule(), n.paragraph('foo')))).toBe(true)
-    expect(fixture.state.selection).toBeInstanceOf(NodeSelection)
+    expect(fixture.state.selection).toBeInstanceOf(GardSelection.Node)
   })
 
   it('deletes one empty paragraph per press', async () => {

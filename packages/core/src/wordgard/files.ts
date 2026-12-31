@@ -63,17 +63,16 @@ export async function insertSavedFiles(
 }
 
 export function defineFilePaste(options: FilePasteOptions): GardState.Extension {
-  if (!options.onFilePaste) return []
   return GardState.prec.high([
     Wordgard.domEventHandler('paste', (event, editor) => {
       const files = Array.from(event.clipboardData?.files ?? [])
-      if (files.length === 0 || editor.state.readOnly) return false
+      if (!options.onFilePaste || files.length === 0 || editor.state.readOnly) return false
       void insertSavedFiles(editor, files, options)
       return true
     }),
     Wordgard.domEventHandler('drop', (event, editor) => {
       const files = Array.from(event.dataTransfer?.files ?? [])
-      if (files.length === 0 || editor.state.readOnly) return false
+      if (!options.onFilePaste || files.length === 0 || editor.state.readOnly) return false
       const position = editor.posAtCoords({ x: event.clientX, y: event.clientY })?.pos
       void insertSavedFiles(editor, files, options, position)
       return true

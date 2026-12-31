@@ -1,9 +1,10 @@
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { documentSchema } from '../wordgard/schema.ts'
 
 const LEVELS = [1, 2, 3, 4, 5, 6] as const
 
@@ -48,21 +49,25 @@ describe('keymap', () => {
 })
 
 describe('soft line break', () => {
-  it('declares whitespace: pre', () => {
+  it('preserves line breaks in the editor', () => {
     using fixture = setupFixture()
-    expect(fixture.schema.nodes.heading.spec.whitespace).toBe('pre')
+    fixture.set(fixture.n.doc(fixture.n.heading({ level: 1 }, 'a\nb')))
+    expect(getComputedStyle(page.locate('wg-content').locate('h1').element()).whiteSpace).toBe(
+      'pre-wrap',
+    )
   })
 
   it('keeps a multi-line setext heading through a DOM round-trip', () => {
     using fixture = setupFixture()
-    const { schema, n } = fixture
+    const { n } = fixture
     const doc = n.doc(n.heading({ level: 1 }, 'Foo bar\nbaz qux'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM()
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).textContent).toBe('Foo bar\nbaz qux')
+    const parsed = parse(documentSchema, container)
+    expect(parsed.eq(doc)).toBe(true)
+    expect(parsed.textContent()).toBe('Foo bar\nbaz qux')
   })
 })

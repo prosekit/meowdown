@@ -104,13 +104,13 @@ export function defineSystemSubstitutionGuard() {
 
 export function defineSubstitution(options: SubstitutionOptions = {}): GardState.Extension {
   const guard = defineSystemSubstitutionGuard()
-  if (!options.substitution) return guard
   return [
     guard,
     lastReplacement,
     InputRule.define({
       expr: spaceSuffix,
       apply(state, match) {
+        if (!options.substitution) return null
         const { from, to, text } = match[0]
         return substitution(state, text, from.pos, to.pos, true)
       },
@@ -121,7 +121,7 @@ export function defineSubstitution(options: SubstitutionOptions = {}): GardState
         run(editor) {
           const { state } = editor
           const undo = state.field(lastReplacement)
-          if (!undo || state.readOnly || editor.composing) return false
+          if (!options.substitution || !undo || state.readOnly || editor.composing) return false
           return {
             changes: { from: undo.from, to: undo.to, insert: [Leaf.text(undo.before)] },
             selection: GardSelection.cursor(undo.from + undo.before.length),
@@ -133,6 +133,7 @@ export function defineSubstitution(options: SubstitutionOptions = {}): GardState
     Wordgard.domEventHandler('keydown', (event, editor) => {
       const { state } = editor
       if (
+        !options.substitution ||
         event.key !== 'Enter' ||
         event.shiftKey ||
         event.metaKey ||
