@@ -39,9 +39,9 @@ describe('keymap', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('quote<a>')))
     fixture.view.focus()
-    await userEvent.keyboard('{ControlOrMeta>}{Shift>}b{/Shift}{/ControlOrMeta}')
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}[KeyB]{/Shift}{/ControlOrMeta}')
     expect(docToMarkdown(fixture.doc)).toBe('> quote\n')
-    await userEvent.keyboard('{ControlOrMeta>}{Shift>}b{/Shift}{/ControlOrMeta}')
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}[KeyB]{/Shift}{/ControlOrMeta}')
     expect(docToMarkdown(fixture.doc)).toBe('quote\n')
   })
 
