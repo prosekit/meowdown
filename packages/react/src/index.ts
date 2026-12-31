@@ -46,5 +46,7 @@ export type {
   XPostResolver,
   YouTubeVideoResolver,
 } from '@meowdown/core'
-export { useEditor, useExtension, useKeymap, type ReactNodeViewComponent } from '@prosekit/react'
-export type { EditorHandle, SelectionHint } from '@meowdown/core/wordgard'
+export { useEditor, useExtension, useKeymap } from './hooks/wordgard.ts'
+export type { ReactNodeViewComponent } from '@prosekit/react'
+export type { EditorHandle } from './components/wordgard-editor.tsx'
+export type { SelectionHint } from '@meowdown/core/wordgard'

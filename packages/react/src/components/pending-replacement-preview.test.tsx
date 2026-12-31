@@ -5,9 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 
-import { MarkdownEditor } from './editor.tsx'
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
 const preview = page.getByTestId('pending-replacement')
 const previewText = page.getByTestId('pending-replacement-text')
@@ -20,7 +18,7 @@ const HELLO_RANGE = { from: 5, to: 10 } as const
 describe('PendingReplacementPreview', () => {
   it('shows streamed text without touching the document', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown="say hello end" />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown="say hello end" />)
 
     expect(ref.current?.startPendingReplacement({ ...HELLO_RANGE, mode: 'replace' })).toBe(true)
     await expect.element(preview).toBeVisible()
@@ -36,7 +34,7 @@ describe('PendingReplacementPreview', () => {
 
   it('labels the accept control by the staged mode', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown="say hello end" />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown="say hello end" />)
 
     ref.current?.startPendingReplacement({ ...HELLO_RANGE, mode: 'replace' })
     await expect.element(acceptButton).toHaveTextContent('Replace selection')
@@ -49,8 +47,8 @@ describe('PendingReplacementPreview', () => {
     const ref = createRef<EditorHandle>()
     const onResolve = vi.fn()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onPendingReplacementResolve={onResolve}
       />,
@@ -70,8 +68,8 @@ describe('PendingReplacementPreview', () => {
     const ref = createRef<EditorHandle>()
     const onResolve = vi.fn()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onPendingReplacementResolve={onResolve}
       />,
@@ -107,7 +105,7 @@ describe('PendingReplacementPreview', () => {
 
   it('restarting the stage resets the preview text (retry)', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown="say hello end" />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown="say hello end" />)
 
     ref.current?.startPendingReplacement({ ...HELLO_RANGE, mode: 'replace' })
     ref.current?.appendPendingReplacementText('first attempt')

@@ -1,8 +1,37 @@
-import { mountEditor, type EditorOptions, type EditorHandle } from '@meowdown/core/wordgard'
-import { useLayoutEffect, useRef, useImperativeHandle, type Ref, type ReactNode } from 'react'
+import {
+  mountEditor,
+  type EditorOptions,
+  type EditorHandle as CoreHandle,
+} from '@meowdown/core/wordgard'
+import {
+  useState,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useImperativeHandle,
+  type Ref,
+  type ReactNode,
+} from 'react'
 
+import { EditorContext } from '../hooks/wordgard.ts'
+
+import { CollisionBoundaryContext, type CollisionBoundary } from './collision-boundary.ts'
+import { PendingReplacementPreview } from './pending-replacement-preview.tsx'
+import { SelectionMenu } from './selection-menu.tsx'
+import type {
+  SelectionMenuContext,
+  SelectionMenuSearchHandler,
+  PendingReplacementResolveHandler,
+} from './types.ts'
+
+export type EditorHandle = CoreHandle & { openSelectionMenu: () => void }
 export type EditorMode = 'focus' | 'show' | 'hide'
 export interface EditorProps extends EditorOptions {
+  onSelectionMenuSearch?: SelectionMenuSearchHandler | undefined
+  selectionMenuAffordance?: boolean | undefined
+  pendingReplacementActions?: ReactNode
+  onPendingReplacementResolve?: PendingReplacementResolveHandler | undefined
+  collisionBoundary?: CollisionBoundary | undefined
   mode?: EditorMode | undefined
   handleRef?: Ref<EditorHandle> | undefined
   wrapperClassName?: string | undefined
@@ -13,6 +42,11 @@ export interface EditorProps extends EditorOptions {
 export function MarkdownEditor({
   mode = 'focus',
   handleRef,
+  collisionBoundary,
+  onSelectionMenuSearch,
+  selectionMenuAffordance = true,
+  pendingReplacementActions,
+  onPendingReplacementResolve,
   wrapperClassName,
   editorClassName,
   children,
@@ -21,6 +55,15 @@ export function MarkdownEditor({
   const hostRef = useRef<HTMLDivElement>(null)
   const initialRef = useRef({ ...options, markMode: mode })
   const mountedRef = useRef<EditorHandle | undefined>(undefined)
+  const [handle, setHandle] = useState<EditorHandle>()
+  const [selection, setSelection] = useState<SelectionMenuContext>()
+  const openSelectionMenu = useCallback(() => {
+    const editor = mountedRef.current
+    if (!editor) return
+    const { from, to, empty } = editor.getEditor().state.selection
+    if (!empty) setSelection({ from, to, selectedText: editor.getSelectedText() })
+  }, [])
+  const closeSelectionMenu = useCallback(() => setSelection(undefined), [])
   const searchRef = useRef(options.onSearchChange)
   const boundaryRef = useRef(options.onExitBoundary)
   const onChangeRef = useRef(options.onDocChange)
@@ -38,12 +81,13 @@ export function MarkdownEditor({
       onExitBoundary: (payload) => (boundaryRef.current ? boundaryRef.current(payload) : false),
       onDocChange: () => onChangeRef.current?.(),
     })
-    mountedRef.current = mounted
+    mountedRef.current = { ...mounted, openSelectionMenu }
+    setHandle(mountedRef.current)
     return () => {
       mounted.destroy()
       mountedRef.current = undefined
     }
-  }, [])
+  }, [openSelectionMenu])
   const queryRef = useRef(options.searchQuery)
   useLayoutEffect(() => {
     if (queryRef.current === options.searchQuery) return
@@ -81,7 +125,26 @@ export function MarkdownEditor({
   return (
     <div className={wrapperClassName}>
       <div ref={hostRef} className={editorClassName} />
-      {children}
+      {handle && (
+        <EditorContext value={handle}>
+          <CollisionBoundaryContext value={collisionBoundary}>
+            {children}
+            {onSelectionMenuSearch && (
+              <SelectionMenu
+                onSelectionMenuSearch={onSelectionMenuSearch}
+                context={selection}
+                onOpen={openSelectionMenu}
+                onClose={closeSelectionMenu}
+                affordance={selectionMenuAffordance}
+              />
+            )}
+            <PendingReplacementPreview
+              actions={pendingReplacementActions}
+              {...(onPendingReplacementResolve && { onResolve: onPendingReplacementResolve })}
+            />
+          </CollisionBoundaryContext>
+        </EditorContext>
+      )}
     </div>
   )
 }

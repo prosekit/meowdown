@@ -3,12 +3,15 @@ import {
   definePendingReplacementHandler,
   getPendingReplacement,
   getVirtualElementFromRange,
-  type EditorExtension,
+  Command,
+  acceptPendingReplacement,
+  discardPendingReplacement,
   type PendingReplacement,
   type VirtualElement,
-} from '@meowdown/core'
-import { useEditor, useExtension } from '@prosekit/react'
+} from '@meowdown/core/wordgard'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+
+import { useEditor, useExtension } from '../hooks/wordgard.ts'
 
 import styles from './pending-replacement-preview.module.css'
 import type { PendingReplacementResolveHandler } from './types.ts'
@@ -63,8 +66,10 @@ export function PendingReplacementPreview({
   actions,
   onResolve,
 }: PendingReplacementPreviewProps): ReactNode {
-  const editor = useEditor<EditorExtension>()
-  const [pending, setPending] = useState<PendingReplacement | null>(null)
+  const editor = useEditor()
+  const [pending, setPending] = useState<PendingReplacement | null>(() => {
+    return getPendingReplacement(editor.state)
+  })
 
   const extension = useMemo(() => {
     return definePendingReplacementHandler((event) => {
@@ -85,7 +90,7 @@ export function PendingReplacementPreview({
   const to = pending?.to
   const anchor: VirtualElement | undefined = useMemo(() => {
     if (to == null) return
-    return getVirtualElementFromRange(editor.view, { from: to, to })
+    return getVirtualElementFromRange(editor, { from: to, to })
   }, [to, editor])
 
   // When a stage starts, make room for the preview: with the anchor scrolled
@@ -98,7 +103,7 @@ export function PendingReplacementPreview({
   const staged = pending !== null
   useEffect(() => {
     if (!staged) return
-    const view = editor.view
+    const view = editor
     const position = getPendingReplacement(view.state)?.to
     if (position == null) return
     const clearanceBottom = window.innerHeight - PREVIEW_CLEARANCE
@@ -122,11 +127,11 @@ export function PendingReplacementPreview({
   if (!pending) return null
 
   const discard = (): void => {
-    editor.commands.discardPendingReplacement()
+    Command.dispatch(editor, discardPendingReplacement)
     editor.focus()
   }
   const accept = (): void => {
-    editor.commands.acceptPendingReplacement()
+    Command.dispatch(editor, Command.bind(acceptPendingReplacement, null))
     editor.focus()
   }
 

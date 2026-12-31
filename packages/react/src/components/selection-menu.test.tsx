@@ -8,11 +8,10 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupCollisionBoundary } from '../testing/collision-boundary.ts'
 
-import { MarkdownEditor } from './editor.tsx'
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle, SelectionMenuContext, SelectionMenuItem } from './types.ts'
+import type { SelectionMenuContext, SelectionMenuItem } from './types.ts'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const menu = page.getByTestId('selection-menu')
 const affordance = page.getByTestId('selection-menu-affordance')
 
@@ -27,7 +26,7 @@ function searchItems(query: string): SelectionMenuItem[] {
 }
 
 // The doc is one paragraph 'say hello end'; 'hello' spans positions 5..10.
-const HELLO_SELECTION = { type: 'text', anchor: 5, head: 10 } as const
+const HELLO_SELECTION = { anchor: 5, head: 10 } as const
 
 // Base UI keeps the positioner transparent until it has placed the menu.
 function getPlacedMenuRect(): DOMRect {
@@ -51,8 +50,8 @@ describe('SelectionMenu', () => {
   it('opens over a selection via the handle and lists the items', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
       />,
@@ -69,13 +68,13 @@ describe('SelectionMenu', () => {
   it('stays closed when the selection is empty', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
       />,
     )
-    ref.current?.setSelection({ type: 'text', anchor: 3, head: 3 })
+    ref.current?.setSelection({ anchor: 3, head: 3 })
     ref.current?.openSelectionMenu()
     await expect.element(menu).not.toBeInTheDocument()
   })
@@ -84,7 +83,11 @@ describe('SelectionMenu', () => {
     const ref = createRef<EditorHandle>()
     const search = vi.fn((query: string, _context: SelectionMenuContext) => searchItems(query))
     await render(
-      <ProseKitEditor ref={ref} initialMarkdown="say hello end" onSelectionMenuSearch={search} />,
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={search}
+      />,
     )
     ref.current?.setSelection(HELLO_SELECTION)
     ref.current?.openSelectionMenu()
@@ -104,7 +107,11 @@ describe('SelectionMenu', () => {
     const onSelect = vi.fn()
     const search = (): SelectionMenuItem[] => [{ id: 'fix', label: 'Fix grammar', onSelect }]
     await render(
-      <ProseKitEditor ref={ref} initialMarkdown="say hello end" onSelectionMenuSearch={search} />,
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown="say hello end"
+        onSelectionMenuSearch={search}
+      />,
     )
     ref.current?.setSelection(HELLO_SELECTION)
     ref.current?.openSelectionMenu()
@@ -118,14 +125,14 @@ describe('SelectionMenu', () => {
   it('shows the affordance on a selection and opens the menu from it', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
       />,
     )
     await expect.element(affordance).not.toBeVisible()
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
@@ -138,15 +145,15 @@ describe('SelectionMenu', () => {
     const ref = createRef<EditorHandle>()
     await render(
       <>
-        <ProseKitEditor
-          ref={ref}
+        <MarkdownEditor
+          handleRef={ref}
           initialMarkdown="say hello end"
           onSelectionMenuSearch={searchItems}
         />
         <input data-testid="outside" />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
@@ -157,13 +164,13 @@ describe('SelectionMenu', () => {
   it('moves the affordance along the line when the selection grows', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
       />,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
@@ -189,14 +196,14 @@ describe('SelectionMenu', () => {
         <button data-testid="outside" onMouseDown={(event) => event.preventDefault()}>
           Outside
         </button>
-        <ProseKitEditor
-          ref={ref}
+        <MarkdownEditor
+          handleRef={ref}
           initialMarkdown="say hello end"
           onSelectionMenuSearch={searchItems}
         />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
@@ -214,13 +221,13 @@ describe('SelectionMenu', () => {
   it('keeps the affordance up through a transaction that keeps the selection', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
       />,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     await expect.element(affordance).toBeVisible()
 
@@ -231,8 +238,8 @@ describe('SelectionMenu', () => {
     })
     observer.observe(button, { attributes: true, attributeFilter: ['data-visible'] })
     await screen.rerender(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
         placeholder="Write"
@@ -247,14 +254,14 @@ describe('SelectionMenu', () => {
   it('hides the affordance when selectionMenuAffordance is off', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown="say hello end"
         onSelectionMenuSearch={searchItems}
         selectionMenuAffordance={false}
       />,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection(HELLO_SELECTION)
     // Give the (absent) affordance delay a chance to elapse.
     await sleep(400)
@@ -263,7 +270,7 @@ describe('SelectionMenu', () => {
 
   it('renders nothing when onSelectionMenuSearch is not given', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown="say hello end" />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown="say hello end" />)
     ref.current?.setSelection(HELLO_SELECTION)
     ref.current?.openSelectionMenu()
     await expect.element(menu).not.toBeInTheDocument()
@@ -274,8 +281,8 @@ describe('SelectionMenu', () => {
     const ref = createRef<EditorHandle>()
     await render(
       <div style={{ paddingTop: 200 }}>
-        <ProseKitEditor
-          ref={ref}
+        <MarkdownEditor
+          handleRef={ref}
           initialMarkdown="say hello end"
           onSelectionMenuSearch={searchItems}
           collisionBoundary={boundary.element}
@@ -295,8 +302,8 @@ describe('SelectionMenu', () => {
   it('stays on screen for a selection taller than a third of the viewport', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown={createParagraphs(12)}
         onSelectionMenuSearch={searchItems}
       />,
@@ -305,11 +312,11 @@ describe('SelectionMenu', () => {
     // A phone-sized viewport: no room beside the text, and the tenth paragraph
     // ends just above the bottom edge.
     await page.viewport(400, innerHeight)
-    const height = Math.round(pmRoot.element().children[9].getBoundingClientRect().bottom + 60)
+    const height = Math.round(editorRoot.element().children[9].getBoundingClientRect().bottom + 60)
     await page.viewport(400, height)
     try {
       // From the start of the first paragraph to the end of the tenth.
-      ref.current?.setSelection({ type: 'text', anchor: 1, head: 1089 })
+      ref.current?.setSelection({ anchor: 1, head: 1089 })
       expect(ref.current?.getSelectedText()).toMatch(/^line 01 [\s\S]* word$/)
       ref.current?.openSelectionMenu()
       await expect.element(menu.getByText('Fix grammar')).toBeVisible()
@@ -327,17 +334,17 @@ describe('SelectionMenu', () => {
     const ref = createRef<EditorHandle>()
     await render(
       <div data-testid="scroller" style={{ height: 300, overflowY: 'auto' }}>
-        <ProseKitEditor
-          ref={ref}
+        <MarkdownEditor
+          handleRef={ref}
           initialMarkdown={createParagraphs(30)}
           onSelectionMenuSearch={searchItems}
         />
       </div>,
     )
     const scroller = page.getByTestId('scroller')
-    const line = pmRoot.element().children[3]
+    const line = editorRoot.element().children[3]
     const getGap = () => getPlacedMenuRect().top - line.getBoundingClientRect().top
-    ref.current?.setSelection({ type: 'text', anchor: 328, head: 335 })
+    ref.current?.setSelection({ anchor: 328, head: 335 })
     expect(ref.current?.getSelectedText()).toBe('line 04')
     ref.current?.openSelectionMenu()
     await expect.element(menu.getByText('Fix grammar')).toBeVisible()

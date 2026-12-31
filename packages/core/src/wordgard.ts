@@ -1,17 +1,11 @@
+import type { VirtualElement } from '@floating-ui/dom'
 import { Command } from 'wordgard/command'
-
-import {
-  defineFind,
-  findNext,
-  findPrevious,
-  setSearchQuery,
-  type SearchStatusHandler,
-} from './wordgard/find.ts'
-export * from './wordgard/find.ts'
-import { Wordgard, placeholder } from 'wordgard/editor'
+import { Wordgard, placeholder, KeyBinding } from 'wordgard/editor'
 import { history } from 'wordgard/history'
 import { GardSelection, GardState } from 'wordgard/state'
 
+import { defineBlocks } from './wordgard/blocks.ts'
+import { defineClipboard } from './wordgard/clipboard.ts'
 import { codeEditing } from './wordgard/code.ts'
 import {
   markdownToDoc,
@@ -19,12 +13,34 @@ import {
   paragraphMarkdownToDoc,
   docToParagraphMarkdown,
 } from './wordgard/converters.ts'
+import {
+  defineFind,
+  findNext,
+  findPrevious,
+  setSearchQuery,
+  type SearchStatusHandler,
+} from './wordgard/find.ts'
 import { formattingKeys } from './wordgard/formatting.ts'
 import { defineInline, type InlineOptions } from './wordgard/inline.ts'
 import { listEditing } from './wordgard/list.ts'
+import {
+  pendingEditing,
+  startPendingReplacement,
+  appendPendingReplacementText,
+  acceptPendingReplacement,
+  discardPendingReplacement,
+  type AcceptPendingReplacementOptions,
+  type StartPendingReplacementOptions,
+} from './wordgard/pending.ts'
 import { schema } from './wordgard/schema.ts'
 import { tableEditing } from './wordgard/table.ts'
 
+export * from './wordgard/blocks.ts'
+export * from './wordgard/clipboard.ts'
+export * from './wordgard/pending.ts'
+export * from './wordgard/find.ts'
+export * from './wordgard/selection-affordance.ts'
+export { Command, KeyBinding, type VirtualElement }
 export * from './wordgard/converters.ts'
 export * from './wordgard/formatting.ts'
 export * from './wordgard/inline.ts'
@@ -35,6 +51,8 @@ export { Wordgard, GardSelection, GardState }
 export type SelectionHint = 'start' | 'end' | { anchor: number; head?: number }
 
 export interface EditorOptions extends InlineOptions {
+  bulletAfterHeading?: boolean | undefined
+  backspaceDeletesEmptyFirstBlock?: boolean | undefined
   searchQuery?: string | undefined
   onSearchChange?: SearchStatusHandler | undefined
   onExitBoundary?:
@@ -70,6 +88,8 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter: options.frontmatter })
   }
+  const installed = new Set<GardState.Extension>()
+  const extensions = GardState.Compartment.define('host')
   const appearance = GardState.Compartment.define('appearance')
   function viewOptions(config: EditorOptions) {
     return [
@@ -88,6 +108,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
         'aria-label': config.ariaLabel ?? null,
       }),
       defineInline(config),
+      defineClipboard(config),
     ]
   }
   const editor = Wordgard.create({
@@ -96,36 +117,15 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     selection: resolveSelection(options.initialSelection ?? 'start'),
     config: [
       schema,
+      extensions.of([]),
       options.extensions ?? [],
+      pendingEditing,
       history(),
       appearance.of(viewOptions(options)),
       defineFind(options),
-      Wordgard.domEventHandler('keydown', (event, view) => {
-        if (
-          event.isComposing ||
-          view.compositionStarted ||
-          event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          event.shiftKey
-        )
-          return false
-        const { selection } = view.state
-        if (event.key === 'Escape' && !selection.empty) {
-          view.dispatch({ selection: GardSelection.cursor(selection.head) })
-          return true
-        }
-        if (
-          !options.onExitBoundary ||
-          !selection.empty ||
-          (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
-        )
-          return false
-        const down = event.key === 'ArrowDown'
-        if (view.moveVertically(selection, down)) return false
-        return options.onExitBoundary({ direction: down ? 'down' : 'up', event }) !== false
-      }),
-      options.singleParagraph ? [] : [tableEditing, codeEditing, listEditing],
+      options.singleParagraph ? [] : [tableEditing, codeEditing],
+      defineBlocks(options),
+      options.singleParagraph ? [] : listEditing,
       formattingKeys,
 
       Wordgard.transactionListener.of((transactions) => {
@@ -152,6 +152,25 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
   }
   return {
     getEditor: () => editor,
+    install(extension: GardState.Extension) {
+      const entry = [extension]
+      installed.add(entry)
+      editor.dispatch({ effects: extensions.reconfigure([...installed]) })
+      return () => {
+        installed.delete(entry)
+        editor.dispatch({ effects: extensions.reconfigure([...installed]) })
+      }
+    },
+    startPendingReplacement: (input: StartPendingReplacementOptions) => {
+      return Command.dispatch(editor, startPendingReplacement, input)
+    },
+    appendPendingReplacementText: (text: string) => {
+      return Command.dispatch(editor, appendPendingReplacementText, text)
+    },
+    acceptPendingReplacement: (input?: AcceptPendingReplacementOptions) => {
+      return Command.dispatch(editor, acceptPendingReplacement, input ?? null)
+    },
+    discardPendingReplacement: () => Command.dispatch(editor, discardPendingReplacement),
     setSearchQuery: (query: string) => Command.dispatch(editor, setSearchQuery, query),
     findNext: () => Command.dispatch(editor, findNext),
     findPrevious: () => Command.dispatch(editor, findPrevious),
@@ -190,3 +209,29 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
 
 export type EditorHandle = ReturnType<typeof mountEditor>
 export * from './wordgard/code.ts'
+
+export function getVirtualElementFromRange(
+  editor: Wordgard,
+  { from, to }: { from: number; to: number },
+): VirtualElement {
+  let rect = new DOMRect()
+  function getBoundingClientRect() {
+    if (!editor.dom.isConnected || to > editor.state.doc.length) return rect
+    const start = editor.coordsAtPos(from, 1)
+    const end = from === to ? start : editor.coordsAtPos(to, -1)
+    const left = Math.min(start.left, end.left)
+    const top = Math.min(start.top, end.top)
+    rect = new DOMRect(
+      left,
+      top,
+      Math.max(start.right, end.right) - left,
+      Math.max(start.bottom, end.bottom) - top,
+    )
+    return rect
+  }
+  return {
+    contextElement: editor.dom,
+    getBoundingClientRect,
+    getClientRects: () => [getBoundingClientRect()],
+  }
+}

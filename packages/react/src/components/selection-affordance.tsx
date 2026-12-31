@@ -1,6 +1,7 @@
-import { defineSelectionAffordance } from '@meowdown/core'
-import { useExtension } from '@prosekit/react'
+import { defineSelectionAffordance } from '@meowdown/core/wordgard'
 import { useMemo, useState, type ReactElement } from 'react'
+
+import { useExtension } from '../hooks/wordgard.ts'
 
 import { Icon } from './icon.tsx'
 import styles from './selection-menu.module.css'

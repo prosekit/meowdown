@@ -1,4 +1,4 @@
-import { getPendingReplacement, type PendingReplacementMode } from '@meowdown/core'
+import { getPendingReplacement, type PendingReplacementMode } from '@meowdown/core/wordgard'
 import {
   useEditor,
   useKeymap,
