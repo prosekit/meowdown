@@ -1,15 +1,14 @@
 import { isElementLike } from '@ocavue/utils'
-import type { Plot, Pos } from 'wordgard/doc'
 import { Decoration, Widget, Wordgard } from 'wordgard/editor'
 import { GardState, type Transaction } from 'wordgard/state'
 
 import { ATOM_VIEW_CLASS, ATOM_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 import { getEditorConfig } from '../extensions/editor-config.ts'
-import { getTextblockChunks, isInlineMarkTextblock } from '../extensions/inline-mark-plugin.ts'
+import { getTextblockNodeChunks } from '../extensions/inline-mark-plugin.ts'
 import type { InlineMark } from '../extensions/inline-mark.ts'
 import { getChunksAround } from '../extensions/inline-query.ts'
 import type { MarkChunk } from '../extensions/mark-chunk.ts'
-import type { MarkName } from '../extensions/mark-names.ts'
+import { isMarkOfType, type MarkName } from '../extensions/mark-names.ts'
 
 import type { PositionRange } from './range.ts'
 
@@ -108,7 +107,10 @@ const unitCache = new WeakMap<readonly MarkChunk[], Map<MarkName, readonly AtomU
  */
 function getAtomUnits(chunks: readonly MarkChunk[], name: MarkName): readonly AtomUnit[] {
   let byName = unitCache.get(chunks)
-  if (!byName) unitCache.set(chunks, (byName = new Map()))
+  if (!byName) {
+    byName = new Map<MarkName, readonly AtomUnit[]>()
+    unitCache.set(chunks, byName)
+  }
   let units = byName.get(name)
   if (!units) byName.set(name, (units = collectAtomUnits(chunks, name)))
   return units
@@ -120,7 +122,7 @@ function collectAtomUnits(chunks: readonly MarkChunk[], name: MarkName): readonl
   for (const [from, to, marks] of chunks) {
     const mark = marks.find((item) => item.type.name === name)
     if (!mark) continue
-    const pack = marks.findLast((item) => item.type.name === 'mdPack')
+    const pack = marks.findLast((item) => isMarkOfType(item, 'mdPack'))
     const last = units.at(-1)
     const isSamePack = pack && previousPack ? pack.eq(previousPack) : pack === previousPack
     if (last && last.to === from && last.mark.eq(mark) && isSamePack) {
@@ -234,20 +236,39 @@ function getChangedTextblockRanges(transaction: Transaction): PositionRange[] {
   return ranges
 }
 
+/**
+ * Visit the chunks of every textblock that touches the range. `start` is the
+ * document position of the textblock content.
+ */
 function forEachTextblock(
   state: GardState,
   { from, to }: PositionRange,
-  visit: (textblock: Pos.Plot) => void,
+  visit: (chunks: readonly MarkChunk[], start: number) => void,
 ): void {
-  state.doc.iterate(from, to, (node, position) => {
+  state.doc.iterate(from, to, (node, position, parent, index) => {
     if (!node.isPlot) return false
     if (!node.isTextblock) return true
-    if (isInlineMarkTextblock(node as Plot)) {
-      const textblock = state.doc.resolve(position + 1).textblockParent
-      if (textblock) visit(textblock)
+    visit(getTextblockNodeChunks(state, node, parent, index), position + 1)
+    return false
+  })
+}
+
+/**
+ * The textblocks that `transaction` parsed again without a document change, as
+ * sorted ranges.
+ */
+function getRestyledTextblockRanges({ startState, state }: Transaction): PositionRange[] {
+  const ranges: PositionRange[] = []
+  state.doc.iterate((node, position, parent, index) => {
+    if (!node.isPlot) return false
+    if (!node.isTextblock) return true
+    const previous = getTextblockNodeChunks(startState, node, parent, index)
+    if (getTextblockNodeChunks(state, node, parent, index) !== previous) {
+      ranges.push({ from: position, to: position + node.length })
     }
     return false
   })
+  return ranges
 }
 
 /**
@@ -343,12 +364,12 @@ export function defineAtomView<Attrs extends object>(
         cursor.next()
       }
 
-      forEachTextblock(state, range, (textblock) => {
+      forEachTextblock(state, range, (chunks, start) => {
         let slot = 0
         let previousEnd = -1
-        for (const unit of getAtomUnits(getTextblockChunks(state, textblock), spec.name)) {
-          const from = unit.from + textblock.start
-          const to = unit.to + textblock.start
+        for (const unit of getAtomUnits(chunks, spec.name)) {
+          const from = unit.from + start
+          const to = unit.to + start
           const pos = from + PREVIEW_OFFSET
 
           slot = from === previousEnd ? 1 - slot : 0
@@ -409,8 +430,10 @@ export function defineAtomView<Attrs extends object>(
             updated: [],
           }
         : value
-      const ranges = isRestyled ? [getDocRange(state)] : getChangedTextblockRanges(transaction)
-      return rebuild(mapped, state, ranges)
+      if (!isRestyled) return rebuild(mapped, state, getChangedTextblockRanges(transaction))
+      if (docChanged) return rebuild(mapped, state, [getDocRange(state)])
+      const ranges = getRestyledTextblockRanges(transaction)
+      return ranges.length > 0 || value.updated.length > 0 ? rebuild(value, state, ranges) : value
     },
     provide: (self) => [
       Decoration.Point.source.of((state) => state.field(self).previews),
