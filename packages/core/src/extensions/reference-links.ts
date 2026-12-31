@@ -165,11 +165,24 @@ function transactionTouchesDefinitions(transaction: Transaction): boolean {
   return touched
 }
 
+function isSameIndex(left: ReferenceDefinitionIndex, right: ReferenceDefinitionIndex): boolean {
+  if (left.nodes.size !== right.nodes.size) return false
+  if (left.definitions.size !== right.definitions.size) return false
+  for (const node of left.nodes) {
+    if (!right.nodes.has(node)) return false
+  }
+  for (const [key, definition] of left.definitions) {
+    if (right.definitions.get(key) !== definition) return false
+  }
+  return true
+}
+
 export function updateReferenceDefinitions(
   previous: ReferenceDefinitionIndex,
   transaction: Transaction,
   doc: Plot,
 ): ReferenceDefinitionIndex {
   if (!transaction.docChanged || !transactionTouchesDefinitions(transaction)) return previous
-  return collectReferenceDefinitions(doc)
+  const current = collectReferenceDefinitions(doc)
+  return isSameIndex(previous, current) ? previous : current
 }

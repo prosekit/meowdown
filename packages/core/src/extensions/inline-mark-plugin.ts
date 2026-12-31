@@ -6,7 +6,7 @@ import { GardState, Transaction } from 'wordgard/state'
 import { getEditorConfig } from './editor-config.ts'
 import type { EditorConfig } from './editor-config-types.ts'
 import { getMarkBuilders, type InlineMark } from './inline-mark.ts'
-import { getMarkWrapper } from './inline-marks.ts'
+import { getMarkWrapper, type MdPackAttrs } from './inline-marks.ts'
 import {
   inlineTextToMarkChunksWithContext,
   type InlineMarkOptions,
@@ -180,18 +180,25 @@ type AddRange = (decoration: Decoration.Range, from: number, to: number) => void
 interface OpenWrapper {
   readonly mark: InlineMark
   readonly from: number
+  readonly depth: number
+  readonly slot: number
 }
 
-const wrapperCache = new WeakMap<InlineMark, Map<number, Decoration.Range>>()
+const wrapperCache = new WeakMap<InlineMark, Map<string, Decoration.Range>>()
 
-function getWrapperDecoration(mark: InlineMark, depth: number): Decoration.Range {
+function getWrapperDecoration(mark: InlineMark, depth: number, slot: number): Decoration.Range {
   let byDepth = wrapperCache.get(mark)
   if (!byDepth) wrapperCache.set(mark, (byDepth = new Map()))
-  let decoration = byDepth.get(depth)
+  const cacheKey = `${depth}:${slot}`
+  let decoration = byDepth.get(cacheKey)
   if (!decoration) {
     const { tagName, attributes, rank } = getMarkWrapper(mark, depth)
-    decoration = Decoration.Range.wrapper(tagName, { attributes, rank, scope: 'all' })
-    byDepth.set(depth, decoration)
+    decoration = Decoration.Range.wrapper(tagName, {
+      attributes: slot === 0 ? attributes : { ...attributes, 'data-slot': String(slot) },
+      rank,
+      scope: 'all',
+    })
+    byDepth.set(cacheKey, decoration)
   }
   return decoration
 }
@@ -210,12 +217,18 @@ function addChunkDecorations(chunks: readonly MarkChunk[], offset: number, add: 
   let open: OpenWrapper[] = []
   let previousEnd = -1
   let order = 0
+  // The last closed pack of each depth. Wordgard renders adjacent wrappers with
+  // equal attributes as one element, so a pack takes another slot than the pack
+  // of the same kind that it touches.
+  const closedPacks: Array<{ end: number; key: string; slot: number } | undefined> = []
   const close = (keep: number, end: number): void => {
     for (let i = open.length - 1; i >= keep; i--) {
-      const { mark, from } = open[i]
-      const depth = open.slice(0, i).filter((item) => item.mark.type.name === 'mdPack').length
+      const { mark, from, depth, slot } = open[i]
+      if (mark.type.name === 'mdPack') {
+        closedPacks[depth] = { end, key: (mark.attrs as MdPackAttrs).key, slot }
+      }
       pending.push({
-        decoration: getWrapperDecoration(mark, depth),
+        decoration: getWrapperDecoration(mark, depth, slot),
         from: from + offset,
         to: end + offset,
         order: order++,
@@ -229,7 +242,16 @@ function addChunkDecorations(chunks: readonly MarkChunk[], offset: number, add: 
       while (keep < open.length && keep < marks.length && open[keep].mark.eq(marks[keep])) keep++
     }
     close(keep, previousEnd)
-    for (let i = keep; i < marks.length; i++) open.push({ mark: marks[i], from })
+    for (const mark of marks.slice(keep)) {
+      const depth = open.filter((item) => item.mark.type.name === 'mdPack').length
+      let slot = 0
+      if (mark.type.name === 'mdPack') {
+        const previous = closedPacks[depth]
+        const touches = previous?.end === from && previous.key === (mark.attrs as MdPackAttrs).key
+        if (touches && previous.slot === 0) slot = 1
+      }
+      open.push({ mark, from, depth, slot })
+    }
     previousEnd = to
   }
   close(0, previousEnd)
@@ -404,9 +426,26 @@ function getInlineState(state: GardState): InlineState {
  * textblock content.
  */
 export function getTextblockChunks(state: GardState, textblock: Pos.Plot): readonly MarkChunk[] {
-  const node = textblock.node
+  return getTextblockNodeChunks(
+    state,
+    textblock.node,
+    textblock.parent?.node ?? null,
+    textblock.index,
+  )
+}
+
+/**
+ * Like {@link getTextblockChunks}, for a walk over the document that already
+ * knows the parent and the index of the textblock.
+ */
+export function getTextblockNodeChunks(
+  state: GardState,
+  node: Plot,
+  parent: Plot | null,
+  index: number,
+): readonly MarkChunk[] {
   if (!isInlineMarkTextblock(node)) return emptyChunks
-  return getChunks(getInlineState(state), node, textblock.parent?.node ?? null, textblock.index)
+  return getChunks(getInlineState(state), node, parent, index)
 }
 
 /**
@@ -414,7 +453,7 @@ export function getTextblockChunks(state: GardState, textblock: Pos.Plot): reado
  *
  * @internal
  */
-export function flushPendingRestyle(view: Wordgard): void {
+export function flushPendingRestyle(view: Pick<Wordgard, 'state' | 'dispatch'>): void {
   if (getInlineState(view.state).pendingReferenceKeys.size > 0) {
     view.dispatch({
       effects: restyleEffect.of(null),

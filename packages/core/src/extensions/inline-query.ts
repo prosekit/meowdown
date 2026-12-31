@@ -4,7 +4,7 @@ import type { GardState } from 'wordgard/state'
 import type { PositionRange } from '../utils/range.ts'
 
 import type { InlineMark } from './inline-mark.ts'
-import { getTextblockChunks } from './inline-mark-plugin.ts'
+import { getTextblockChunks, getTextblockNodeChunks } from './inline-mark-plugin.ts'
 import type { MarkChunk } from './mark-chunk.ts'
 import type { MarkName } from './mark-names.ts'
 
@@ -133,13 +133,11 @@ export function forEachChunk(
   to: number,
   visit: (from: number, to: number, marks: readonly InlineMark[]) => void,
 ): void {
-  state.doc.iterate(from, to, (node, position) => {
+  state.doc.iterate(from, to, (node, position, parent, index) => {
     if (!node.isPlot) return false
     if (!node.isTextblock) return true
-    const textblock = state.doc.resolve(position + 1).textblockParent
-    if (!textblock) return false
     const start = position + 1
-    for (const [chunkFrom, chunkTo, marks] of getTextblockChunks(state, textblock)) {
+    for (const [chunkFrom, chunkTo, marks] of getTextblockNodeChunks(state, node, parent, index)) {
       if (chunkTo + start <= from) continue
       if (chunkFrom + start >= to) break
       visit(chunkFrom + start, chunkTo + start, marks)

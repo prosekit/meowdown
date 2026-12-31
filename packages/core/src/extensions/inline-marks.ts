@@ -249,27 +249,29 @@ export function getMarkWrapper(mark: InlineMark, depth: number): MarkWrapper {
           class: LINK_TEXT_MARK_CLASS,
           href: (mark.attrs as { href: string }).href,
         },
-        rank: 60,
+        rank: 64,
       }
     case 'mdEm':
-      return { tagName: 'em', rank: 70 }
+      return { tagName: 'em', rank: 67 }
     case 'mdStrong':
-      return { tagName: 'strong', rank: 71 }
+      return { tagName: 'strong', rank: 66 }
     case 'mdDel':
-      return { tagName: 'del', rank: 72 }
+      return { tagName: 'del', rank: 61 }
     case 'mdHighlight':
-      return { tagName: 'mark', rank: 73 }
+      return { tagName: 'mark', rank: 60 }
     case 'mdCode':
-      return { tagName: 'code', attributes: { ...NON_PROSE_ATTRS }, rank: 74 }
+      return { tagName: 'code', attributes: { ...NON_PROSE_ATTRS }, rank: 65 }
     case 'mdLinkUri':
       return {
         tagName: 'span',
         attributes: { class: LINK_URI_MARK_CLASS, ...NON_PROSE_ATTRS },
-        rank: 80,
+        rank: 63,
       }
-    case 'mdMark':
-    case 'mdLinkTitle':
     case 'mdTag':
-      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 81 }
+      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 59 }
+    case 'mdLinkTitle':
+      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 62 }
+    case 'mdMark':
+      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 68 }
   }
 }
