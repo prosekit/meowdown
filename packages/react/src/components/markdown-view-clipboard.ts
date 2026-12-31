@@ -1,6 +1,17 @@
-import { isNodeOfType, serializeClipboardSlice, type MarkMode } from '@meowdown/core'
-import { getNodeType } from '@prosekit/core'
-import { DOMParser, Fragment, Slice, type ProseMirrorNode, type Schema } from '@prosekit/pm/model'
+import {
+  type GardNode,
+  type InlineOptions,
+  type Plot,
+  Leaf,
+  Slice,
+  Paragraph,
+  CodeBlock,
+  CodeBlockLanguage,
+  Frontmatter,
+  HTMLComment,
+  parseReferenceDefinition,
+  serializeClipboardSlice,
+} from '@meowdown/core/wordgard'
 
 import {
   ATOM_VIEW_CLASS,
@@ -11,14 +22,13 @@ import {
 
 const PREVIEW_SELECTOR = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
 const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}, [data-code]`
-const EDITABLE_SELECTOR = '.ProseMirror, [contenteditable]:not([contenteditable=false])'
+const EDITABLE_SELECTOR = 'wg-content, [contenteditable]:not([contenteditable=false])'
 const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
 const INLINE_ANCESTOR_TAGS = new Set(['STRONG', 'EM', 'DEL', 'MARK', 'A', 'CODE'])
 
 export interface ViewCopyTarget {
-  schema: Schema
-  markMode: MarkMode
-  parseInline: (text: string) => ProseMirrorNode[]
+  doc: Plot.Doc
+  options: InlineOptions
 }
 
 const documentTargets = new WeakMap<Document, Map<HTMLElement, { current: ViewCopyTarget }>>()
@@ -94,24 +104,6 @@ function coversEntireRoot(root: HTMLElement, range: Range): boolean {
   return !hasCopyableContent(after)
 }
 
-function attachInlineMarks(
-  fragment: Fragment,
-  parseInline: (text: string) => ProseMirrorNode[],
-): Fragment {
-  return Fragment.from(
-    fragment.content.map((node) => {
-      if (node.isTextblock) {
-        if (node.type.spec.code || !node.textContent) return node
-        const parsed = parseInline(node.textContent)
-        const hasParsedMarks = parsed.some((child) => child.marks.length > 0)
-        const hasExistingMarks = node.content.content.some((child) => child.marks.length > 0)
-        return hasParsedMarks || !hasExistingMarks ? node.copy(Fragment.from(parsed)) : node
-      }
-      return node.childCount > 0 ? node.copy(attachInlineMarks(node.content, parseInline)) : node
-    }),
-  )
-}
-
 function clampRangeToRoot(
   root: HTMLElement,
   range: Range,
@@ -180,46 +172,60 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
   return wrap
 }
 
-function parseRangeToSlice(
-  root: HTMLElement,
-  range: Range,
-  target: ViewCopyTarget,
-): Slice | undefined {
+function copyRange(root: HTMLElement, range: Range, target: ViewCopyTarget) {
   const result = clampRangeToRoot(root, range)
-  if (!result) return undefined
+  if (!result) return
   const { range: clamped, coversAll } = result
+  const { doc, options } = target
+  if (coversAll) {
+    const visible = doc.content.filter((node) => {
+      return (
+        node.type !== Frontmatter &&
+        node.type !== HTMLComment &&
+        !(
+          node.isPlot &&
+          node.type === Paragraph.type &&
+          options.referenceDefinitions?.size &&
+          parseReferenceDefinition(node.textContent())
+        )
+      )
+    })
+    if (visible.length === 0) return
+    return serializeClipboardSlice(Slice.of(visible), options)
+  }
   const wrap = cloneCleanedDOM(root, clamped)
-  const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, {
-    preserveWhitespace: 'full',
-  })
-  if (parsed.content.childCount === 0) return undefined
-
-  let content = parsed.content
-  let openStart = parsed.openStart
-  let openEnd = parsed.openEnd
-  const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
-  if (content.firstChild?.isInline) {
-    if (codePre) {
-      const codeBlock = getNodeType(target.schema, 'codeBlock')
-      const language = codePre.getAttribute('data-language') ?? ''
-      content = Fragment.from(codeBlock.create({ language }, content))
-    } else {
-      const paragraph = getNodeType(target.schema, 'paragraph')
-      content = Fragment.from(paragraph.create(undefined, content))
+  if (options.markMode === 'hide') {
+    for (const unit of wrap.querySelectorAll('strong,em,del,mark,code')) {
+      const markers = unit.querySelectorAll(':scope > .md-mark')
+      if (markers.length === 1) markers[0].remove()
     }
-    openStart = 1
-    openEnd = 1
   }
-
-  if (!codePre) content = attachInlineMarks(content, target.parseInline)
-
-  const isSingleParagraph = content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-  if (!isSingleParagraph && coversAll) {
-    return new Slice(content, 0, 0)
+  const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
+  const text = wrap.textContent ?? ''
+  if (codePre) {
+    const language = codePre.getAttribute('data-language')
+    const tag = language ? CodeBlock.withMarks([CodeBlockLanguage.of(language)]) : CodeBlock
+    return serializeClipboardSlice(Slice.of([Leaf.text(text)], [tag]), options)
   }
-  if (content.firstChild?.isTextblock) openStart = Math.max(openStart, 1)
-  if (content.lastChild?.isTextblock) openEnd = Math.max(openEnd, 1)
-  return new Slice(content, openStart, openEnd)
+  const cells = wrap.querySelectorAll('td,th')
+  if (cells.length > 0) {
+    const lines = Array.from(cells, (cell) => cell.textContent ?? '').join('\n')
+    return serializeClipboardSlice(Slice.of([Leaf.text(lines)]), options)
+  }
+  const blocks: GardNode[] = []
+  for (const element of wrap.querySelectorAll('p,h1,h2,h3,h4,h5,h6,pre,hr')) {
+    const content = element.textContent ?? ''
+    const language = element.getAttribute('data-language')
+    const tag =
+      element.localName === 'pre'
+        ? language
+          ? CodeBlock.withMarks([CodeBlockLanguage.of(language)])
+          : CodeBlock
+        : Paragraph
+    blocks.push(tag.create(content ? [Leaf.text(content)] : []))
+  }
+  if (blocks.length > 0) return serializeClipboardSlice(Slice.of(blocks), options)
+  if (text) return serializeClipboardSlice(Slice.of([Leaf.text(text)]), options)
 }
 
 function handleDocumentCopy(event: ClipboardEvent): void {
@@ -233,13 +239,9 @@ function handleDocumentCopy(event: ClipboardEvent): void {
   const range = domSelection.getRangeAt(0)
   for (const [root, targetRef] of targets) {
     if (!isOwnRange(root, range)) continue
-    const slice = parseRangeToSlice(root, range, targetRef.current)
-    if (slice == null) return
-    const { text, html } = serializeClipboardSlice(
-      targetRef.current.schema,
-      slice,
-      targetRef.current.markMode,
-    )
+    const result = copyRange(root, range, targetRef.current)
+    if (!result) return
+    const { text, html } = result
     event.clipboardData.setData('text/plain', text)
     event.clipboardData.setData('text/html', html)
     event.preventDefault()

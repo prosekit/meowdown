@@ -10,15 +10,15 @@ vi.mock('../hooks/use-pele.ts', () => ({
 
 import { noop } from '@ocavue/utils'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
+import { MarkdownEditor } from './wordgard-editor.tsx'
 
 describe('code block Mermaid loading', () => {
   it('keeps the source visible while the renderer loads', async () => {
     await render(
-      <ProseKitEditor initialMarkdown={'before\n\n```mermaid\nflowchart LR\n  A --> B\n```'} />,
+      <MarkdownEditor initialMarkdown={'before\n\n```mermaid\nflowchart LR\n  A --> B\n```'} />,
     )
 
-    await expect.element(page.locate('.ProseMirror pre[data-language="mermaid"]')).toBeVisible()
+    await expect.element(page.locate('wg-content pre[data-language="mermaid"]')).toBeVisible()
     await expect.element(page.getByTestId('code-block-mermaid-preview')).not.toBeInTheDocument()
   })
 })

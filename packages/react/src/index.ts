@@ -39,7 +39,7 @@ export type {
   WikilinkSearchHandler,
 } from './components/types.ts'
 
-export type { SelectionJSON } from '@prosekit/core'
+export type { SelectionJSON } from './components/types.ts'
 export type {
   LinkPreview,
   LinkPreviewResolver,
@@ -47,7 +47,9 @@ export type {
   YouTubeVideoResolver,
 } from '@meowdown/core'
 export { useEditor, useExtension, useKeymap } from './hooks/wordgard.ts'
-export type { ReactNodeViewComponent } from '@prosekit/react'
+export type ReactNodeViewComponent = import('react').ComponentType<
+  import('@meowdown/core/wordgard').CodeBlockViewProps
+>
 export type { EditorHandle } from './components/wordgard-editor.tsx'
 export type { SelectionHint } from '@meowdown/core/wordgard'
 export { insertTrigger } from './components/wordgard-autocomplete.tsx'

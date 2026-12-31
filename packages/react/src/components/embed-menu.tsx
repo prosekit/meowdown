@@ -3,13 +3,11 @@ import {
   convertEmbedToLink,
   defineEmbedMenuHandler,
   deleteEmbed,
-  type EditorExtension,
-  type TypedEditor,
-} from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
-import { useCallback, useEffect, useReducer, type ReactElement } from 'react'
+  Command,
+} from '@meowdown/core/wordgard'
+import { useMemo, useCallback, useEffect, useReducer, type ReactElement } from 'react'
 
+import { useEditor, useExtension } from '../hooks/wordgard.ts'
 import { writeClipboardText } from '../utils/write-clipboard-text.ts'
 
 import { ActionMenuItem, ActionMenuPopup } from './action-menu.tsx'
@@ -24,16 +22,14 @@ export interface EmbedMenuProps {
  * button or with `Mod-/` while one is selected. One instance serves them all.
  */
 export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [state, dispatch] = useReducer(reduceEmbedMenu, EMBED_MENU_IDLE)
 
-  useEffect(() => {
-    const extension = defineEmbedMenuHandler((embed, button) => {
-      dispatch({ type: 'toggle', embed, button })
-    })
-    return queueExtension(editor, extension)
-  }, [editor])
-
+  const extension = useMemo(
+    () => defineEmbedMenuHandler((embed, button) => dispatch({ type: 'toggle', embed, button })),
+    [],
+  )
+  useExtension(extension)
   const open = state.phase === 'open'
   const button = state.phase === 'idle' ? undefined : state.button
   const embed = state.phase === 'idle' ? undefined : state.embed
@@ -75,7 +71,7 @@ export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
   }, [editor])
 
   const convertToLink = useCallback(() => {
-    if (embed) editor.exec(convertEmbedToLink(embed.from))
+    if (embed) Command.dispatch(editor, convertEmbedToLink, embed)
   }, [editor, embed])
 
   const copyLink = useCallback(() => {
@@ -83,14 +79,19 @@ export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
   }, [embed])
 
   const remove = useCallback(() => {
-    if (embed) editor.exec(deleteEmbed(embed.from))
+    if (embed) Command.dispatch(editor, deleteEmbed, embed)
   }, [editor, embed])
 
   // Only X post and YouTube cards written as `![](url)` convert.
-  const canConvert = !readOnly && embed != null && convertEmbedToLink(embed.from)(editor.state)
+  const canConvert = !readOnly && embed != null && embed.kind !== 'image' && !embed.syntax
 
   return (
-    <Menu.Root open={open} onOpenChange={changeOpen} onOpenChangeComplete={completeOpenChange}>
+    <Menu.Root
+      modal={false}
+      open={open}
+      onOpenChange={changeOpen}
+      onOpenChangeComplete={completeOpenChange}
+    >
       <ActionMenuPopup anchor={button} finalFocus={getFinalFocus} testId="embed-menu-popup">
         {canConvert && (
           <ActionMenuItem

@@ -1,18 +1,25 @@
-import { isNodeOfType } from '@meowdown/core'
-import type { EditorNode } from '@prosekit/pm/model'
+import {
+  GardSelection,
+  CellSelection,
+  TableRow,
+  BlockCell,
+  BlockHeaderCell,
+  type Plot,
+  type GardNode,
+} from '@meowdown/core/wordgard'
 import type { ReactNode } from 'react'
 import { expect } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 
-import type { EditorHandle } from '../components/types.ts'
+import type { EditorHandle } from '../components/wordgard-editor.tsx'
 
 import { unhover } from './mouse.ts'
 
 const FRAME_TEST_ID = 'visual-frame'
 
 const frame = page.getByTestId(FRAME_TEST_ID)
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 // Each viewport and each color scheme appears once, so two screenshots cover
 // both dimensions.
@@ -82,7 +89,7 @@ export function createImageUrl(width: number, height: number, color: string): st
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
-function getDoc(handle: EditorHandle): EditorNode {
+function getDoc(handle: EditorHandle): Plot.Doc {
   const editor = handle.getEditor()
   if (!editor) throw new Error('editor not mounted')
   return editor.state.doc
@@ -91,12 +98,12 @@ function getDoc(handle: EditorHandle): EditorNode {
 /**
  * The position before each cell, by row and column.
  */
-function getCellPositions(doc: EditorNode): number[][] {
+function getCellPositions(doc: Plot.Doc): number[][] {
   const rows: number[][] = []
-  doc.descendants((node, pos) => {
-    if (isNodeOfType(node, 'tableRow')) {
+  doc.iterate((node, pos) => {
+    if (node.type === TableRow.type) {
       rows.push([])
-    } else if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
+    } else if (node.type === BlockCell.type || node.type === BlockHeaderCell.type) {
       rows.at(-1)?.push(pos)
       return false
     }
@@ -105,12 +112,13 @@ function getCellPositions(doc: EditorNode): number[][] {
   return rows
 }
 
-function getTextPosition(doc: EditorNode, query: string): number {
+function getTextPosition(doc: Plot.Doc, query: string): number {
   let found = -1
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (found >= 0) return false
-    const index = node.isText ? (node.text ?? '').indexOf(query) : -1
-    if (index >= 0) found = pos + index
+    if (!node.isPlot || !node.isTextblock) return true
+    const index = node.textContent().indexOf(query)
+    if (index >= 0) found = pos + 1 + index
     return true
   })
   if (found < 0) throw new Error(`text not found: ${query}`)
@@ -128,12 +136,17 @@ export async function selectCells(
 ): Promise<void> {
   const cells = getCellPositions(getDoc(handle))
   handle.focus()
-  handle.setSelection({
-    type: 'cell',
-    anchor: cells[anchorRow][anchorColumn],
-    head: cells[headRow][headColumn],
-  })
-  await expect.element(pmRoot.locate('.selectedCell').first()).toBeInTheDocument()
+  const editor = handle.getEditor()
+  const selection = CellSelection.create(
+    editor.state.doc,
+    cells[anchorRow][anchorColumn],
+    cells[headRow][headColumn],
+  )
+  if (!selection) throw new Error('invalid cell selection')
+  editor.dispatch({ selection })
+  await expect
+    .element(editorRoot.locate('.wg-selected-cell, .wg-selected-table').first())
+    .toBeInTheDocument()
 }
 
 /**
@@ -164,22 +177,19 @@ export function selectTextMatch(handle: EditorHandle, text: string): void {
  * level, starting from the doc.
  */
 export async function selectBlock(handle: EditorHandle, path: number[]): Promise<void> {
-  let parent = getDoc(handle)
+  let parent: GardNode = getDoc(handle)
   let contentStart = 0
   let anchor = 0
   for (const index of path) {
+    if (!parent.isPlot) throw new Error('invalid block path')
     anchor = contentStart
     for (let i = 0; i < index; i++) {
-      anchor += parent.child(i).nodeSize
+      anchor += parent.content[i].length
     }
-    parent = parent.child(index)
+    parent = parent.content[index]
     contentStart = anchor + 1
   }
   handle.focus()
-  // `NodeSelection.fromJSON` reads only `anchor`.
-  handle.setSelection({ type: 'node', anchor, head: anchor })
-  // A React node view marks its selection with `data-selected` instead.
-  await expect
-    .element(pmRoot.locate('.ProseMirror-selectednode, [data-selected]'))
-    .toBeInTheDocument()
+  handle.getEditor().dispatch({ selection: GardSelection.node(anchor, parent) })
+  await expect.element(editorRoot.locate('.wg-selected-node')).toBeInTheDocument()
 }

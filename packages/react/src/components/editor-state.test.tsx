@@ -1,59 +1,58 @@
 import '../testing/index.ts'
 
-import { getEditorConfig } from '@meowdown/core'
 import { noop } from '@ocavue/utils'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
-describe('ProseKitEditor', () => {
-  it('mounts a ProseMirror editor with the default content', async () => {
-    const screen = await render(<ProseKitEditor initialMarkdown="Hello World!" />)
+describe('MarkdownEditor', () => {
+  it('mounts a Wordgard editor with the default content', async () => {
+    const screen = await render(<MarkdownEditor initialMarkdown="Hello World!" />)
     await expect.element(screen.getByText('Hello World!')).toBeInTheDocument()
   })
 
   it('applies the mark mode', async () => {
-    const screen = await render(<ProseKitEditor markMode="hide" initialMarkdown="Hello" />)
+    const screen = await render(<MarkdownEditor mode="hide" initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'hide')
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'hide')
   })
 
   it('switches the mark mode when the prop changes', async () => {
-    const screen = await render(<ProseKitEditor markMode="hide" initialMarkdown="Hello" />)
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'hide')
-    await screen.rerender(<ProseKitEditor markMode="show" initialMarkdown="Hello" />)
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'show')
+    const screen = await render(<MarkdownEditor mode="hide" initialMarkdown="Hello" />)
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'hide')
+    await screen.rerender(<MarkdownEditor mode="show" initialMarkdown="Hello" />)
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'show')
   })
 
   it('keeps the mark mode across undo', async () => {
-    const screen = await render(<ProseKitEditor markMode="hide" initialMarkdown="Hello" />)
+    const screen = await render(<MarkdownEditor mode="hide" initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('abc')
-    await screen.rerender(<ProseKitEditor markMode="show" initialMarkdown="Hello" />)
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'show')
+    await screen.rerender(<MarkdownEditor mode="show" initialMarkdown="Hello" />)
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'show')
 
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'show')
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'show')
   })
 
   it('notifies onDocChange and serializes markdown via the handle', async () => {
     const onDocChange = vi.fn()
     const ref = createRef<EditorHandle>()
     const screen = await render(
-      <ProseKitEditor ref={ref} initialMarkdown="# Title" onDocChange={onDocChange} />,
+      <MarkdownEditor handleRef={ref} initialMarkdown="# Title" onDocChange={onDocChange} />,
     )
     await expect.element(screen.getByText('Title')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('abc')
 
     await vi.waitFor(() => {
@@ -73,17 +72,17 @@ describe('ProseKitEditor', () => {
     try {
       const ref = createRef<EditorHandle>()
       const screen = await render(
-        <ProseKitEditor ref={ref} initialMarkdown="Hello" onDocChange={onDocChange} />,
+        <MarkdownEditor handleRef={ref} initialMarkdown="Hello" onDocChange={onDocChange} />,
       )
       await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
-      await pmRoot.click()
+      await editorRoot.click()
       await userEvent.keyboard('abc')
 
       await vi.waitFor(() => {
         expect(reportErrorSpy).toHaveBeenCalledWith(error)
       })
-      await expect.element(pmRoot).toHaveTextContent('Helloabc')
+      await expect.element(editorRoot).toHaveTextContent('Helloabc')
       expect(ref.current?.getMarkdown()).toContain('abc')
     } finally {
       reportErrorSpy.mockRestore()
@@ -92,11 +91,11 @@ describe('ProseKitEditor', () => {
 
   it('round-trips a node selection through getState and setState', async () => {
     const ref = createRef<EditorHandle>()
-    const screen = await render(<ProseKitEditor ref={ref} initialMarkdown="Hello" />)
+    const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
     ref.current?.setState(undefined, { type: 'node', anchor: 0, head: 0 })
-    await expect.element(page.locate('.ProseMirror-selectednode')).toBeInTheDocument()
+    expect(ref.current?.getEditor().state.selection.empty).toBe(false)
     const state = ref.current?.getState()
     expect(state?.[1].type).toBe('node')
 
@@ -106,7 +105,7 @@ describe('ProseKitEditor', () => {
 
   it('falls back to a text selection for an invalid selection hint', async () => {
     const ref = createRef<EditorHandle>()
-    const screen = await render(<ProseKitEditor ref={ref} initialMarkdown="Hello" />)
+    const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
     ref.current?.setState(undefined, { type: 'bogus', anchor: 1, head: 3 })
@@ -115,13 +114,13 @@ describe('ProseKitEditor', () => {
 
   it('keeps undo history across setMarkdown', async () => {
     const ref = createRef<EditorHandle>()
-    const screen = await render(<ProseKitEditor ref={ref} initialMarkdown="Hello" />)
+    const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
     ref.current?.setMarkdown('World')
     await expect.element(screen.getByText('World')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
   })
@@ -129,7 +128,7 @@ describe('ProseKitEditor', () => {
   it('keeps a leading empty block when the host echoes unchanged Markdown', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor ref={ref} markMode="hide" initialMarkdown={'**Links**\n\n- aiforui.dev'} />,
+      <MarkdownEditor handleRef={ref} mode="hide" initialMarkdown={'**Links**\n\n- aiforui.dev'} />,
     )
 
     const handle = ref.current
@@ -138,11 +137,15 @@ describe('ProseKitEditor', () => {
     handle.setSelection('start')
     handle.focus()
     await userEvent.keyboard('{Enter}')
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    expect(editor.state.doc.content[0].type.name).toBe('Paragraph')
+    expect(editor.state.doc.content[0].length).toBe(2)
+    expect(editor.state.doc.content[1].isPlot && editor.state.doc.content[1].textContent()).toBe(
+      '**Links**',
+    )
+    expect(editor.state.doc.resolve(editor.state.selection.from).textblockParent?.node).toBe(
+      editor.state.doc.content[1],
+    )
+    expect(editor.state.selection.from).toBe(3)
 
     // A controlled host commonly persists getMarkdown() and echoes it through
     // setMarkdown(). Edge-only blank blocks have no Markdown representation,
@@ -151,18 +154,22 @@ describe('ProseKitEditor', () => {
     const markdown = handle.getMarkdown().trimEnd()
     handle.setMarkdown(markdown)
 
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    expect(editor.state.doc.content[0].type.name).toBe('Paragraph')
+    expect(editor.state.doc.content[0].length).toBe(2)
+    expect(editor.state.doc.content[1].isPlot && editor.state.doc.content[1].textContent()).toBe(
+      '**Links**',
+    )
+    expect(editor.state.doc.resolve(editor.state.selection.from).textblockParent?.node).toBe(
+      editor.state.doc.content[1],
+    )
+    expect(editor.state.selection.from).toBe(3)
   })
 
   it('fires onDocChange for insertMarkdown, unlike setMarkdown', async () => {
     const onDocChange = vi.fn()
     const ref = createRef<EditorHandle>()
     const screen = await render(
-      <ProseKitEditor ref={ref} initialMarkdown="Hello" onDocChange={onDocChange} />,
+      <MarkdownEditor handleRef={ref} initialMarkdown="Hello" onDocChange={onDocChange} />,
     )
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
@@ -183,30 +190,27 @@ describe('reactive editor configuration', () => {
     const second = vi.fn()
     const ref = createRef<EditorHandle>()
     const screen = await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown={'about #cats\n\nOther paragraph'}
         onTagClick={first}
       />,
     )
-    await userEvent.click(pmRoot.getByText('#cats'))
+    await userEvent.click(editorRoot.getByText('#cats'))
     expect(first).toHaveBeenCalledOnce()
-    await userEvent.click(pmRoot.getByText('Other paragraph'))
+    await userEvent.click(editorRoot.getByText('Other paragraph'))
     const editor = ref.current?.getEditor()
     expect(editor).toBeDefined()
     const state = editor?.state
     await screen.rerender(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown={'about #cats\n\nOther paragraph'}
         onTagClick={second}
       />,
     )
-    await vi.waitFor(() => {
-      expect(editor && getEditorConfig(editor.state).onTagClick).toBe(second)
-    })
     expect(editor?.state).toBe(state)
-    await userEvent.click(pmRoot.getByText('#cats'))
+    await userEvent.click(editorRoot.getByText('#cats'))
     expect(first).toHaveBeenCalledOnce()
     expect(second).toHaveBeenCalledOnce()
   })

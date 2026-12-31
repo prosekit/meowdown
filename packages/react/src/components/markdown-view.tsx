@@ -1,55 +1,45 @@
 import {
-  collectReferenceDefinitions,
+  type GardNode,
+  type Plot,
+  type InlineMark,
+  type ReferenceDefinitions,
+  parseInlineRuns as parseChunks,
+  parseReferenceDefinition,
+  references,
+  getCodeTokens,
+  type CodeToken,
+  markdownToDoc,
+  paragraphMarkdownToDoc,
+  ListItem,
+  CodeBlock as CodeTag,
+  CodeBlockLanguage,
+  Blockquote,
+  BlockCell,
+  BlockHeaderCell,
+  CellAlign,
+  Heading,
+  HorizontalRule,
+  Paragraph,
+  Table,
+  TableRow,
   defaultResolveImageUrl,
   defaultResolveXPost,
   defaultResolveYouTubeVideo,
   formatFileSize,
-  getCodeTokens,
   getFileKind,
-  getMarkBuilders,
-  inlineTextToMarkChunksWithContext,
   isModEvent,
-  isNodeOfType,
-  isReferenceDefinitionNode,
-  markdownToDoc,
-  paragraphMarkdownToDoc,
   parsePostEmbedSnapshot,
-  type CodeBlockAttrs,
-  type CodeToken,
   type FileClickHandler,
-  type FileInfoResolver,
-  type FileLinkResolver,
   type ImageClickHandler,
-  type ImageUrlResolver,
   type LinkClickHandler,
-  type ListMarker,
-  type MarkChunk,
-  type MarkMode,
-  type MarkName,
-  type MdFileAttrs,
-  type MdImageAttrs,
-  type MdLinkTextAttrs,
-  type MdMathAttrs,
-  type MdWikilinkAttrs,
-  type MeowdownListAttrs,
-  type NodeName,
-  type XPostResolver,
-  type YouTubeVideoResolver,
-  type ReferenceDefinitions,
-  type WikiEmbedResolver,
   type WikilinkClickHandler,
-  type WikilinkResolver,
-  type XPostMediaClickHandler,
-  type YouTubeVideoClickHandler,
-} from '@meowdown/core'
+  type EditorOptions,
+} from '@meowdown/core/wordgard'
 import { registerXPost, X_POST_MEDIA_CLICK } from '@meowdown/embed/x'
 import { registerYouTubeVideo, YOUTUBE_VIDEO_CLICK } from '@meowdown/embed/youtube'
 import { matchEmbed, type EmbedKind } from '@meowdown/markdown'
-import type { DOMOutputSpec } from '@prosekit/pm/model'
-import { Mark, type Node as ProseMirrorNode } from '@prosekit/pm/model'
 import { clsx } from 'clsx/lite'
 import {
-  cloneElement,
   createElement,
   Fragment,
   memo,
@@ -92,12 +82,21 @@ import { useKaTeX } from '../hooks/use-katex.ts'
 import { useMaybePromise } from '../hooks/use-maybe-promise.ts'
 import { usePele } from '../hooks/use-pele.ts'
 
-import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
-import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
 import { registerViewCopy, type ViewCopyTarget } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
+
+type FileInfoResolver = NonNullable<EditorOptions['resolveFileInfo']>
+type FileLinkResolver = NonNullable<EditorOptions['resolveFileLink']>
+type ImageUrlResolver = NonNullable<EditorOptions['resolveImageUrl']>
+type MarkMode = NonNullable<EditorOptions['markMode']>
+type XPostResolver = NonNullable<EditorOptions['resolveXPost']>
+type YouTubeVideoResolver = NonNullable<EditorOptions['resolveYouTubeVideo']>
+type WikiEmbedResolver = NonNullable<EditorOptions['resolveWikiEmbed']>
+type WikilinkResolver = NonNullable<EditorOptions['resolveWikilink']>
+type XPostMediaClickHandler = NonNullable<EditorOptions['onXPostMediaClick']>
+type YouTubeVideoClickHandler = NonNullable<EditorOptions['onYouTubeVideoClick']>
 
 /**
  * Payload for {@link TaskClickHandler}.
@@ -117,7 +116,7 @@ export interface TaskClickPayload {
   /**
    * The item's list marker as written (`+` renders a circle checkbox, `-`/`*` a square).
    */
-  marker: ListMarker
+  marker: '.' | ')' | '-' | '*' | '+' | null
   /**
    * First line of the item's own inline content, exactly as it appears in the
    * source after the `[ ]`/`[x]` marker and one space. A host locating the task
@@ -285,41 +284,6 @@ interface RenderContext extends BlockContext {
    * Per-block element key counter. Keys only need to be unique among siblings.
    */
   keyCounter: { value: number }
-}
-
-/**
- * Convert a ProseMirror `DOMOutputSpec` into a React node, substituting `content`
- * for the spec's content hole (`0`). Reused for every node/mark spec the static
- * walker does not special-case, so blocks and plain marks render off their real
- * `toDOM`, exactly as the editor serializes them.
- */
-function outputSpecToReact(
-  spec: DOMOutputSpec | 0 | string,
-  content: ReactNode,
-  context: RenderContext,
-): ReactElement | string | null {
-  const key = context.keyCounter.value++
-
-  if (typeof spec === 'string') return spec
-  if (spec === 0) return <Fragment key={key}>{content}</Fragment>
-
-  const normalized = normalizeDOMOutputSpec(spec as TypedDOMOutputSpec)
-  if (!normalized) return null
-
-  const [tag, attrs, rest] = normalized
-  const reactProps = { ...attributesToProps(attrs, tag) }
-  reactProps.key = `${key} ${JSON.stringify(attrs)}`
-
-  if (tag === 'input' && attrs?.['type'] === 'checkbox') {
-    reactProps.readOnly = true
-    if (!context.interactive) {
-      reactProps.disabled = true
-      reactProps.tabIndex = -1
-    }
-  }
-
-  const reactChildren = rest.map((child) => outputSpecToReact(child, content, context))
-  return createElement(tag, reactProps, ...reactChildren)
 }
 
 function WikilinkChip(props: {
@@ -710,11 +674,11 @@ function MermaidCodeBlock({ code }: { code: string }): ReactElement {
 /**
  * Wrap inline `children` in one mark, special-casing the view/link marks.
  */
-function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): ReactNode {
-  const name = mark.type.name as MarkName
+function wrapMark(mark: InlineMark, children: ReactNode, context: RenderContext): ReactNode {
+  const name = mark.name
   switch (name) {
     case 'mdWikilink': {
-      const attrs = mark.attrs as MdWikilinkAttrs
+      const attrs = mark.attrs
       return (
         <WikilinkChip
           target={attrs.target}
@@ -726,7 +690,7 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
       )
     }
     case 'mdImage': {
-      const attrs = mark.attrs as MdImageAttrs
+      const attrs = mark.attrs
       return (
         <ImageView
           src={attrs.src}
@@ -741,7 +705,7 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
       )
     }
     case 'mdFile': {
-      const attrs = mark.attrs as MdFileAttrs
+      const attrs = mark.attrs
       return (
         <FileView href={attrs.href} name={attrs.name} context={context}>
           {children}
@@ -749,11 +713,11 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
       )
     }
     case 'mdMath': {
-      const attrs = mark.attrs as MdMathAttrs
+      const attrs = mark.attrs
       return <MathView formula={attrs.formula}>{children}</MathView>
     }
     case 'mdLinkText': {
-      const attrs = mark.attrs as MdLinkTextAttrs
+      const attrs = mark.attrs
       if (!context.interactive) return <span className={LINK_TEXT_MARK_CLASS}>{children}</span>
       const handleClick = context.onLinkClick
         ? (event: MouseEvent) => {
@@ -771,28 +735,38 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
         </a>
       )
     }
-    default: {
-      const toDOM = mark.type.spec.toDOM
-      if (!toDOM) return children
-      return outputSpecToReact(toDOM(mark, true), children, context)
-    }
+    case 'mdEm':
+      return <em>{children}</em>
+    case 'mdStrong':
+      return <strong>{children}</strong>
+    case 'mdCode':
+      return <code>{children}</code>
+    case 'mdDel':
+      return <del>{children}</del>
+    case 'mdHighlight':
+      return <mark>{children}</mark>
+    case 'mdMark':
+      return <span className="md-mark">{children}</span>
+    case 'mdLinkUri':
+      return <span className="md-link-uri">{children}</span>
+    case 'mdLinkTitle':
+      return <span className="md-link-title">{children}</span>
+    case 'mdTag':
+      return <span className="md-tag">{children}</span>
+    case 'mdPack':
+      return (
+        <span className="md-pack" data-key={mark.attrs.key}>
+          {children}
+        </span>
+      )
   }
 }
 
 interface InlineRun {
   text: string
-  /**
-   * Marks in ProseMirror's canonical order (outermost first).
-   */
-  marks: readonly Mark[]
+  marks: readonly InlineMark[]
 }
 
-/**
- * Render a run of inline pieces, sharing a parent element across adjacent pieces
- * that have the same mark at `depth`. This mirrors ProseMirror's DOM
- * serialization, which keeps a mark element open across consecutive content (so
- * `**bold**` is one `<strong>` wrapping `**`, `bold`, `**`, not three).
- */
 function renderRuns(
   runs: readonly InlineRun[],
   depth: number,
@@ -810,7 +784,7 @@ function renderRuns(
     }
     const mark = run.marks[depth]
     let end = index + 1
-    while (end < runs.length && runs[end].marks.length > depth && runs[end].marks[depth].eq(mark)) {
+    while (end < runs.length && runs[end].marks.length > depth && runs[end].marks[depth] === mark) {
       end++
     }
     const inner = renderRuns(runs.slice(index, end), depth + 1, context)
@@ -820,12 +794,29 @@ function renderRuns(
   return out
 }
 
+const markOrder: InlineMark['name'][] = [
+  'mdPack',
+  'mdMath',
+  'mdFile',
+  'mdImage',
+  'mdWikilink',
+  'mdTag',
+  'mdHighlight',
+  'mdDel',
+  'mdLinkTitle',
+  'mdLinkUri',
+  'mdLinkText',
+  'mdCode',
+  'mdStrong',
+  'mdEm',
+  'mdMark',
+]
+
 function parseInlineRuns(
   text: string,
   context: BlockContext & { referenceDefinitions: ReferenceDefinitions },
 ): InlineRun[] {
-  const chunks: readonly MarkChunk[] = inlineTextToMarkChunksWithContext(
-    getMarkBuilders(),
+  const chunks = parseChunks(
     text,
     {
       resolveFileLink: context.resolveFileLink,
@@ -834,33 +825,29 @@ function parseInlineRuns(
     },
     { referenceDefinitions: context.referenceDefinitions },
   )
-  // Sort each chunk's marks into ProseMirror's canonical order so the grouping
-  // and nesting match the editor.
-  return chunks.map(([from, to, marks]): InlineRun => ({
+  return chunks.map(([from, to, marks]) => ({
     text: text.slice(from, to),
-    marks: Mark.setFrom(marks),
+    marks: marks.toSorted(
+      (left, right) => markOrder.indexOf(left.name) - markOrder.indexOf(right.name),
+    ),
   }))
 }
 
-function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
-  if (!node.textContent) return <br className="ProseMirror-trailingBreak" />
-  return renderRuns(parseInlineRuns(node.textContent, context), 0, context)
-}
-
-/**
- * A collapsed list renders as an expanded one
- */
-function expandCollapsedList(node: ProseMirrorNode): ProseMirrorNode {
-  const attrs = node.attrs as MeowdownListAttrs
-  if (!attrs.collapsed) return node
-  return node.type.create({ ...attrs, collapsed: false }, node.content, node.marks)
+function renderInline(node: Plot, context: RenderContext): ReactNode {
+  const text = node.textContent()
+  return text ? (
+    renderRuns(parseInlineRuns(text, context), 0, context)
+  ) : (
+    <br className="ProseMirror-trailingBreak" />
+  )
 }
 
 function createTaskClickHandler(
-  node: ProseMirrorNode,
+  node: Plot,
   context: RenderContext,
 ): ((event: MouseEvent) => void) | undefined {
-  const attrs = node.attrs as MeowdownListAttrs
+  if (!node.tag.is(ListItem)) return
+  const attrs = node.tag.param
   const { onTaskClick } = context
   if (attrs.kind !== 'task' || !onTaskClick) return undefined
 
@@ -868,104 +855,129 @@ function createTaskClickHandler(
   const checked = attrs.checked === true
   const marker = attrs.marker ?? null
   // TODO: the rule to get the text is a bit weird. Re-visit this later.
-  const text = node.firstChild?.isTextblock
-    ? (node.firstChild.textContent.split('\n', 1)[0] ?? '')
-    : ''
+  const text =
+    node.firstChild?.isPlot && node.firstChild.isTextblock
+      ? (node.firstChild.textContent().split('\n', 1)[0] ?? '')
+      : ''
   return (event) => {
     event.preventDefault()
     onTaskClick({ index, checked, marker, text, event: event.nativeEvent })
   }
 }
 
-function renderCodeBlock(node: ProseMirrorNode, key: number): ReactNode {
-  const attrs = node.attrs as CodeBlockAttrs
-  const language: string = typeof attrs.language === 'string' ? attrs.language : ''
-  if (language === 'math') {
-    return <MathCodeBlock key={key} code={node.textContent} />
-  }
-  if (language === 'mermaid') {
-    return <MermaidCodeBlock key={key} code={node.textContent} />
-  }
-  return <CodeBlock key={key} code={node.textContent} language={language} />
+function renderCodeBlock(node: Plot, key: number) {
+  const language = node.mark(CodeBlockLanguage) ?? ''
+  const code = node.textContent()
+  if (language === 'math') return <MathCodeBlock key={key} code={code} />
+  if (language === 'mermaid') return <MermaidCodeBlock key={key} code={code} />
+  return <CodeBlock key={key} code={code} language={language} />
+}
+
+function renderChildren(node: Plot, context: RenderContext) {
+  return node.content.map((child, index) => renderBlock(child, context, node, index))
+}
+
+function renderList(node: Plot, context: RenderContext, key: number) {
+  if (!node.tag.is(ListItem)) return null
+  const onTaskClick = createTaskClickHandler(node, context)
+  const children = renderChildren(node, context)
+  const { kind, checked, marker, collapsed, order } = node.tag.param
+  const foldable =
+    kind === 'bullet' && node.content.length > 1 && node.firstChild?.type !== ListItem
+  return (
+    <div
+      key={key}
+      className="prosemirror-flat-list"
+      data-list-kind={kind}
+      data-list-marker={marker}
+      data-list-checked={checked ? '' : undefined}
+      data-list-collapsable={foldable ? '' : undefined}
+      data-list-collapsed={foldable && collapsed && !context.expandCollapsed ? '' : undefined}
+      data-list-order={order}
+    >
+      <div className="list-marker">
+        {kind === 'task' ? (
+          <input
+            type="checkbox"
+            checked={checked}
+            readOnly
+            disabled={!context.interactive}
+            tabIndex={context.interactive ? undefined : -1}
+            onClick={onTaskClick}
+          />
+        ) : null}
+      </div>
+      <div className="list-content">{children}</div>
+    </div>
+  )
+}
+
+function isDefinitionContainer(parent: Plot | null, index: number) {
+  if (!parent) return true
+  if (parent.type === BlockCell.type || parent.type === BlockHeaderCell.type) return false
+  return index !== 0 || !parent.tag.is(ListItem) || parent.tag.param.kind !== 'task'
 }
 
 function renderBlock(
-  node: ProseMirrorNode,
+  node: GardNode,
   context: RenderContext,
-  parent: ProseMirrorNode | null,
+  parent: Plot | null,
   index: number,
 ): ReactNode {
-  if (!context.singleParagraph && isReferenceDefinitionNode(node, parent, index)) return null
-
   const key = context.keyCounter.value++
-  const typeName = node.type.name as NodeName
-
-  let handleTaskClick: ((event: MouseEvent) => void) | undefined
-
-  if (typeName === 'list') {
-    if (context.expandCollapsed) {
-      node = expandCollapsedList(node)
-    }
-    handleTaskClick = createTaskClickHandler(node, context)
-  }
-
-  if (typeName === 'codeBlock') {
-    return renderCodeBlock(node, key)
-  }
-
-  const toDOM = node.type.spec.toDOM
-  if (node.isTextblock) {
-    const inline = renderInline(node, context)
-    return toDOM ? (
-      outputSpecToReact(toDOM(node), inline, context)
-    ) : (
-      <Fragment key={key}>{inline}</Fragment>
+  if (node.isLeaf)
+    return node.type === HorizontalRule.type ? (
+      <div key={key} className="prosekit-horizontal-rule">
+        <hr />
+      </div>
+    ) : null
+  if (node.type === CodeTag.type) return renderCodeBlock(node, key)
+  if (node.type === Paragraph.type) {
+    if (
+      !context.singleParagraph &&
+      isDefinitionContainer(parent, index) &&
+      parseReferenceDefinition(node.textContent())
     )
+      return null
+    return <p key={key}>{renderInline(node, context)}</p>
   }
-
-  const children: ReactNode[] = node.content.content.map((child, childIndex) => {
-    return renderBlock(child, context, node, childIndex)
-  })
-
-  const reactNode = toDOM ? (
-    outputSpecToReact(toDOM(node), children, context)
-  ) : (
-    <Fragment key={key}>{children}</Fragment>
-  )
-
-  if (
-    typeName === 'list' &&
-    handleTaskClick &&
-    typeof reactNode !== 'string' &&
-    reactNode != null
-  ) {
-    // eslint-disable-next-line @eslint-react/no-clone-element
-    return cloneElement(reactNode, { onClick: handleTaskClick })
-  }
-
-  return reactNode
+  if (node.tag.is(Heading))
+    return createElement('h' + node.tag.param, { key }, renderInline(node, context))
+  if (node.type === ListItem) return renderList(node, context, key)
+  const children = renderChildren(node, context)
+  if (node.type === Blockquote.type) return <blockquote key={key}>{children}</blockquote>
+  if (node.type === Table.type)
+    return (
+      <table key={key}>
+        <tbody>{children}</tbody>
+      </table>
+    )
+  if (node.type === TableRow.type) return <tr key={key}>{children}</tr>
+  if (node.type === BlockCell.type || node.type === BlockHeaderCell.type)
+    return createElement(
+      node.type === BlockCell.type ? 'td' : 'th',
+      { key, 'data-align': node.mark(CellAlign) },
+      children,
+    )
+  return <Fragment key={key}>{children}</Fragment>
 }
 
-function isTaskList(node: ProseMirrorNode): boolean {
-  return isNodeOfType(node, 'list') && (node.attrs as MeowdownListAttrs).kind === 'task'
+function isTaskList(node: GardNode) {
+  return node.isPlot && node.tag.is(ListItem) && node.tag.param.kind === 'task'
 }
 
-/**
- * Checkboxes a block renders, in the same pre-order `renderBlock` walks, so a
- * block's first checkbox index is the sum over the blocks before it.
- */
-function countTaskItems(node: ProseMirrorNode): number {
-  let count = isTaskList(node) ? 1 : 0
-  node.descendants((child) => {
-    if (isTaskList(child)) count++
-    return true
-  })
+function countTaskItems(node: GardNode) {
+  let count = 0
+  if (node.isPlot && !node.isTextblock)
+    node.iterate((child) => {
+      if (isTaskList(child)) count++
+    })
   return count
 }
 
 /**
  * The effective definitions as one string, so blocks can compare them by
- * content: `collectReferenceDefinitions` builds a new map on every parse.
+ * content across successive document parses.
  */
 function definitionsSignature(definitions: ReferenceDefinitions): string {
   let signature = ''
@@ -976,17 +988,17 @@ function definitionsSignature(definitions: ReferenceDefinitions): string {
 }
 
 interface Block {
-  node: ProseMirrorNode
+  node: GardNode
   /**
    * Checkboxes rendered by the blocks before this one.
    */
   taskBase: number
 }
 
-function splitBlocks(doc: ProseMirrorNode): Block[] {
+function splitBlocks(doc: Plot.Doc): Block[] {
   const blocks: Block[] = []
   let taskBase = 0
-  for (const node of doc.content.content) {
+  for (const node of doc.content) {
     blocks.push({ node, taskBase })
     taskBase += countTaskItems(node)
   }
@@ -994,7 +1006,7 @@ function splitBlocks(doc: ProseMirrorNode): Block[] {
 }
 
 interface MarkdownBlockProps {
-  node: ProseMirrorNode
+  node: GardNode
   taskBase: number
   context: BlockContext
   referenceDefinitions: ReferenceDefinitions
@@ -1034,10 +1046,8 @@ const MarkdownBlock = memo(
 /**
  * Render Markdown to a read-only React tree that looks exactly like the editor
  * in `hide` mark mode: inline marks, wikilink chips, images, tweet/YouTube
- * embeds, and syntax-highlighted code. No editor, no ProseMirror view; just a
- * walk over `markdownToDoc`'s document reusing meowdown's own parse, mark logic,
- * and CSS (the root carries `ProseMirror` + `data-mark-mode` so the existing
- * stylesheet applies). Requires a DOM environment.
+ * embeds, and syntax-highlighted code. The view renders Wordgard documents
+ * directly into React elements. Requires a DOM environment.
  *
  * Callbacks (`onWikilinkClick`, etc.) and resolvers should be stable; pass them via
  * `useCallback` to avoid re-rendering the whole tree.
@@ -1110,9 +1120,7 @@ export function MarkdownView({
     const doc = singleParagraph
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter })
-    const localDefinitions = singleParagraph
-      ? new Map()
-      : collectReferenceDefinitions(doc).definitions
+    const localDefinitions = singleParagraph ? new Map() : references(doc)
     const referenceDefinitions = suppliedDefinitions
       ? new Map([...suppliedDefinitions, ...localDefinitions])
       : localDefinitions
@@ -1127,22 +1135,19 @@ export function MarkdownView({
   // The cards' events bubble, so one listener each on the root covers every card.
   const handleXPostMediaClick = interactive ? onXPostMediaClick : undefined
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
-  const copyTargetRef = useRef<ViewCopyTarget>({
-    schema: doc.type.schema,
-    markMode,
-    parseInline: (text) => (text ? [doc.type.schema.text(text)] : []),
-  })
+  const copyTargetRef = useRef<ViewCopyTarget>({ doc, options: { markMode } })
   useLayoutEffect(() => {
     copyTargetRef.current = {
-      schema: doc.type.schema,
-      markMode,
-      parseInline: (text) => {
-        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
-          return doc.type.schema.text(run.text, run.marks)
-        })
+      doc,
+      options: {
+        markMode,
+        resolveFileLink,
+        resolveWikiEmbed,
+        resolveWikilink,
+        referenceDefinitions,
       },
     }
-  }, [doc, markMode, context, referenceDefinitions])
+  }, [doc, markMode, resolveFileLink, resolveWikiEmbed, resolveWikilink, referenceDefinitions])
 
   const rootRef = useCallback(
     (root: HTMLDivElement) => {
@@ -1169,6 +1174,7 @@ export function MarkdownView({
   return (
     <div
       ref={rootRef}
+      data-testid="markdown-view-content"
       className={clsx('ProseMirror', CONTENT_CLASS, className)}
       data-mark-mode={markMode}
     >

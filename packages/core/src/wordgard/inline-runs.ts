@@ -85,3 +85,33 @@ export type AtomMark = Extract<InlineMark, { name: 'mdWikilink' | 'mdImage' | 'm
 export function isAtom(mark: InlineMark): mark is AtomMark {
   return mark.name === 'mdWikilink' || mark.name === 'mdImage' || mark.name === 'mdFile'
 }
+
+export function getTextblockDisplayText(
+  plot: Plot,
+  options: InlineOptions = defaults,
+  doc?: Plot.Doc,
+) {
+  const text = plot.textContent()
+  let result = ''
+  let offset = 0
+  for (const { from, to, mark } of getInlineRuns(plot, options, doc)) {
+    if (from < offset || !(isSyntax(mark) || isAtom(mark) || mark.name === 'mdMath')) continue
+    result += text.slice(offset, from)
+    switch (mark.name) {
+      case 'mdWikilink':
+        result += mark.attrs.display || mark.attrs.target
+        break
+      case 'mdImage':
+        result += mark.attrs.alt
+        break
+      case 'mdFile':
+        result += mark.attrs.name
+        break
+      case 'mdMath':
+        result += mark.attrs.formula
+        break
+    }
+    offset = to
+  }
+  return result + text.slice(offset)
+}

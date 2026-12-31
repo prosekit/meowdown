@@ -1,4 +1,4 @@
-import type { EmbedHit } from '@meowdown/core'
+import type { EmbedHit } from '@meowdown/core/wordgard'
 import { describe, expect, it } from 'vitest'
 
 import { EMBED_MENU_IDLE, reduceEmbedMenu, type EmbedMenuState } from './embed-menu-state.ts'

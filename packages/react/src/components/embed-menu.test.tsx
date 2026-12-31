@@ -4,19 +4,19 @@ import { readClipboard } from '@meowdown/vitest/clipboard'
 import { noop } from '@ocavue/utils'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
 import { hover } from '../testing/mouse.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
 const TWEET = 'https://x.com/jack/status/20'
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const card = page.getByTestId('x-post-embed')
 const menuButton = page.getByTestId('embed-menu')
 const menuPopup = page.getByTestId('embed-menu-popup')
@@ -29,7 +29,12 @@ const IMAGE =
 async function setup(markdown: string, readOnly = false) {
   const ref = createRef<EditorHandle>()
   await render(
-    <ProseKitEditor ref={ref} initialMarkdown={markdown} resolveXPost={noop} readOnly={readOnly} />,
+    <MarkdownEditor
+      handleRef={ref}
+      initialMarkdown={markdown}
+      resolveXPost={noop}
+      readOnly={readOnly}
+    />,
   )
   await expect.element(card).toBeInTheDocument()
   return ref
@@ -53,7 +58,7 @@ describe('embed menu', () => {
     expect(ref.current?.getMarkdown()).toBe(`Before ${TWEET} after\n`)
 
     // The caret sits after the link, in a focused editor.
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
     await userEvent.keyboard(' ok')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe(`Before ${TWEET} ok after\n`)
@@ -98,7 +103,7 @@ describe('embed menu', () => {
     await userEvent.keyboard('{Escape}')
     await expect.element(convertItem).not.toBeInTheDocument()
     await expect.element(menuButton).not.toHaveAttribute('aria-expanded')
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
 
     // The card is still selected, so typing replaces it.
     await userEvent.keyboard('x')
@@ -155,7 +160,7 @@ describe('embed menu', () => {
     expect(ref.current?.getMarkdown()).toBe('Before  after\n')
 
     // The caret sits where the card was, in a focused editor.
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
     await userEvent.keyboard('ok')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('Before ok after\n')
@@ -173,7 +178,11 @@ describe('embed menu', () => {
     async function openImageMenu(markdown: string) {
       const ref = createRef<EditorHandle>()
       await render(
-        <ProseKitEditor ref={ref} initialMarkdown={markdown} resolveImageUrl={(src) => src} />,
+        <MarkdownEditor
+          handleRef={ref}
+          initialMarkdown={markdown}
+          resolveImageUrl={(src) => src}
+        />,
       )
       await expect.element(preview).toBeInTheDocument()
       await hover(preview)
@@ -204,8 +213,8 @@ describe('embed menu', () => {
     it('opens with Mod-/ on a selected image', async () => {
       const ref = createRef<EditorHandle>()
       await render(
-        <ProseKitEditor
-          ref={ref}
+        <MarkdownEditor
+          handleRef={ref}
           initialMarkdown={`![Logo](${IMAGE})`}
           resolveImageUrl={(src) => src}
         />,
@@ -222,8 +231,8 @@ describe('embed menu', () => {
     const video = Promise.withResolvers<ReturnType<typeof createYouTubeVideo>>()
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor
-        ref={ref}
+      <MarkdownEditor
+        handleRef={ref}
         initialMarkdown={`![](${VIDEO})`}
         resolveYouTubeVideo={() => video.promise}
       />,
@@ -246,4 +255,91 @@ describe('embed menu', () => {
       expect(ref.current?.getMarkdown()).toBe(`${VIDEO}\n`)
     })
   })
+})
+
+async function resizeBy(offset: number) {
+  const handle = page.locate('[data-resize-handle]')
+  const { x, y } = await hover(handle)
+  await mouse.down()
+  await mouse.move(x + offset, y, { steps: 5 })
+  await mouse.up()
+}
+
+it('persists the image aspect ratio when dragging and restores the source on undo', async () => {
+  const ref = createRef<EditorHandle>()
+  await render(
+    <MarkdownEditor
+      handleRef={ref}
+      initialMarkdown="![cat](cat.png)"
+      resolveImageUrl={() => IMAGE}
+    />,
+  )
+  const root = page.getByTestId('image-resizable')
+  await expect.element(root).toHaveAttribute('data-width', '100')
+  await hover(root)
+  await resizeBy(50)
+  await vi.waitFor(() => {
+    return expect(ref.current?.getMarkdown()).toBe(
+      '![cat](cat.png)<!-- {"width":150,"height":150} -->\n',
+    )
+  })
+  ref.current?.focus()
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toBe('![cat](cat.png)\n'))
+})
+
+it('resizes a YouTube card without carrying over a saved height', async () => {
+  const ref = createRef<EditorHandle>()
+  await render(
+    <MarkdownEditor
+      handleRef={ref}
+      initialMarkdown={`![](${VIDEO})<!-- {"width":260,"height":100} -->`}
+      resolveYouTubeVideo={noop}
+    />,
+  )
+  const root = page.getByTestId('embed-resizable')
+  await hover(root)
+  await resizeBy(50)
+  await vi.waitFor(() => {
+    return expect(ref.current?.getMarkdown()).toBe(`![](${VIDEO})<!-- {"width":310} -->\n`)
+  })
+})
+
+it('undoes the card insertion and its resolved snapshot together', async () => {
+  const ref = createRef<EditorHandle>()
+  await render(
+    <MarkdownEditor
+      handleRef={ref}
+      initialMarkdown="Hello"
+      resolveYouTubeVideo={() => createYouTubeVideo()}
+    />,
+  )
+  ref.current?.setSelection('end')
+  ref.current?.focus()
+  ref.current?.insertMarkdown(`![](${VIDEO})`)
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toContain('"snapshot"'))
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toBe('Hello\n'))
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}')
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toContain('"snapshot"'))
+})
+
+it('writes wiki dimensions and deletes a resolved wiki image', async () => {
+  const ref = createRef<EditorHandle>()
+  await render(
+    <MarkdownEditor
+      handleRef={ref}
+      initialMarkdown="A ![[cat.png|100x100]] B"
+      resolveWikiEmbed={() => ({ kind: 'image', src: 'images/cat.png' })}
+      resolveImageUrl={() => IMAGE}
+    />,
+  )
+  const root = page.getByTestId('image-resizable')
+  await hover(root)
+  await resizeBy(50)
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toBe('A ![[cat.png|150x150]] B\n'))
+  await hover(root)
+  await menuButton.click()
+  await deleteItem.click()
+  await vi.waitFor(() => expect(ref.current?.getMarkdown()).toBe('A  B\n'))
 })

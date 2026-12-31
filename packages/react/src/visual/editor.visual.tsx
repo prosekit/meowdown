@@ -5,8 +5,8 @@ import { createRef } from 'react'
 import { expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { MarkdownEditor } from '../components/editor.tsx'
-import type { EditorHandle } from '../components/types.ts'
+import { MarkdownEditor } from '../components/wordgard-editor.tsx'
+import type { EditorHandle } from '../components/wordgard-editor.tsx'
 import { unhover } from '../testing/mouse.ts'
 import {
   createImageUrl,
@@ -28,7 +28,7 @@ import {
   type Scenario,
 } from './scenarios.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
 const IMAGE_URLS: Record<string, string> = {
   'landscape.svg': createImageUrl(480, 270, '#4f86c6'),
@@ -57,7 +57,7 @@ const TEXT_IMAGE_MARKDOWN = 'Text before the image ![landscape](landscape.svg) a
 const IMAGE_ONLY_MARKDOWN = '![landscape](landscape.svg)'
 
 async function waitForImages(count: number) {
-  const images = pmRoot.locate('img')
+  const images = editorRoot.locate('img')
   await expect.poll(() => images.elements().length).toBe(count)
   const elements = images
     .elements()
@@ -67,19 +67,19 @@ async function waitForImages(count: number) {
 
 async function waitForCodeTokens() {
   await expect
-    .element(pmRoot.locate('pre code span[style*="light-dark("]').first(), { timeout: 15000 })
+    .element(editorRoot.locate('pre code span[style*="light-dark("]').first(), { timeout: 15000 })
     .toBeInTheDocument()
 }
 
 async function waitForXPost() {
   await expect
-    .element(pmRoot.getByTestId('x-post-embed'))
+    .element(editorRoot.getByTestId('x-post-embed'))
     .toMatchTextContent('just setting up my twttr')
 }
 
 async function waitForYouTube() {
   await expect
-    .element(pmRoot.getByTestId('youtube-video-embed'))
+    .element(editorRoot.getByTestId('youtube-video-embed'))
     .toMatchTextContent('Big Buck Bunny')
 }
 
@@ -249,7 +249,7 @@ const EDITOR_SCENARIOS: EditorScenario[] = [
       \`\`\`
     `,
     prepare: async (handle) => {
-      const preview = pmRoot.getByTestId('code-block-math-preview')
+      const preview = editorRoot.getByTestId('code-block-math-preview')
       await expect.element(preview.locate('.katex')).toBeInTheDocument()
       await selectBlock(handle, [0])
     },
@@ -272,7 +272,7 @@ const EDITOR_SCENARIOS: EditorScenario[] = [
     name: 'slash-menu',
     markdown: 'Type a slash below.\n\n',
     prepare: async () => {
-      await pmRoot.locate('p').last().click()
+      await editorRoot.locate('p').last().click()
       await userEvent.keyboard('/')
       await expect.element(page.getByTestId('slash-menu')).toBeVisible()
     },
@@ -378,7 +378,7 @@ for (const scenario of scenarios) {
         resolveYouTubeVideo={() => createYouTubeVideo()}
       />,
     )
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(editorRoot).toBeVisible()
     const handle = ref.current
     if (!handle) throw new Error('editor not mounted')
     await scenario.prepare?.(handle)

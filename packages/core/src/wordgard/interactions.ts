@@ -191,7 +191,7 @@ function activatePointer(event: MouseEvent, options: InteractionOptions) {
   if (mdPreview === 'mdWikilink' && target != null)
     options.onWikilinkClick?.({ event, mod, target })
   else if (mdPreview === 'mdFile' && href != null)
-    options.onFileClick?.({ event, mod, href, name: element.textContent })
+    options.onFileClick?.({ event, mod, href, name: element.title || element.textContent })
   else if (mdPreview === 'mdImage') {
     const image = element.querySelector('img')
     if (image)

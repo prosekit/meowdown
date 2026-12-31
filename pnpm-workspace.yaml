@@ -33,7 +33,6 @@ catalog:
   '@prosekit/core': ^0.13.8
   '@prosekit/extensions': ^0.18.14
   '@prosekit/pm': ^0.1.23
-  '@prosekit/react': ^0.9.9
   '@prosekit/web': ^0.10.9
   '@tailwindcss/vite': ^4.3.5
   '@tsdown/css': ^0.23.10
@@ -84,7 +83,6 @@ catalog:
   pure-rand: ^8.4.2
   react: ^19.3.1
   react-dom: ^19.3.1
-  react-property: ^2.0.2
   rehype-remark: ^10.0.1
   remark-gfm: ^4.0.1
   remark-stringify: ^11.0.0
@@ -142,7 +140,6 @@ allowBuilds:
 # blockExoticSubdeps: false
 # overrides:
 #   '@prosekit/pm': https://pkg.pr.new/@prosekit/pm@7b1d474b13916ed1a34d54a2c9339a95d0c9be6f
-#   '@prosekit/react': https://pkg.pr.new/@prosekit/react@7b1d474b13916ed1a34d54a2c9339a95d0c9be6f
 #   '@prosekit/core': https://pkg.pr.new/@prosekit/core@7b1d474b13916ed1a34d54a2c9339a95d0c9be6f
 #   '@prosekit/extensions': https://pkg.pr.new/@prosekit/extensions@7b1d474b13916ed1a34d54a2c9339a95d0c9be6f
 #   '@prosekit/web': https://pkg.pr.new/@prosekit/web@7b1d474b13916ed1a34d54a2c9339a95d0c9be6f

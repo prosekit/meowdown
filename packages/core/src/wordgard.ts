@@ -1,3 +1,9 @@
+import type { Plot } from 'wordgard/doc'
+
+import { definePaste, type PasteOptions } from './wordgard/paste.ts'
+import { defineSubstitution, type SubstitutionOptions } from './wordgard/substitution.ts'
+export * from './wordgard/paste.ts'
+export * from './wordgard/substitution.ts'
 import { defineInteractions, type InteractionOptions } from './wordgard/interactions.ts'
 export * from './wordgard/interactions.ts'
 import { defineCrossEditorDrag } from './wordgard/drag.ts'
@@ -53,11 +59,14 @@ export * from './wordgard/list.ts'
 export * from './wordgard/table.ts'
 export { Wordgard, GardSelection, GardState }
 
-export type SelectionHint = 'start' | 'end' | { anchor: number; head?: number }
+type SelectionTarget = 'start' | 'end' | { type?: string; anchor: number; head?: number }
+export type SelectionHint = SelectionTarget | ((doc: Plot.Doc) => SelectionTarget)
 
-export interface EditorOptions extends InteractionOptions, FilePasteOptions {
+export interface EditorOptions
+  extends InteractionOptions, FilePasteOptions, PasteOptions, SubstitutionOptions {
   bulletAfterHeading?: boolean | undefined
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
+  editorClassName?: string | undefined
   caretGlide?: boolean | undefined
   searchQuery?: string | undefined
   onSearchChange?: SearchStatusHandler | undefined
@@ -83,9 +92,34 @@ export interface EditorOptions extends InteractionOptions, FilePasteOptions {
 }
 
 function resolveSelection(hint: SelectionHint) {
-  if (hint === 'start') return (context: GardSelection.Context) => GardSelection.atStart(context)
-  if (hint === 'end') return (context: GardSelection.Context) => GardSelection.atEnd(context)
-  return GardSelection.range(hint.anchor, hint.head)
+  return (context: GardSelection.Context) => {
+    const { doc } = context
+    const target = typeof hint === 'function' ? hint(doc) : hint
+    function edge(end: boolean) {
+      const selection = end ? GardSelection.atEnd(context) : GardSelection.atStart(context)
+      if (doc.resolve(selection.head).textblockParent) return selection.head
+      let position: number | undefined
+      doc.iterate((node, pos) => {
+        if (position != null && !end) return false
+        if (node.isPlot && node.isTextblock) {
+          position = pos + 1 + (end ? node.contentLength : 0)
+          return false
+        }
+      })
+      return position ?? selection.head
+    }
+    if (target === 'start' || target === 'end') return GardSelection.cursor(edge(target === 'end'))
+    if (target.type === 'node' && target.anchor >= 0 && target.anchor < doc.length) {
+      const node = doc.nodeAt(target.anchor)
+      if (node) return GardSelection.node(target.anchor, node)
+    }
+    function clamp(position: number) {
+      if (position < 0) return edge(false)
+      if (position > doc.length) return edge(true)
+      return position
+    }
+    return GardSelection.range(clamp(target.anchor), clamp(target.head ?? target.anchor))
+  }
 }
 
 export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
@@ -94,6 +128,8 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter: options.frontmatter })
   }
+  let currentOptions = options
+  let settingState = false
   const installed = new Set<GardState.Extension>()
   const extensions = GardState.Compartment.define('host')
   const appearance = GardState.Compartment.define('appearance')
@@ -103,20 +139,12 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       Wordgard.editable.of(!config.readOnly),
       config.placeholder ? placeholder(config.placeholder) : [],
       Wordgard.theme({
-        'wg-content': {
-          boxSizing: 'border-box',
-          outline: 'none',
-          fontSize: '1.0625rem',
-          lineHeight: '1.7',
-          color: 'var(--meowdown-text)',
-          padding: '1.25rem var(--meowdown-gutter, 3.5rem) 1.75rem',
-          tabSize: '4',
-        },
-        'wg-content :is(p,h1,h2,h3,h4,h5,h6,blockquote,pre,hr)': { margin: '0' },
-        'wg-content p': { paddingBlock: 'var(--meowdown-block-padding)', whiteSpace: 'pre-wrap' },
         'wg-cursor': { borderLeftColor: 'var(--meowdown-caret)' },
       }),
       Wordgard.contentAttributes.of({
+        class: ['meowdown-content', config.editorClassName].filter(Boolean).join(' '),
+        'data-mark-mode': config.markMode ?? 'focus',
+        'data-caret-glide': String(config.caretGlide !== false),
         spellcheck: config.spellCheck == null ? null : String(config.spellCheck),
         writingsuggestions:
           config.writingSuggestions == null ? null : String(config.writingSuggestions),
@@ -137,6 +165,8 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       defineInline(config),
       defineInteractions(config),
       defineFilePaste(config),
+      definePaste(config),
+      defineSubstitution(config),
       defineClipboard(config),
     ]
   }
@@ -158,7 +188,12 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       formattingKeys,
 
       Wordgard.transactionListener.of((transactions) => {
-        if (transactions.some((transaction) => transaction.docChanged)) options.onDocChange?.()
+        if (settingState || !transactions.some((transaction) => transaction.docChanged)) return
+        try {
+          options.onDocChange?.()
+        } catch (error) {
+          reportError(error)
+        }
       }),
     ],
   })
@@ -170,14 +205,33 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
   }
   function getSelection() {
     const { anchor, head } = editor.state.selection
-    return { anchor, head }
+    if (editor.state.selection instanceof GardSelection.Node)
+      return {
+        type: 'node' as const,
+        anchor: editor.state.selection.from,
+        head: editor.state.selection.to,
+      }
+    return { type: 'text' as const, anchor, head }
   }
   function setState(markdown?: string, selection?: SelectionHint) {
-    const doc = markdown == null ? undefined : parse(markdown)
-    editor.dispatch({
-      ...(doc && { changes: { from: 0, to: editor.state.doc.length, insert: doc.slice(0) } }),
-      ...(selection && { selection: resolveSelection(selection) }),
-    })
+    let doc = markdown == null ? undefined : parse(markdown)
+    if (
+      doc &&
+      (options.singleParagraph
+        ? docToParagraphMarkdown(doc)
+        : docToMarkdown(doc, { frontmatter: options.frontmatter })) === getMarkdown()
+    )
+      doc = undefined
+    if (!doc && !selection) return
+    settingState = true
+    try {
+      editor.dispatch({
+        ...(doc && { changes: { from: 0, to: editor.state.doc.length, insert: doc.slice(0) } }),
+        ...(selection && { selection: resolveSelection(selection), scrollIntoView: true }),
+      })
+    } finally {
+      settingState = false
+    }
   }
   return {
     getEditor: () => editor,
@@ -203,14 +257,19 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     setSearchQuery: (query: string) => Command.dispatch(editor, setSearchQuery, query),
     findNext: () => Command.dispatch(editor, findNext),
     findPrevious: () => Command.dispatch(editor, findPrevious),
+    refreshMarkdownRendering() {
+      currentOptions = { ...currentOptions }
+      editor.dispatch({ effects: appearance.reconfigure(viewOptions(currentOptions)) })
+    },
     updateOptions(config: EditorOptions) {
+      currentOptions = config
       editor.dispatch({ effects: appearance.reconfigure(viewOptions(config)) })
     },
     getMarkdown,
     getSelection,
     setState,
     getState: (): [string, ReturnType<typeof getSelection>] => [getMarkdown(), getSelection()],
-    setMarkdown: (markdown: string) => setState(markdown, 'start'),
+    setMarkdown: (markdown: string) => setState(markdown),
     setSelection: (selection: SelectionHint) => setState(undefined, selection),
     insertMarkdown(markdown: string) {
       const doc = parse(markdown)
@@ -228,9 +287,15 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     focus: () => editor.focus(),
     scrollIntoView: () => editor.dispatch({ scrollIntoView: true }),
     isAtTextblockBoundary(direction: 'up' | 'down' | 'left' | 'right' | 'forward' | 'backward') {
+      if (!editor.dom.isConnected) return false
       const { head } = editor.state.selection
       const block = editor.state.doc.resolve(head).textblockParent
-      return head === (['up', 'left', 'backward'].includes(direction) ? block?.start : block?.end)
+      if (!block) return false
+      if (direction === 'up' || direction === 'down') {
+        const next = editor.moveVertically(editor.state.selection, direction === 'down')
+        return !next || next.head === head || next.head < block.start || next.head > block.end
+      }
+      return head === (['left', 'backward'].includes(direction) ? block.start : block.end)
     },
     destroy: () => editor.dom.remove(),
   }
@@ -272,3 +337,36 @@ export * from './wordgard/files.ts'
 export * from './wordgard/links.ts'
 export * from './wordgard/table-ui.ts'
 export type { FileSaveErrorHandler, FilePasteHandler } from './extensions/file-paste.ts'
+export {
+  parseInlineRuns,
+  parseReferenceDefinition,
+  MARK_NAMES,
+  type ReferenceDefinition,
+  type ReferenceDefinitions,
+} from './wordgard/inline-parser.ts'
+export { type Node as GardNode, type Plot, Slice } from 'wordgard/doc'
+export {
+  CodeBlockLanguage,
+  Blockquote,
+  Table,
+  TableRow,
+  BlockCell,
+  BlockHeaderCell,
+  CellAlign,
+  Frontmatter,
+  HTMLComment,
+  HorizontalRule,
+  documentSchema,
+} from './wordgard/schema.ts'
+export { references } from './wordgard/references.ts'
+export * from './wordgard/code-view.ts'
+export { defaultResolveImageUrl } from './wordgard/media.ts'
+export {
+  defaultResolveXPost,
+  defaultResolveYouTubeVideo,
+  parsePostEmbedSnapshot,
+} from './extensions/post-embed.ts'
+export { formatFileSize } from './utils/format-file-size.ts'
+export { getFileKind } from './utils/file-icon.ts'
+export { getTextblockDisplayText } from './wordgard/inline-runs.ts'
+export * from './wordgard/embed.ts'

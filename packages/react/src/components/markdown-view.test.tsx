@@ -1,6 +1,6 @@
 import '../testing/index.ts'
 
-import type { FileClickHandler, ImageClickHandler } from '@meowdown/core'
+import type { FileClickHandler, ImageClickHandler } from '@meowdown/core/wordgard'
 import type { XPostMediaClickEvent } from '@meowdown/embed/x'
 import type { YouTubeVideoClickEvent } from '@meowdown/embed/youtube'
 import type { XPost } from '@post-embed/types'
@@ -27,7 +27,7 @@ import {
   WIKILINK_VIEW_LABEL_CLASS,
 } from '../class-names.ts'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
+import { MarkdownEditor } from './wordgard-editor.tsx'
 
 const view = page.getByTestId('markdown-view')
 const wikilink = view.getByTestId('wikilink')
@@ -56,7 +56,10 @@ describe('MarkdownView', () => {
 
   it('reserves one line for each empty bullet without block padding', async () => {
     await renderView('- First\n-\n-\n- Last')
-    view.locate('.ProseMirror').element().style.setProperty('--meowdown-block-padding', '0px')
+    view
+      .getByTestId('markdown-view-content')
+      .element()
+      .style.setProperty('--meowdown-block-padding', '0px')
     expectEqualLineHeights('p', 4)
   })
 
@@ -500,12 +503,16 @@ describe('MarkdownView', () => {
 
   it('applies a custom mark mode to the root', async () => {
     await renderView('hello', { markMode: 'show' })
-    await expect.element(view.locate('.ProseMirror')).toHaveAttribute('data-mark-mode', 'show')
+    await expect
+      .element(view.getByTestId('markdown-view-content'))
+      .toHaveAttribute('data-mark-mode', 'show')
   })
 
   it('defaults to hide mark mode', async () => {
     await renderView('hello')
-    await expect.element(view.locate('.ProseMirror')).toHaveAttribute('data-mark-mode', 'hide')
+    await expect
+      .element(view.getByTestId('markdown-view-content'))
+      .toHaveAttribute('data-mark-mode', 'hide')
   })
 
   it('renders headings, lists and blockquotes', async () => {
@@ -730,8 +737,38 @@ describe('MarkdownView block memoization', () => {
   })
 })
 
-// Strip editor-only attributes and sort the rest, so two DOM subtrees compare
-// equal regardless of attribute order or ProseMirror's editing affordances.
+function semanticContent(root: Element): string {
+  function walk(node: ChildNode): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+    if (!(node instanceof Element)) return ''
+    if (
+      node.matches(
+        '[data-md-source],[data-md-syntax],.md-mark,.md-link-uri,.md-link-title,.md-atom-view-content,.list-marker,[data-testid="list-marker"],br',
+      )
+    )
+      return ''
+    const content = Array.from(node.childNodes, walk).join('')
+    if (node.matches('[data-list-kind]')) {
+      const kind = node.getAttribute('data-list-kind')
+      const checkbox = node.querySelector(':scope > .list-marker input, :scope > [role=checkbox]')
+      const checked =
+        checkbox instanceof HTMLInputElement
+          ? checkbox.checked
+          : checkbox?.getAttribute('aria-checked') === 'true'
+      const circle =
+        node.getAttribute('data-list-marker') === '+' ||
+        checkbox?.getAttribute('data-shape') === 'circle'
+      return JSON.stringify([kind, checked, circle, content])
+    }
+    if (node.matches('[data-testid="wikilink"]')) return JSON.stringify(['wikilink', content])
+    if (node.matches('.md-tag')) return JSON.stringify(['tag', content])
+    if (node.matches('p,h1,h2,h3,h4,h5,h6,strong,em,code,del,mark,a,blockquote,pre,table,tr,td,th'))
+      return JSON.stringify([node.localName, node.getAttribute('href'), content])
+    return content
+  }
+  return Array.from(root.childNodes, walk).join('')
+}
+
 function canonicalize(root: Element): string {
   const SKIP = new Set([
     'contenteditable',
@@ -828,7 +865,7 @@ describe('MarkdownView parity with the editor', () => {
   const staticHost = page.getByTestId('parity-static')
   // A rich element appears once marks are applied (editor) or on first render
   // (static); waiting on it avoids reading the DOM mid-render.
-  const richSelector = `strong, em, code, del, .${TAG_MARK_CLASS}, .${LINK_TEXT_MARK_CLASS}, .${WIKILINK_VIEW_LABEL_CLASS}`
+  const richSelector = `strong, em, code, del, .${TAG_MARK_CLASS}, .${LINK_TEXT_MARK_CLASS}, .${WIKILINK_VIEW_LABEL_CLASS}, [data-md-preview="mdWikilink"]`
 
   it.each([
     '**bold** text',
@@ -844,7 +881,7 @@ describe('MarkdownView parity with the editor', () => {
   ])('matches the editor for %s', async (markdown) => {
     await render(
       <div data-testid="parity-editor">
-        <ProseKitEditor initialMarkdown={markdown} markMode="hide" readOnly />
+        <MarkdownEditor initialMarkdown={markdown} mode="hide" readOnly />
       </div>,
     )
     await render(
@@ -855,16 +892,16 @@ describe('MarkdownView parity with the editor', () => {
     await expect.element(editorHost.locate(richSelector).first()).toBeInTheDocument()
     await expect.element(staticHost.locate(richSelector).first()).toBeInTheDocument()
 
-    const editorRoot = editorHost.locate('.ProseMirror').element()
-    const staticRoot = staticHost.locate('.ProseMirror').element()
-    expect(canonicalize(staticRoot)).toBe(canonicalize(editorRoot))
+    const editorRoot = editorHost.locate('wg-content').element()
+    const staticRoot = staticHost.getByTestId('markdown-view-content').element()
+    expect(semanticContent(staticRoot)).toBe(semanticContent(editorRoot))
   })
 
   it('matches the editor for inline math', async () => {
     const markdown = 'a $E=mc^2$ b'
     await render(
       <div data-testid="parity-editor">
-        <ProseKitEditor initialMarkdown={markdown} markMode="hide" readOnly />
+        <MarkdownEditor initialMarkdown={markdown} mode="hide" readOnly />
       </div>,
     )
     await render(
@@ -876,8 +913,8 @@ describe('MarkdownView parity with the editor', () => {
     await expect.element(editorHost.locate('.katex').first()).toBeInTheDocument()
     await expect.element(staticHost.locate('.katex').first()).toBeInTheDocument()
 
-    const editorRoot = editorHost.locate('.ProseMirror').element()
-    const staticRoot = staticHost.locate('.ProseMirror').element()
+    const editorRoot = editorHost.locate('.katex').first().element()
+    const staticRoot = staticHost.locate('.katex').first().element()
     expect(canonicalize(staticRoot)).toBe(canonicalize(editorRoot))
   })
 
@@ -885,7 +922,7 @@ describe('MarkdownView parity with the editor', () => {
     const markdown = 'before\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```'
     await render(
       <div data-testid="parity-editor">
-        <ProseKitEditor initialMarkdown={markdown} markMode="hide" readOnly />
+        <MarkdownEditor initialMarkdown={markdown} mode="hide" readOnly />
       </div>,
     )
     await render(

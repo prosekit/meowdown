@@ -9,13 +9,13 @@ import { expectScreenshots, renderVisual } from '../testing/visual.tsx'
 
 import { SCENARIOS } from './scenarios.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const viewRoot = page.locate('.ProseMirror')
 
 for (const scenario of SCENARIOS) {
   it(scenario.name, async () => {
     await unhover()
     await renderVisual(<MarkdownView markdown={scenario.markdown} />)
-    await expect.element(pmRoot).toBeVisible()
+    await expect.element(viewRoot).toBeVisible()
     await expectScreenshots(scenario.name)
   })
 }

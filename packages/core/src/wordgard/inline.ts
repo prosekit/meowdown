@@ -1,5 +1,5 @@
-import { Node } from 'wordgard/doc'
-import { Decoration, Widget, Wordgard, decoratePlots } from 'wordgard/editor'
+import type { Plot } from 'wordgard/doc'
+import { Decoration, Widget, Wordgard } from 'wordgard/editor'
 import { GardState } from 'wordgard/state'
 
 import { loadKaTeX, renderMathInto } from '../utils/katex.ts'
@@ -13,7 +13,7 @@ import {
   type AtomMark,
   type InlineOptions,
 } from './inline-runs.ts'
-import { renderFile, renderImage } from './media.ts'
+import { defineEmbedHistory, renderFile, renderImage } from './media.ts'
 import { updateReferences } from './references.ts'
 
 export { getInlineRuns, type InlineOptions, type InlineRun } from './inline-runs.ts'
@@ -48,7 +48,12 @@ function decoration(mark: InlineMark, options: InlineOptions, from: number) {
 
 function createPreview(options: InlineOptions) {
   return Widget.define<AtomMark | Extract<InlineMark, { name: 'mdMath' }>>({
-    render(mark) {
+    eq(left, right) {
+      if (left.name !== 'mdImage' || right.name !== 'mdImage') return left === right
+      const keys = ['src', 'alt', 'title', 'width', 'height', 'syntax', 'wikiTarget'] as const
+      return keys.every((key) => left.attrs[key] === right.attrs[key])
+    },
+    render(mark, editor) {
       const element = document.createElement('span')
       element.dataset.mdPreview = mark.name
       switch (mark.name) {
@@ -61,7 +66,7 @@ function createPreview(options: InlineOptions) {
           renderFile(element, mark.attrs, options)
           break
         case 'mdImage':
-          renderImage(element, mark.attrs, options)
+          renderImage(element, mark.attrs, options, editor)
           break
         case 'mdMath':
           element.textContent = mark.attrs.formula
@@ -100,54 +105,69 @@ function revealSelection(state: GardState, options: InlineOptions) {
 }
 
 function inlineRanges(options: InlineOptions) {
-  const field = GardState.Field.define<Decoration.Range.Set>({
+  const preview = createPreview(options)
+  function build(doc: Plot.Doc, blocks: Map<number, Plot>) {
+    const points: [Decoration.Point, number][] = []
+    const ranges: [Decoration.Range, number, number][] = []
+    for (const [pos, plot] of blocks) {
+      for (const { mark, from, to } of getInlineRuns(plot, options, doc)) {
+        const start = pos + 1 + from
+        const wrapper = decoration(mark, options, from)
+        if (wrapper) ranges.push([wrapper, start, pos + 1 + to])
+        if (isAtom(mark) || (mark.name === 'mdMath' && options.markMode !== 'show')) {
+          points.push([Decoration.Point.widget(preview.of(mark), { side: 1 }), start])
+        }
+      }
+    }
+    return { ranges, points }
+  }
+  function collect(doc: Plot.Doc, blocks: Map<number, Plot>, from: number, to: number) {
+    doc.iterate(from, to, (plot, pos) => {
+      if (!plot.isPlot || !plot.isTextblock) return
+      blocks.set(pos, plot)
+      return false
+    })
+  }
+  function full(doc: Plot.Doc, blocks: Map<number, Plot>) {
+    const { ranges, points } = build(doc, blocks)
+    return { ranges: Decoration.Range.set(ranges), points: Decoration.Point.set(points) }
+  }
+  const field = GardState.Field.define<ReturnType<typeof full>>({
     create(state) {
-      return Decoration.Range.set((add) => {
-        state.doc.iterate((plot, pos) => {
-          if (!plot.isPlot || !plot.isTextblock) return
-          for (const { mark, from, to } of getInlineRuns(plot, options, state.doc)) {
-            const wrapper = decoration(mark, options, from)
-            if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
-          }
-          return false
-        })
-      })
+      const blocks = new Map<number, Plot>()
+      collect(state.doc, blocks, 0, state.doc.length)
+      return full(state.doc, blocks)
     },
     update(value, transaction) {
       if (!transaction.docChanged) return value
-      const refresh = updateReferences(transaction)
-      const blocks = new Map<number, import('wordgard/doc').Plot>()
+      const blocks = new Map<number, Plot>()
+      const doc = transaction.newDoc
+      if (updateReferences(transaction)) {
+        collect(doc, blocks, 0, doc.length)
+        return full(doc, blocks)
+      }
       transaction.changes.iterChangedRanges((_from, _to, start, end) => {
-        transaction.newDoc.iterate(
-          refresh ? 0 : start,
-          refresh ? transaction.newDoc.length : end,
-          (plot, pos) => {
-            if (!plot.isPlot || !plot.isTextblock) return
-            blocks.set(pos, plot)
-            return false
-          },
-        )
+        return collect(doc, blocks, start, end)
       })
       const replace = Array.from(blocks, ([pos, plot]) => ({ from: pos, to: pos + plot.length }))
-      return value.map(transaction.changes, replace).modify({
-        add(add) {
-          for (const [pos, plot] of blocks) {
-            for (const { mark, from, to } of getInlineRuns(plot, options, transaction.newDoc)) {
-              const wrapper = decoration(mark, options, from)
-              if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
-            }
-          }
-        },
-      })
+      const next = build(doc, blocks)
+      return {
+        ranges: value.ranges.map(transaction.changes, replace).modify({ add: next.ranges }),
+        points: value.points.map(transaction.changes, replace).modify({ add: next.points }),
+      }
     },
   })
-  return [field, Decoration.Range.source.of((state) => state.field(field))]
+  return [
+    field,
+    Decoration.Range.source.of((state) => state.field(field).ranges),
+    Decoration.Point.source.of((state) => state.field(field).points),
+  ]
 }
 
 export function defineInline(options: InlineOptions = {}): GardState.Extension {
-  const preview = createPreview(options)
   return [
     defineInlineCaret(options),
+    defineEmbedHistory(options),
     Wordgard.theme({
       '[data-md-source], [data-md-syntax], [data-md-math-source]': { display: 'none' },
       '[data-md-reveal] [data-md-syntax], [data-md-reveal] [data-md-math-source]': {
@@ -160,16 +180,6 @@ export function defineInline(options: InlineOptions = {}): GardState.Extension {
       },
     }),
     inlineRanges(options),
-    decoratePlots({
-      type: Node.Group.Textblock,
-      points(plot, add) {
-        for (const { mark, from } of getInlineRuns(plot, options)) {
-          if (isAtom(mark) || (mark.name === 'mdMath' && options.markMode !== 'show')) {
-            add(Decoration.Point.widget(preview.of(mark), { side: 1 }), from)
-          }
-        }
-      },
-    }),
     Decoration.Range.source.of((state) => {
       return options.markMode === 'show' ? Decoration.Range.none : revealSelection(state, options)
     }),

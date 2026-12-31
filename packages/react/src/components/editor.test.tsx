@@ -1,27 +1,24 @@
 import '../testing/index.ts'
 
-import { getEditorConfig } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
 import { noop } from '@ocavue/utils'
-import { pasteText } from '@prosekit/core/test'
-import { TextSelection } from '@prosekit/pm/state'
-import { useEditor } from '@prosekit/react'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
-import { ATOM_VIEW_CONTENT_CLASS, CONTENT_CLASS } from '../class-names.ts'
+import { CONTENT_CLASS } from '../class-names.ts'
+import { useEditor } from '../hooks/wordgard.ts'
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 
-import { MarkdownEditor } from './editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 
-// Renders only when it sits inside the editor's ProseKit context; `useEditor`
+// Renders only when it sits inside the editor's Wordgard context; `useEditor`
 // throws otherwise.
 function EditorProbe() {
   const editor = useEditor()
@@ -29,10 +26,10 @@ function EditorProbe() {
 }
 
 describe('MarkdownEditor', () => {
-  it('renders a ProseKit editor in focus mode by default', async () => {
+  it('renders a Wordgard editor in focus mode by default', async () => {
     const screen = await render(<MarkdownEditor initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'focus')
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'focus')
   })
 
   it('keeps block-looking source in one paragraph through the handle', async () => {
@@ -41,21 +38,21 @@ describe('MarkdownEditor', () => {
       <MarkdownEditor handleRef={ref} singleParagraph initialMarkdown={'# literal\n**bold**'} />,
     )
     expect(ref.current?.getMarkdown()).toBe('# literal\n**bold**')
-    expect(ref.current?.getEditor()?.state.doc.child(0).type.name).toBe('paragraph')
+    expect(ref.current?.getEditor()?.state.doc.content[0].type.name).toBe('Paragraph')
     ref.current?.setMarkdown('+ literal\nnext')
     expect(ref.current?.getMarkdown()).toBe('+ literal\nnext')
-    expect(ref.current?.getEditor()?.state.doc.childCount).toBe(1)
+    expect(ref.current?.getEditor()?.state.doc.content.length).toBe(1)
   })
 
-  it('keeps the ProseKit editor instance when switching among rich modes', async () => {
+  it('keeps the Wordgard editor instance when switching among rich modes', async () => {
     const screen = await render(<MarkdownEditor mode="focus" />)
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('abc')
 
     await screen.rerender(<MarkdownEditor mode="show" />)
     await expect.element(screen.getByText('abc')).toBeInTheDocument()
-    await expect.element(pmRoot).toHaveAttribute('data-mark-mode', 'show')
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'show')
   })
 
   it('notifies onDocChange and exposes markdown via the ref', async () => {
@@ -72,7 +69,7 @@ describe('MarkdownEditor', () => {
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toBe('Hello\n')
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('1')
     await vi.waitFor(() => {
       expect(onDocChange).toHaveBeenCalled()
@@ -100,7 +97,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hello" />)
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('{End}')
     const [markdown, selection] = ref.current?.getState() ?? ['', null]
     expect(markdown).toBe('Hello\n')
@@ -112,7 +109,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="hello" />)
     await expect.element(screen.getByText('hello')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setState('ac', { type: 'text', anchor: 2, head: 2 })
     await expect.element(screen.getByText('ac')).toBeInTheDocument()
 
@@ -125,7 +122,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="ac" />)
     await expect.element(screen.getByText('ac')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setState(undefined, { type: 'text', anchor: 2, head: 2 })
     await userEvent.keyboard('b')
     await expect.element(screen.getByText('abc')).toBeInTheDocument()
@@ -137,7 +134,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="ac" />)
     await expect.element(screen.getByText('ac')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection({ type: 'text', anchor: 2, head: 2 })
     expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 2, head: 2 })
 
@@ -150,7 +147,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setState(undefined, 'end')
     await userEvent.keyboard('!')
     await expect.element(screen.getByText('Hi!')).toBeInTheDocument()
@@ -165,9 +162,9 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown={'Hi\n\nBye'} />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setSelection((doc) => {
-      const position = doc.child(0).nodeSize - 1
+      const position = doc.content[0].length - 1
       return { type: 'text', anchor: position, head: position }
     })
     await userEvent.keyboard('!')
@@ -185,7 +182,7 @@ describe('MarkdownEditor', () => {
         handleRef={ref}
         initialMarkdown={'# Hello\n\nWorld'}
         initialSelection={(doc) => {
-          const position = doc.child(0).nodeSize - 1
+          const position = doc.content[0].length - 1
           return { type: 'text', anchor: position, head: position }
         }}
       />,
@@ -203,7 +200,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
 
-    await pmRoot.click()
+    await editorRoot.click()
     ref.current?.setState(undefined, { type: 'text', anchor: 9999, head: 9999 })
     await userEvent.keyboard('!')
     await expect.element(screen.getByText('Hi!')).toBeInTheDocument()
@@ -233,12 +230,12 @@ describe('MarkdownEditor', () => {
     )
 
     await expect
-      .element(pmRoot.getByText('the plan', { exact: false }))
+      .element(editorRoot.getByText('the plan', { exact: false }))
       .toHaveAttribute('href', 'https://example.com/docs')
     await expect
       .element(page.getByAltText('diagram'))
       .toHaveAttribute('src', 'https://example.com/diagram.png')
-    await expect.element(pmRoot).toMatchTextContent('[doc]: https://example.com/docs "Plan"')
+    await expect.element(editorRoot).toMatchTextContent('[doc]: https://example.com/docs "Plan"')
     expect(ref.current?.getMarkdown()).toBe(markdown + '\n')
   })
 
@@ -269,7 +266,7 @@ describe('MarkdownEditor', () => {
       />,
     )
     await expect.element(page.getByAltText('Photo')).toHaveAttribute('src', 'https://cdn/photo.png')
-    await expect.element(pmRoot).toMatchTextContent('![[ambiguous.png]]')
+    await expect.element(editorRoot).toMatchTextContent('![[ambiguous.png]]')
   })
 
   it('resolves wikilink targets and labels through the host resolver', async () => {
@@ -282,7 +279,7 @@ describe('MarkdownEditor', () => {
         }}
       />,
     )
-    const labels = pmRoot.getByTestId('wikilink')
+    const labels = editorRoot.getByTestId('wikilink')
     await expect.element(labels.first()).toHaveTextContent('Tim MacCaw')
     await expect.element(labels.last()).toHaveTextContent('Dad')
   })
@@ -296,12 +293,12 @@ describe('MarkdownEditor', () => {
         resolveYouTubeVideo={() => createYouTubeVideo()}
       />,
     )
-    await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    await editorRoot.click()
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
-    pasteText(view, 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
+    view.paste('', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
     await expect
-      .element(pmRoot.getByTestId('youtube-video-embed'))
+      .element(editorRoot.getByTestId('youtube-video-embed'))
       .toMatchTextContent('Big Buck Bunny')
   })
 
@@ -311,25 +308,25 @@ describe('MarkdownEditor', () => {
     const screen = await render(
       <MarkdownEditor handleRef={ref} resolveImageUrl={(src) => src} embedPaste={false} />,
     )
-    await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    await editorRoot.click()
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
-    pasteText(view, url)
+    view.paste('', url)
     await expect.element(screen.getByText(url)).toBeInTheDocument()
-    await expect.element(pmRoot.getByTestId('youtube-video-embed')).not.toBeInTheDocument()
+    await expect.element(editorRoot.getByTestId('youtube-video-embed')).not.toBeInTheDocument()
   })
 
   it('starts a bullet on Enter after a heading when bulletAfterHeading is on', async () => {
     const ref = createRef<EditorHandle>()
     await render(<MarkdownEditor handleRef={ref} bulletAfterHeading initialMarkdown="# Title" />)
-    await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    await editorRoot.click()
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
-    const headingEnd = view.state.doc.child(0).nodeSize - 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, headingEnd)))
+    const headingEnd = view.state.doc.content[0].length - 1
+    ref.current?.setSelection({ anchor: headingEnd })
     view.focus()
     await userEvent.keyboard('{Enter}')
-    await expect.element(pmRoot.locate('[data-list-kind="bullet"]')).toBeInTheDocument()
+    await expect.element(editorRoot.locate('[data-list-kind="bullet"]')).toBeInTheDocument()
   })
 
   it('deletes an empty first paragraph on Backspace when backspaceDeletesEmptyFirstBlock is on', async () => {
@@ -337,15 +334,15 @@ describe('MarkdownEditor', () => {
     await render(
       <MarkdownEditor handleRef={ref} backspaceDeletesEmptyFirstBlock initialMarkdown="foo" />,
     )
-    await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    await editorRoot.click()
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    ref.current?.setSelection('start')
     view.focus()
     await userEvent.keyboard('{Enter}')
     // Not ArrowUp: a native caret move reaches the editor state one
     // `selectionchange` later, which an immediate Backspace would outrun.
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    ref.current?.setSelection('start')
     await userEvent.keyboard('{Backspace}')
     expect(ref.current?.getMarkdown()).toBe('foo\n')
   })
@@ -363,10 +360,10 @@ describe('MarkdownEditor', () => {
     )
     await expect.element(screen.getByText('Drop zone')).toBeInTheDocument()
 
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
     // Simulate a Finder drop: a synthetic `drop` carrying an image File, aimed
-    // at the paragraph so ProseKit's drop-indicator also claims the position.
+    // at the paragraph so Wordgard's drop-indicator also claims the position.
     const file = new File(['cat'], 'cat.png', { type: 'image/png' })
     dropFiles(view, [file], 1)
 
@@ -375,17 +372,17 @@ describe('MarkdownEditor', () => {
   })
 
   it('shows placeholder text in an empty editor and hides it once typed', async () => {
-    const placeholder = page.locate('.prosekit-placeholder')
+    const placeholder = page.locate('wg-placeholder')
     await render(<MarkdownEditor placeholder="Write something" />)
-    await expect.element(placeholder).toHaveAttribute('data-placeholder', 'Write something')
+    await expect.element(placeholder).toHaveTextContent('Write something')
 
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('hi')
     await expect.element(placeholder).not.toBeInTheDocument()
   })
 
   it('does not show the placeholder when the document is not empty', async () => {
-    const placeholder = page.locate('.prosekit-placeholder')
+    const placeholder = page.locate('wg-placeholder')
     const screen = await render(
       <MarkdownEditor placeholder="Write something" initialMarkdown="hello" />,
     )
@@ -397,12 +394,12 @@ describe('MarkdownEditor', () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" readOnly />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('X')
     expect(ref.current?.getMarkdown()).toBe('Hi\n')
 
     await screen.rerender(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" readOnly={false} />)
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('Y')
     expect(ref.current?.getMarkdown()).toContain('Y')
   })
@@ -412,7 +409,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
     expect(ref.current?.getEditor()).toBeTruthy()
-    expect(ref.current?.getEditor()?.state.doc.textContent).toBe('Hi')
+    expect(ref.current?.getEditor()?.state.doc.textContent()).toBe('Hi')
   })
 
   it('applies editorClassName and wrapperClassName', async () => {
@@ -423,7 +420,7 @@ describe('MarkdownEditor', () => {
         wrapperClassName="test-wrap"
       />,
     )
-    await expect.element(pmRoot).toHaveClass('test-editable')
+    await expect.element(editorRoot).toHaveClass('test-editable')
     await expect.element(page.locate('.test-wrap')).toBeInTheDocument()
   })
 
@@ -434,78 +431,50 @@ describe('MarkdownEditor', () => {
     const screen = await render(
       <MarkdownEditor initialMarkdown="A [[link]]" editorClassName="first" />,
     )
-    await expect.element(pmRoot).toHaveClass(CONTENT_CLASS)
-    await expect.element(pmRoot).toHaveClass('first')
+    await expect.element(editorRoot).toHaveClass(CONTENT_CLASS)
+    await expect.element(editorRoot).toHaveClass('first')
 
     await screen.rerender(<MarkdownEditor initialMarkdown="A [[link]]" editorClassName="second" />)
 
-    await expect.element(pmRoot).toHaveClass('ProseMirror')
-    await expect.element(pmRoot).toHaveClass(CONTENT_CLASS)
-    await expect.element(pmRoot).toHaveClass('second')
-    await expect.element(pmRoot).not.toHaveClass('first')
+    await expect.element(editorRoot).toHaveAttribute('data-mark-mode', 'focus')
+    await expect.element(editorRoot).toHaveClass(CONTENT_CLASS)
+    await expect.element(editorRoot).toHaveClass('second')
+    await expect.element(editorRoot).not.toHaveClass('first')
   })
 
   // The regression the class loss caused: `.ProseMirror .md-atom-view-content`
   // is the only thing hiding a wikilink's raw `[[…]]` source.
   it('keeps wikilink source hidden across an editorClassName change', async () => {
-    const source = page.locate(`.${ATOM_VIEW_CONTENT_CLASS}`)
+    const source = editorRoot.locate('[data-md-source]')
     const screen = await render(
       <MarkdownEditor initialMarkdown="A [[link]]" mode="hide" editorClassName="first" />,
     )
-    await expect.element(source).toHaveStyle({ fontSize: '0px' })
+    await expect.element(source).toHaveStyle({ display: 'none' })
 
     await screen.rerender(
       <MarkdownEditor initialMarkdown="A [[link]]" mode="hide" editorClassName="second" />,
     )
-    await expect.element(source).toHaveStyle({ fontSize: '0px' })
+    await expect.element(source).toHaveStyle({ display: 'none' })
   })
 
-  // The test browser forces `prefers-reduced-motion: reduce`, so override the
-  // media query locally to exercise the real caret animation path.
   it('disables the caret glide with caretGlide={false}', async () => {
-    const originalMatchMedia = window.matchMedia.bind(window)
-    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
-      return originalMatchMedia(query === '(prefers-reduced-motion: reduce)' ? 'not all' : query)
-    })
-    try {
-      const ref = createRef<EditorHandle>()
-      const screen = await render(
-        <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
-      )
-      ref.current?.focus()
-      const caret = page.getByTestId('virtual-caret')
-      await expect.element(caret).toBeVisible()
-      const caretElement = caret.element() as HTMLElement
-      const animateSpy = vi.spyOn(caretElement, 'animate')
-
-      await userEvent.keyboard('{ArrowLeft}')
-      await expect.poll(() => animateSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
-
-      await screen.rerender(
-        <MarkdownEditor
-          handleRef={ref}
-          initialMarkdown="Hello world"
-          initialSelection="end"
-          caretGlide={false}
-        />,
-      )
-      await expect
-        .poll(() => {
-          const state = ref.current?.getEditor()?.state
-          return state == null ? undefined : getEditorConfig(state).caretGlide
-        })
-        .toBe(false)
-      animateSpy.mockClear()
-      const beforeDisabled = caretElement.style.transform
-      await userEvent.keyboard('{ArrowLeft}')
-      await expect.poll(() => caretElement.style.transform).not.toBe(beforeDisabled)
-      expect(animateSpy).not.toHaveBeenCalled()
-    } finally {
-      matchMediaSpy.mockRestore()
-    }
+    const ref = createRef<EditorHandle>()
+    const screen = await render(
+      <MarkdownEditor handleRef={ref} initialMarkdown="Hello world" initialSelection="end" />,
+    )
+    ref.current?.focus()
+    await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'true')
+    await screen.rerender(<MarkdownEditor handleRef={ref} caretGlide={false} />)
+    await expect.element(editorRoot).toHaveAttribute('data-caret-glide', 'false')
+    const caret = page.locate('wg-cursor')
+    await expect.element(caret).toBeVisible()
+    const before = caret.element().getBoundingClientRect().left
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect.poll(() => caret.element().getBoundingClientRect().left).toBeLessThan(before)
+    await expect.element(caret).toHaveStyle({ transitionDuration: '0s' })
   })
 
-  it('renders children inside the ProseKit context in rich modes', async () => {
+  it('renders children inside the Wordgard context in rich modes', async () => {
     await render(
       <MarkdownEditor initialMarkdown="Hi">
         <EditorProbe />
@@ -616,8 +585,12 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target%20heading')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.parent.textContent).toBe('**Target Heading**')
+    expect(editor.state.doc.resolve(editor.state.selection.from).textblockParent?.type.name).toBe(
+      'Heading',
+    )
+    expect(
+      editor.state.doc.resolve(editor.state.selection.from).textblockParent?.node.textContent(),
+    ).toBe('**Target Heading**')
   })
 
   it('reveals GitHub-style heading slugs, including duplicate suffixes', async () => {
@@ -632,9 +605,11 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target-heading-1')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.before()).toBe(
-      editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize,
+    expect(editor.state.doc.resolve(editor.state.selection.from).textblockParent?.type.name).toBe(
+      'Heading',
+    )
+    expect(editor.state.doc.resolve(editor.state.selection.from).textblockParent?.before).toBe(
+      editor.state.doc.content[0].length + editor.state.doc.content[1].length,
     )
   })
 
@@ -679,7 +654,7 @@ describe('X post embed props', () => {
         resolveXPost={() => createXPost()}
       />,
     )
-    const card = pmRoot.getByTestId('x-post-embed').locate('[data-meowdown-embed="x"]')
+    const card = editorRoot.getByTestId('x-post-embed').locate('[data-meowdown-embed="x"]')
     await expect.element(card).toMatchTextContent('just setting up my twttr')
   })
 })
@@ -698,9 +673,9 @@ describe('file pill props', () => {
         onFileClick={onFileClick}
       />,
     )
-    const pill = pmRoot.getByTestId('file-pill')
+    const pill = editorRoot.getByTestId('file-pill')
     await expect.element(pill).toMatchTextContent('report.pdf')
-    await expect.element(pmRoot.getByTestId('file-pill-size')).toHaveTextContent('1.4 MB')
+    await expect.element(editorRoot.getByTestId('file-pill-size')).toHaveTextContent('1.4 MB')
     await userEvent.click(pill)
     await vi.waitFor(() => {
       expect(onFileClick).toHaveBeenCalledWith(
@@ -719,74 +694,74 @@ describe('file pill props', () => {
         onFilePaste={(file) => `assets/${file.name}`}
       />,
     )
-    const view = ref.current!.getEditor()!.view
+    const view = ref.current!.getEditor()
     dropFiles(view, [new File(['%PDF'], 'report.pdf', { type: 'application/pdf' })], 1)
-    await expect.element(pmRoot.getByTestId('file-pill')).toHaveTextContent('report.pdf')
+    await expect.element(editorRoot.getByTestId('file-pill')).toHaveTextContent('report.pdf')
     expect(ref.current!.getMarkdown()).toBe('[report.pdf](assets/report.pdf)\n')
   })
 
   it('leaves links as links without resolveFileLink', async () => {
     await render(<MarkdownEditor mode="hide" initialMarkdown="[report.pdf](assets/report.pdf)" />)
-    await expect.element(pmRoot.getByRole('link')).toBeInTheDocument()
-    expect(pmRoot.getByTestId('file-pill').query()).toBeNull()
+    await expect.element(editorRoot.getByRole('link')).toBeInTheDocument()
+    expect(editorRoot.getByTestId('file-pill').query()).toBeNull()
   })
 })
 
 describe('editor root attributes', () => {
   it('applies and updates the spellCheck prop', async () => {
     const screen = await render(<MarkdownEditor spellCheck />)
-    await expect.element(pmRoot).toHaveAttribute('spellcheck', 'true')
+    await expect.element(editorRoot).toHaveAttribute('spellcheck', 'true')
     await screen.rerender(<MarkdownEditor spellCheck={false} />)
-    await expect.element(pmRoot).toHaveAttribute('spellcheck', 'false')
+    await expect.element(editorRoot).toHaveAttribute('spellcheck', 'false')
   })
 
   it('applies and removes the writingSuggestions prop', async () => {
     const screen = await render(<MarkdownEditor writingSuggestions={false} />)
-    await expect.element(pmRoot).toHaveAttribute('writingsuggestions', 'false')
+    await expect.element(editorRoot).toHaveAttribute('writingsuggestions', 'false')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('writingsuggestions')
+    await expect.element(editorRoot).not.toHaveAttribute('writingsuggestions')
   })
 
   it('applies and removes the autoCorrect prop', async () => {
     const screen = await render(<MarkdownEditor autoCorrect={false} />)
-    await expect.element(pmRoot).toHaveAttribute('autocorrect', 'off')
+    await expect.element(editorRoot).toHaveAttribute('autocorrect', 'off')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('autocorrect')
+    await expect.element(editorRoot).not.toHaveAttribute('autocorrect')
   })
 
   it('applies and removes the autoCapitalize prop', async () => {
     const screen = await render(<MarkdownEditor autoCapitalize="words" />)
-    await expect.element(pmRoot).toHaveAttribute('autocapitalize', 'words')
+    await expect.element(editorRoot).toHaveAttribute('autocapitalize', 'words')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('autocapitalize')
+    await expect.element(editorRoot).not.toHaveAttribute('autocapitalize')
   })
 
   it('applies and removes the enterKeyHint prop', async () => {
     const screen = await render(<MarkdownEditor enterKeyHint="done" />)
-    await expect.element(pmRoot).toHaveAttribute('enterkeyhint', 'done')
+    await expect.element(editorRoot).toHaveAttribute('enterkeyhint', 'done')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('enterkeyhint')
+    await expect.element(editorRoot).not.toHaveAttribute('enterkeyhint')
   })
 
   it('applies and removes the dir prop', async () => {
     const screen = await render(<MarkdownEditor dir="rtl" />)
-    await expect.element(pmRoot).toHaveAttribute('dir', 'rtl')
+    await expect.element(editorRoot).toHaveAttribute('dir', 'rtl')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('dir')
+    await expect.element(editorRoot).not.toHaveAttribute('dir')
   })
 
   it('applies and removes the lang prop', async () => {
     const screen = await render(<MarkdownEditor lang="ar" />)
-    await expect.element(pmRoot).toHaveAttribute('lang', 'ar')
+    await expect.element(editorRoot).toHaveAttribute('lang', 'ar')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('lang')
+    await expect.element(editorRoot).not.toHaveAttribute('lang')
   })
 
   it('applies and removes the ariaLabel prop', async () => {
     const screen = await render(<MarkdownEditor ariaLabel="Note" />)
-    await expect.element(pmRoot).toHaveAttribute('aria-label', 'Note')
+    await expect.element(editorRoot).toHaveAttribute('aria-label', 'Note')
     await screen.rerender(<MarkdownEditor />)
-    await expect.element(pmRoot).not.toHaveAttribute('aria-label')
+    await expect.element(editorRoot).not.toHaveAttribute('aria-label')
   })
 })
 
@@ -794,7 +769,7 @@ it('queries visual textblock boundaries through the editor handle', async () => 
   const ref = createRef<EditorHandle>()
   const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown={'first\nsecond'} />)
   await expect.element(screen.getByText('first', { exact: false })).toBeInTheDocument()
-  await vi.waitFor(() => expect(ref.current?.getEditor()?.mounted).toBe(true))
+  await vi.waitFor(() => expect(ref.current?.getEditor()?.dom.isConnected).toBe(true))
   ref.current?.setSelection('start')
   expect(ref.current?.isAtTextblockBoundary('up')).toBe(true)
   expect(ref.current?.isAtTextblockBoundary('down')).toBe(false)

@@ -1,8 +1,7 @@
 import '../testing/index.ts'
 
+import { GardSelection, type Wordgard } from '@meowdown/core/wordgard'
 import { readClipboard } from '@meowdown/vitest/clipboard'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -10,31 +9,31 @@ import { page, userEvent } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
 const selector = page.getByTestId('code-block-language')
 const search = page.getByTestId('code-block-language-search')
 const copyButton = page.getByTestId('code-block-copy')
-const tokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
+const tokens = page.locate('wg-content pre code span[style*="light-dark("]')
 
 const CODE_BLOCK_MD = '```rust\nfn main() {}\n```'
 
 describe('code block language selector', () => {
   it('shows the current language for a code block', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(selector).toBeInTheDocument()
     await expect.element(selector).toHaveTextContent('Rust')
   })
 
   it('highlights the code block with syntax tokens', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(tokens.first(), { timeout: 15000 }).toBeInTheDocument()
   })
 
   it('changes the language and round-trips it to markdown', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(selector).toHaveTextContent('Rust')
 
     await hover(selector)
@@ -48,7 +47,7 @@ describe('code block language selector', () => {
   })
 
   it('filters the languages as the user types', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
 
     await hover(selector)
     await selector.click()
@@ -64,7 +63,7 @@ describe('code block language selector', () => {
 
   it('lets the user set a language outside the list', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={CODE_BLOCK_MD} />)
 
     await hover(selector)
     await selector.click()
@@ -78,7 +77,7 @@ describe('code block language selector', () => {
   })
 
   it('copies the code block contents to the clipboard', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(copyButton).toBeInTheDocument()
 
     await hover(copyButton)
@@ -90,7 +89,7 @@ describe('code block language selector', () => {
   })
 })
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const menuButton = page.getByTestId('code-block-menu')
 const menuPopup = page.getByTestId('code-block-menu-popup')
 const menuLanguageItem = page.getByTestId('code-block-menu-language')
@@ -100,7 +99,7 @@ const menuDeleteItem = page.getByTestId('code-block-menu-delete')
 describe('code block menu', () => {
   async function setupCaretInCodeBlock() {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(selector).toHaveTextContent('Rust')
     ref.current?.setSelection('end')
     ref.current?.focus()
@@ -117,7 +116,7 @@ describe('code block menu', () => {
 
     await userEvent.keyboard('{Escape}')
     await expect.element(menuLanguageItem).not.toBeInTheDocument()
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
 
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
@@ -144,7 +143,7 @@ describe('code block menu', () => {
 
     await expect.element(selector).toHaveTextContent('Python')
     await expect.element(search).not.toBeInTheDocument()
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
 
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
@@ -153,7 +152,7 @@ describe('code block menu', () => {
   })
 
   it('copies the code from the menu', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
     await expect.element(menuButton).toBeInTheDocument()
 
     await hover(menuButton)
@@ -169,7 +168,7 @@ describe('code block menu', () => {
   it('deletes the code block from the menu, and undo brings it back', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor ref={ref} initialMarkdown={`Before\n\n${CODE_BLOCK_MD}\n\nAfter`} />,
+      <MarkdownEditor handleRef={ref} initialMarkdown={`Before\n\n${CODE_BLOCK_MD}\n\nAfter`} />,
     )
     await expect.element(menuButton).toBeInTheDocument()
 
@@ -181,7 +180,7 @@ describe('code block menu', () => {
     expect(ref.current?.getMarkdown()).toBe('Before\n\nAfter\n')
 
     // The caret lands in the next block, in a focused editor.
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('Before\n\nxAfter\n')
@@ -201,7 +200,7 @@ describe('code block menu', () => {
     await menuDeleteItem.click()
 
     await expect.element(menuButton).not.toBeInTheDocument()
-    await expect.element(pmRoot).toHaveFocus()
+    await expect.element(editorRoot).toHaveFocus()
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('x\n')
@@ -209,7 +208,7 @@ describe('code block menu', () => {
   })
 
   it('offers no delete action in a read-only editor', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} readOnly />)
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} readOnly />)
     await expect.element(menuButton).toBeInTheDocument()
 
     await hover(menuButton)
@@ -221,7 +220,10 @@ describe('code block menu', () => {
   it('opens the menu of the code block that holds the caret', async () => {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor ref={ref} initialMarkdown={'```rust\nfirst\n```\n\n```rust\nsecond\n```'} />,
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown={'```rust\nfirst\n```\n\n```rust\nsecond\n```'}
+      />,
     )
     const firstMenuButton = menuButton.nth(0)
     const secondMenuButton = menuButton.nth(1)
@@ -244,7 +246,7 @@ describe('code block menu', () => {
 })
 
 const mathPreview = page.getByTestId('code-block-math-preview')
-const mathSource = page.locate('.ProseMirror pre[data-language="math"]')
+const mathSource = page.locate('wg-content pre[data-language="math"]')
 
 // The leading paragraph keeps the initial caret outside the math block; a
 // document holding only the block would start with the caret inside it.
@@ -252,14 +254,14 @@ const MATH_BLOCK_MD = 'before\n\n$$\nE=mc^2\n$$'
 
 describe('code block math preview', () => {
   it('shows only the rendered formula when the caret is outside', async () => {
-    await render(<ProseKitEditor initialMarkdown={MATH_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MATH_BLOCK_MD} />)
     await expect.element(mathPreview.locate('.katex')).toBeInTheDocument()
     await expect.element(mathPreview).toBeVisible()
     await expect.element(mathSource).not.toBeVisible()
   })
 
   it('shows the source above the preview once the caret enters', async () => {
-    await render(<ProseKitEditor initialMarkdown={MATH_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MATH_BLOCK_MD} />)
     await expect.element(mathPreview).toBeVisible()
 
     await mathPreview.click()
@@ -273,7 +275,7 @@ describe('code block math preview', () => {
   })
 
   it('updates the preview live while typing', async () => {
-    await render(<ProseKitEditor initialMarkdown={'before\n\n$$\nE=m\n$$'} />)
+    await render(<MarkdownEditor initialMarkdown={'before\n\n$$\nE=m\n$$'} />)
     await mathPreview.click()
     await expect.element(mathSource).toBeVisible()
 
@@ -283,29 +285,29 @@ describe('code block math preview', () => {
   })
 
   it('renders a math fence with the same preview', async () => {
-    await render(<ProseKitEditor initialMarkdown={'```math\nE=mc^2\n```'} />)
+    await render(<MarkdownEditor initialMarkdown={'```math\nE=mc^2\n```'} />)
     await expect.element(mathPreview.locate('.katex')).toBeInTheDocument()
   })
 
   it('shows no preview for other languages', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
-    await expect.element(page.locate('.ProseMirror pre[data-language="rust"]')).toBeVisible()
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} />)
+    await expect.element(page.locate('wg-content pre[data-language="rust"]')).toBeVisible()
     await expect.element(mathPreview).not.toBeInTheDocument()
   })
 
   it('renders an error for invalid TeX without hiding the block', async () => {
-    await render(<ProseKitEditor initialMarkdown={'$$\n\\frac{\n$$'} />)
+    await render(<MarkdownEditor initialMarkdown={'$$\n\\frac{\n$$'} />)
     await expect.element(mathPreview.locate('.katex-error')).toBeInTheDocument()
   })
 
   it('keeps the source visible for an empty math block', async () => {
-    await render(<ProseKitEditor initialMarkdown={'before\n\n$$\n$$'} />)
+    await render(<MarkdownEditor initialMarkdown={'before\n\n$$\n$$'} />)
     await expect.element(mathSource).toBeVisible()
   })
 
   it('drops the preview and falls back to a backtick fence when the language changes', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={MATH_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={MATH_BLOCK_MD} />)
     await mathPreview.click()
     await expect.element(mathSource).toBeVisible()
 
@@ -320,13 +322,13 @@ describe('code block math preview', () => {
 })
 
 const mermaidPreview = page.getByTestId('code-block-mermaid-preview')
-const mermaidSource = page.locate('.ProseMirror pre[data-language="mermaid"]')
+const mermaidSource = page.locate('wg-content pre[data-language="mermaid"]')
 
 const MERMAID_BLOCK_MD = 'before\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```'
 
 describe('code block Mermaid preview', () => {
   it('shows only a Flowchart preview when the caret is outside', async () => {
-    await render(<ProseKitEditor initialMarkdown={MERMAID_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MERMAID_BLOCK_MD} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview).toMatchTextContent('Start')
@@ -334,7 +336,7 @@ describe('code block Mermaid preview', () => {
   })
 
   it('shows the source above the preview once the caret enters', async () => {
-    await render(<ProseKitEditor initialMarkdown={MERMAID_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MERMAID_BLOCK_MD} />)
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
 
     await mermaidPreview.click()
@@ -349,7 +351,7 @@ describe('code block Mermaid preview', () => {
 
   it('updates the Flowchart preview live while typing', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={MERMAID_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={MERMAID_BLOCK_MD} />)
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await mermaidPreview.click()
     ref.current?.setSelection('end')
@@ -363,7 +365,7 @@ describe('code block Mermaid preview', () => {
   it('renders a Sequence diagram', async () => {
     const markdown =
       'before\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello Bob\n  Bob-->>Alice: Hello Alice\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview).toMatchTextContent('Hello Bob')
@@ -373,7 +375,7 @@ describe('code block Mermaid preview', () => {
   it('renders a Mind map', async () => {
     const markdown =
       'before\n\n```mermaid\nmindmap\n  root((Reflect))\n    Notes\n      Backlinks\n    Sync\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview).toMatchTextContent('Backlinks')
@@ -382,7 +384,7 @@ describe('code block Mermaid preview', () => {
   it('renders a Pie chart', async () => {
     const markdown =
       'before\n\n```mermaid\npie title Time spent\n  "Writing" : 45\n  "Reading" : 30\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview).toMatchTextContent('Writing')
@@ -390,20 +392,20 @@ describe('code block Mermaid preview', () => {
 
   it('renders a Flowchart without a direction', async () => {
     const markdown = 'before\n\n```mermaid\nflowchart\n  A[Start] --> B[End]\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview).toMatchTextContent('End')
   })
 
   it('keeps the source visible for an empty Mermaid block', async () => {
-    await render(<ProseKitEditor initialMarkdown={'before\n\n```mermaid\n```'} />)
+    await render(<MarkdownEditor initialMarkdown={'before\n\n```mermaid\n```'} />)
 
     await expect.element(mermaidSource).toBeVisible()
   })
 
   it('shows an editable error for unsupported syntax', async () => {
-    await render(<ProseKitEditor initialMarkdown={'before\n\n```mermaid\nnot a diagram\n```'} />)
+    await render(<MarkdownEditor initialMarkdown={'before\n\n```mermaid\nnot a diagram\n```'} />)
     await expect.element(mermaidPreview, { timeout: 15000 }).toMatchTextContent('No diagram type')
     await expect.element(mermaidPreview, { timeout: 15000 }).toHaveAttribute('data-error')
     await expect.element(mermaidSource).not.toBeVisible()
@@ -415,7 +417,7 @@ describe('code block Mermaid preview', () => {
 
   it('drops the preview when the language changes', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={MERMAID_BLOCK_MD} />)
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={MERMAID_BLOCK_MD} />)
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await mermaidPreview.click()
 
@@ -433,7 +435,7 @@ describe('code block Mermaid preview', () => {
   it('keeps hostile labels passive', async () => {
     const markdown =
       'before\n\n```mermaid\nflowchart LR\n  A["<script>alert(1)</script><img src=x onerror=alert(1)> & safe"] --> B\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview.locate('script')).not.toBeInTheDocument()
@@ -444,7 +446,7 @@ describe('code block Mermaid preview', () => {
   it('drops click links', async () => {
     const markdown =
       'before\n\n```mermaid\nflowchart LR\n  A --> B\n  click A "javascript:alert(1)"\n  click B "https://example.com"\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview.locate('a')).not.toBeInTheDocument()
@@ -453,7 +455,7 @@ describe('code block Mermaid preview', () => {
   it('drops remote images', async () => {
     const markdown =
       'before\n\n```mermaid\nflowchart LR\n  A@{ img: "https://example.com/a.png", label: "Picture" }\n```'
-    await render(<ProseKitEditor initialMarkdown={markdown} />)
+    await render(<MarkdownEditor initialMarkdown={markdown} />)
 
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
     await expect.element(mermaidPreview.locate('image')).not.toBeInTheDocument()
@@ -466,7 +468,7 @@ describe('code block node selection', () => {
 
   it('outlines a math block selected with the block handle', async () => {
     await unhover()
-    await render(<ProseKitEditor initialMarkdown={MATH_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MATH_BLOCK_MD} />)
     await expect.element(mathPreview.locate('.katex')).toBeInTheDocument()
 
     await hover(mathPreview)
@@ -477,7 +479,7 @@ describe('code block node selection', () => {
 
   it('outlines a Mermaid block selected with the block handle', async () => {
     await unhover()
-    await render(<ProseKitEditor initialMarkdown={MERMAID_BLOCK_MD} />)
+    await render(<MarkdownEditor initialMarkdown={MERMAID_BLOCK_MD} />)
     await expect.element(mermaidPreview.locate('svg'), { timeout: 15000 }).toBeInTheDocument()
 
     await hover(mermaidPreview)
@@ -491,19 +493,19 @@ describe('typing over code block selections', () => {
   async function setupHighlightedCodeBlock(onDocChange?: VoidFunction) {
     const ref = createRef<EditorHandle>()
     await render(
-      <ProseKitEditor ref={ref} initialMarkdown={CODE_BLOCK_MD} onDocChange={onDocChange} />,
+      <MarkdownEditor handleRef={ref} initialMarkdown={CODE_BLOCK_MD} onDocChange={onDocChange} />,
     )
     // The bug only triggers once highlight token spans wrap the code text.
     await expect.element(tokens.first(), { timeout: 15000 }).toBeInTheDocument()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()
     if (!view) throw new Error('editor not mounted')
     const codeStart = 1
-    const codeEnd = codeStart + view.state.doc.child(0).content.size
+    const codeEnd = codeStart + view.state.doc.content[0].length - 2
     return { ref, view, codeStart, codeEnd }
   }
 
-  function selectCodeRange(view: EditorView, anchor: number, head: number) {
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+  function selectCodeRange(view: Wordgard, anchor: number, head: number) {
+    view.dispatch({ selection: GardSelection.range(anchor, head) })
     view.focus()
   }
 
@@ -546,15 +548,37 @@ describe('typing over code block selections', () => {
 })
 
 describe('code block spellcheck exemption', () => {
-  const editorPre = pmRoot.locate('pre')
+  const editorPre = editorRoot.locate('pre')
 
   it('keeps the pre exempt while the editor root has spellcheck on', async () => {
-    await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} spellCheck />)
-    await expect.element(pmRoot).toHaveAttribute('spellcheck', 'true')
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} spellCheck />)
+    await expect.element(editorRoot).toHaveAttribute('spellcheck', 'true')
     await expect.element(editorPre).toHaveAttribute('spellcheck', 'false')
     await expect.element(editorPre).toHaveAttribute('autocorrect', 'off')
     await expect.element(editorPre).toHaveAttribute('autocapitalize', 'off')
     await expect.element(editorPre).toHaveAttribute('writingsuggestions', 'false')
     expect(editorPre.element()).toHaveProperty('spellcheck', false)
+  })
+})
+
+describe('custom code block controls', () => {
+  it('keeps the editable source when the host disables the toolbar', async () => {
+    await render(<MarkdownEditor initialMarkdown={CODE_BLOCK_MD} CodeBlockView={false} />)
+    await expect.element(editorRoot.locate('pre')).toHaveTextContent('fn main() {}')
+    await expect.element(menuButton).not.toBeInTheDocument()
+  })
+
+  it('provides the source and language to a custom renderer', async () => {
+    await render(
+      <MarkdownEditor
+        initialMarkdown={CODE_BLOCK_MD}
+        CodeBlockView={({ language, node }) => (
+          <span data-testid="host-code">
+            {language} {node.textContent()}
+          </span>
+        )}
+      />,
+    )
+    await expect.element(page.getByTestId('host-code')).toHaveTextContent('rust fn main() {}')
   })
 })

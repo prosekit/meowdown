@@ -1,4 +1,4 @@
-import type { EmbedHit } from '@meowdown/core'
+import type { EmbedHit } from '@meowdown/core/wordgard'
 
 export type EmbedMenuState =
   | {

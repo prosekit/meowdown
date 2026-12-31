@@ -10,23 +10,23 @@ import { page, userEvent } from 'vitest/browser'
 
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 
-import { MarkdownEditor } from './editor.tsx'
 import { MarkdownView } from './markdown-view.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const root = page.locate('wg-content, [data-testid="markdown-view-content"]')
 const selectAll = '{ControlOrMeta>}a{/ControlOrMeta}'
 
 type Source = 'editor' | 'view'
 
 async function selectDocument(source: Source) {
-  await pmRoot.click({ position: { x: 6, y: 6 } })
+  await root.click({ position: { x: 6, y: 6 } })
   await userEvent.keyboard(selectAll)
   if (source === 'editor') await userEvent.keyboard(selectAll)
 }
 
 async function selectTextblock() {
-  await pmRoot.click({ position: { x: 6, y: 6 } })
+  await root.click({ position: { x: 6, y: 6 } })
   await userEvent.keyboard(selectAll)
 }
 
@@ -55,7 +55,7 @@ async function copyAndPaste(
 
   const ref = createRef<EditorHandle>()
   const target = await render(<MarkdownEditor handleRef={ref} initialMarkdown={targetMarkdown} />)
-  await pmRoot.click()
+  await root.click()
   ref.current?.setSelection('end')
   await userEvent.paste()
   const pasted = ref.current?.getMarkdown()
@@ -68,7 +68,7 @@ async function copyAndPaste(
   }
 }
 
-function point(text: string, offset: number, occurrence = 0, locator = pmRoot) {
+function point(text: string, offset: number, occurrence = 0, locator = root) {
   const walker = document.createTreeWalker(locator.element(), NodeFilter.SHOW_TEXT)
   while (walker.nextNode()) {
     const node = walker.currentNode
@@ -201,7 +201,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
 
   it('copies a triple-clicked paragraph without the next block', async () => {
     const markdown = 'First part\n\nLast part'
-    const select = () => userEvent.tripleClick(pmRoot.getByText('First part'))
+    const select = () => userEvent.tripleClick(root.getByText('First part'))
     const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
     expect(editor.pasted).toBe('PrefixFirst part\n')
     expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
@@ -222,7 +222,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
         <MarkdownView markdown={'<!-- hidden -->\n\n# wonderful'} />
       </>,
     )
-    await drag(point('wonderful', 1, 0, pmRoot.last()), point('wonderful', 6, 0, pmRoot.last()))
+    await drag(point('wonderful', 1, 0, root.last()), point('wonderful', 6, 0, root.last()))
     await userEvent.copy()
     const { text, html } = await readClipboard()
     expect(text).toBe('onder')
@@ -232,7 +232,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
 
   it('resolves references without copying the definition', async () => {
     await render(<MarkdownView markdown={'See [docs][link] now\n\n[link]: https://example.com'} />)
-    await pmRoot.click()
+    await root.click()
     await userEvent.keyboard(selectAll)
     await userEvent.copy()
     const { text, html } = await readClipboard()
@@ -245,7 +245,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     await render(
       <MarkdownView markdown="First ![private](private.png) Last" resolveImageUrl={noop} />,
     )
-    await pmRoot.click()
+    await root.click()
     await userEvent.keyboard(selectAll)
     await userEvent.copy()
     const { text, html } = await readClipboard()
@@ -266,7 +266,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
 
   it('copies a triple-clicked paragraph above a thematic break', async () => {
     const markdown = 'First part\n\n---\n\nLast'
-    const select = () => userEvent.tripleClick(pmRoot.getByText('First part'))
+    const select = () => userEvent.tripleClick(root.getByText('First part'))
     const editor = await copyAndPaste('editor', markdown, select, 'Prefix')
     expect(editor.text).toBe('First part')
     expect(await copyAndPaste('view', markdown, select, 'Prefix')).toEqual(editor)
@@ -279,7 +279,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
         <MarkdownView markdown="Last part" />
       </>,
     )
-    await userEvent.tripleClick(pmRoot.first().getByText('First part'))
+    await userEvent.tripleClick(root.first().getByText('First part'))
     await userEvent.copy()
     const { text, html } = await readClipboard()
     expect(text).toBe('# First part')
@@ -289,7 +289,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
   it('copies across a rendered math block', async () => {
     await render(<MarkdownView markdown={'**First**\n\n```math\nx^2\n```\n\nLast'} />)
     await expect.element(page.getByTestId('code-block-math-preview')).toBeVisible()
-    await pmRoot.click({ position: { x: 6, y: 6 } })
+    await root.click({ position: { x: 6, y: 6 } })
     await userEvent.keyboard(selectAll)
     await userEvent.copy()
     const { text, html } = await readClipboard()
@@ -299,7 +299,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
 
   it('copies a triple-clicked paragraph starting with a wikilink', async () => {
     const markdown = '[[Page]] hello wonderful'
-    const select = () => userEvent.tripleClick(pmRoot.locate('p'))
+    const select = () => userEvent.tripleClick(root.locate('p'))
     const editor = await copyAndPaste('editor', markdown, select, 'Prefix ')
     expect(editor.text).toBe('Page hello wonderful')
     expect(await copyAndPaste('view', markdown, select, 'Prefix ')).toEqual(editor)
@@ -307,7 +307,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
 
   it('copies a triple-clicked paragraph starting with a bold wikilink', async () => {
     const markdown = '**[[Page]]** wonderful text'
-    const select = () => userEvent.tripleClick(pmRoot.locate('p'))
+    const select = () => userEvent.tripleClick(root.locate('p'))
     const editor = await copyAndPaste('editor', markdown, select, 'Prefix ')
     expect(editor.text).toBe('Page wonderful text')
     expect(await copyAndPaste('view', markdown, select, 'Prefix ')).toEqual(editor)
@@ -350,7 +350,7 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
         <MarkdownView markdown="Last" />
       </>,
     )
-    await pmRoot.first().click()
+    await root.first().click()
     await userEvent.keyboard(selectAll)
     await userEvent.copy()
     const { text, html } = await readClipboard()

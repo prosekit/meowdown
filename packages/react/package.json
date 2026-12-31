@@ -38,15 +38,10 @@
     "@meowdown/markdown": "workspace:*",
     "@ocavue/utils": "catalog:",
     "@post-embed/types": "catalog:",
-    "@prosekit/core": "catalog:",
-    "@prosekit/pm": "catalog:",
-    "@prosekit/react": "catalog:",
-    "@prosekit/web": "catalog:",
     "clsx": "catalog:",
     "dompurify": "catalog:",
     "github-slugger": "catalog:",
-    "pele": "catalog:",
-    "react-property": "catalog:"
+    "pele": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:peer",

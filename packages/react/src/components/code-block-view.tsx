@@ -2,15 +2,14 @@ import { Combobox } from '@base-ui/react/combobox'
 import { Menu } from '@base-ui/react/menu'
 import {
   codeBlockLanguages,
-  deleteBlock,
-  isCodeBlockPreviewHiddenDecoration,
-  type CodeBlockAttrs,
+  defineCodeBlockViews,
+  deleteCodeBlock as removeCodeBlock,
+  GardSelection,
+  type Wordgard,
+  type CodeBlockSlot,
+  type CodeBlockViewProps,
   type LanguageItem,
-} from '@meowdown/core'
-import { isApple } from '@prosekit/core'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
-import type { ReactNodeViewProps } from '@prosekit/react'
+} from '@meowdown/core/wordgard'
 import { clsx } from 'clsx/lite'
 import {
   memo,
@@ -21,9 +20,13 @@ import {
   useMemo,
   useReducer,
   useState,
+  useLayoutEffect,
+  useRef,
+  type ComponentType,
   type MouseEvent,
   type ReactElement,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import {
   ICON_BUTTON_CLASS,
@@ -32,10 +35,9 @@ import {
   MENU_POPUP_CLASS,
   MENU_POSITIONER_CLASS,
 } from '../class-names.ts'
-import { setCaretCodeBlockMenu } from '../extensions/block-menu.ts'
 import { useKaTeX } from '../hooks/use-katex.ts'
 import { usePele } from '../hooks/use-pele.ts'
-import { NON_PROSE_PROPS } from '../utils/non-prose-props.ts'
+import { useExtension } from '../hooks/wordgard.ts'
 import { writeClipboardText } from '../utils/write-clipboard-text.ts'
 
 import { ActionMenuItem, ActionMenuPopup } from './action-menu.tsx'
@@ -52,16 +54,31 @@ import { Icon } from './icon.tsx'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
 
-export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
-  const { node, view, getPos, decorations, selected, setAttrs, contentRef } = props
+export type { CodeBlockViewProps } from '@meowdown/core/wordgard'
 
-  const attrs = node.attrs as CodeBlockAttrs
-  const language = attrs.language || ''
+const isApple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+
+export function CodeBlockViews({
+  component: Component = CodeBlockView,
+}: {
+  component?: ComponentType<CodeBlockViewProps> | false | undefined
+}) {
+  const [slots, setSlots] = useState<CodeBlockSlot[]>([])
+  const enabled = Component !== false
+  const extension = useMemo(
+    () => (enabled ? defineCodeBlockViews(styles.Root, setSlots) : null),
+    [enabled],
+  )
+  useExtension(extension)
+  if (!Component) return null
+  return slots.map((slot) => createPortal(<Component {...slot} />, slot.host, slot.id))
+}
+
+export function CodeBlockView(props: CodeBlockViewProps): ReactElement {
+  const { node, view, getPos, selected, language, caretInside, setLanguage, openMenu } = props
   const isMath = language === 'math'
   const isMermaid = language === 'mermaid'
-  const code = node.textContent
-
-  const caretInside = decorations.some(isCodeBlockPreviewHiddenDecoration)
+  const code = node.textContent()
 
   const katex = useKaTeX(isMath)
   const mermaid = usePele(isMermaid)
@@ -76,33 +93,29 @@ export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
   // invisible and unclickable.
   const previewOnly = showPreview && !caretInside && code.trim() !== ''
 
+  const focusRequestedRef = useRef(false)
+  useLayoutEffect(() => {
+    if (caretInside && focusRequestedRef.current) {
+      focusRequestedRef.current = false
+      view.focus()
+    }
+  }, [caretInside, view])
+
   const focusSource = useCallback(
     (event: MouseEvent) => {
       event.preventDefault()
       const pos = getPos()
       if (pos == null) return
-      const selection = TextSelection.near(view.state.doc.resolve(pos + 1), 1)
-      view.dispatch(view.state.tr.setSelection(selection))
-      view.focus()
+      focusRequestedRef.current = !caretInside
+      view.dispatch({ selection: GardSelection.cursor(pos + 1) })
+      view.flush()
+      if (caretInside) view.focus()
     },
-    [view, getPos],
-  )
-
-  const setLanguage = useCallback(
-    (language: string) => {
-      setAttrs({ language } satisfies CodeBlockAttrs)
-    },
-    [setAttrs],
+    [view, getPos, caretInside],
   )
 
   return (
-    <div
-      className={styles.Root}
-      data-preview={previewOnly || undefined}
-      data-selected={selected || undefined}
-      data-testid="code-block"
-    >
-      <pre ref={contentRef} data-language={language} data-scroll-x {...NON_PROSE_PROPS}></pre>
+    <div data-preview={previewOnly || undefined} data-selected={selected || undefined}>
       {
         /* Skip rendering the toolbar during dragging to improve the performance of rendering the drag preview image in Safari */
         selected ? null : (
@@ -112,7 +125,7 @@ export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
             setLanguage={setLanguage}
             view={view}
             getPos={getPos}
-            caretInside={caretInside}
+            openMenu={openMenu}
           />
         )
       }
@@ -145,9 +158,9 @@ interface CodeBlockToolbarProps {
   code: string
   language: string
   setLanguage: (language: string) => void
-  view: EditorView
+  view: Wordgard
   getPos: () => number | undefined
-  caretInside: boolean
+  openMenu: CodeBlockViewProps['openMenu']
 }
 
 function CodeBlockToolbar({
@@ -156,7 +169,7 @@ function CodeBlockToolbar({
   setLanguage,
   view,
   getPos,
-  caretInside,
+  openMenu,
 }: CodeBlockToolbarProps) {
   const [state, dispatch] = useReducer(reduceCodeBlockToolbar, CODE_BLOCK_TOOLBAR_IDLE)
 
@@ -185,11 +198,10 @@ function CodeBlockToolbar({
   }, [])
 
   useEffect(() => {
-    if (!caretInside) return
-    return setCaretCodeBlockMenu(view, () => {
+    return openMenu(() => {
       dispatch({ type: 'open', popup: 'menu', focusReturn: 'editor' })
     })
-  }, [caretInside, view])
+  }, [openMenu])
 
   const finalFocus = getCodeBlockToolbarFinalFocus(state)
   const getFinalFocus = useCallback((): boolean => {
@@ -209,12 +221,14 @@ function CodeBlockToolbar({
   const deleteCodeBlock = useCallback(() => {
     const pos = getPos()
     if (pos == null) return
-    deleteBlock(pos)(view.state, view.dispatch)
-    view.focus()
+    removeCodeBlock(view, pos)
+    requestAnimationFrame(() => {
+      if (view.dom.isConnected) view.focus()
+    })
   }, [getPos, view])
 
   // Read when the menu opens: a read-only switch does not re-render the view.
-  const canDeleteCodeBlock = useCallback(() => view.editable, [view])
+  const canDeleteCodeBlock = useCallback(() => !view.state.readOnly, [view])
 
   return (
     <div
