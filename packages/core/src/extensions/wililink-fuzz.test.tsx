@@ -1,10 +1,10 @@
-import type { EditorNode } from '@prosekit/pm/model'
-import { Selection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-pm.ts'
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
 
 import type { MarkMode } from './mark-mode.ts'
@@ -13,17 +13,13 @@ const pmRoot = page.locate('.ProseMirror')
 
 vi.setConfig({ testTimeout: 300_000 })
 
-// A position is a caret stop when `Selection.near` settles exactly on it and
-// stays an empty text selection. Positions inside a wikilink's hidden `[[` /
-// `]]` source qualify: the editor should keep the caret out of them, but
-// nothing in the schema forbids it.
-function findCaretPositions(doc: EditorNode): number[] {
+// Every position inside a textblock is a caret position. Positions inside a
+// wikilink's hidden `[[` / `]]` source qualify: the editor should keep the
+// caret out of them, but nothing in the schema forbids it.
+function findCaretPositions(doc: Plot.Doc): number[] {
   const positions: number[] = []
-  for (let pos = 0; pos <= doc.content.size; pos++) {
-    const selection = Selection.near(doc.resolve(pos))
-    if (selection instanceof TextSelection && selection.empty && selection.from === pos) {
-      positions.push(pos)
-    }
+  for (let pos = 0; pos <= doc.contentLength; pos++) {
+    if (doc.resolve(pos).parent.node.isTextblock) positions.push(pos)
   }
   return positions
 }
@@ -44,8 +40,8 @@ async function run(mode: MarkMode, markdown: string, key: string): Promise<strin
   const cases: string[] = []
   for (const pos of findCaretPositions(markdownToDoc(markdown))) {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    fixture.set(markdownToDoc(markdown, { nodes: fixture.editor.nodes }))
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
+    fixture.set(markdownToDoc(markdown))
+    fixture.view.dispatch({ selection: GardSelection.cursor(pos) })
     fixture.view.focus()
 
     await expect.element(pmRoot).toBeVisible()

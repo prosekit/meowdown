@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
+import { formatSelectionSteps, traceKeyAt, traceKeySelection } from '../testing/caret.ts'
 import {
-  formatSelectionSteps,
   getSelectionSnapshot,
   resolveWikilinkAlias,
   setupFixture,
-  traceKeyAt,
-  traceKeySelection,
   type Fixture,
 } from '../testing/index.ts'
 

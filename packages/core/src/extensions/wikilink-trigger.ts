@@ -1,8 +1,13 @@
-import { defineKeymap, isTextSelection, type PlainExtension } from '@prosekit/core'
-import { triggerAutocomplete } from '@prosekit/extensions/autocomplete'
-import { TextSelection, type Command, type EditorState } from '@prosekit/pm/state'
+import { KeyBinding } from 'wordgard/editor'
+import { GardSelection, type GardState } from 'wordgard/state'
 
+import { toWordgardCommand, type EditorCommand } from '../editor/command.ts'
 import { cleanTextFromSlice } from '../utils/clean-text.ts'
+
+import { textToLeaves } from './builders.ts'
+import { sliceSelection } from './clipboard-slice.ts'
+import { triggerInserted } from './commands.ts'
+import { isNodeOfType } from './node-names.ts'
 
 const WIKILINK_OPEN = '[['
 
@@ -21,24 +26,24 @@ interface OpenWikilinkMenuOptions {
  * starts with `[[`, that spans more than one block, or that sits in a code block
  * is left untouched.
  */
-function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
+function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): EditorCommand {
   return (state, dispatch) => {
-    const { selection } = state
-    if (!isTextSelection(selection)) {
+    const { selection, sel } = state
+    if (!(selection instanceof GardSelection.Text)) {
       return false
     }
     if (!allowEmpty && selection.empty) {
       return false
     }
-    if (!selection.$head.sameParent(selection.$anchor)) {
+    if (sel.head.parent.start !== sel.anchor.parent.start) {
       return false
     }
     // The menu never opens in a code block, so a `[[` there is inert noise.
-    if (selection.$head.parent.type.spec.code) {
+    if (isNodeOfType(sel.head.parent.node, 'codeBlock')) {
       return false
     }
 
-    let query = cleanTextFromSlice(selection.content())
+    let query = cleanTextFromSlice(sliceSelection(state))
     if (query.startsWith(WIKILINK_OPEN)) {
       return false
     }
@@ -47,14 +52,15 @@ function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
     }
     const text = WIKILINK_OPEN + query
 
-    if (dispatch) {
-      const tr = state.tr.insertText(text, selection.from, selection.to)
-      tr.setSelection(TextSelection.create(tr.doc, selection.from + text.length))
-      // The programmatic insert does not open the regex-triggered menu on its own,
-      // so tag the same transaction to re-scan at the new cursor and open it.
-      triggerAutocomplete(tr)
-      dispatch(tr.scrollIntoView())
-    }
+    // The programmatic insert does not open the regex-triggered menu on its own,
+    // so the same transaction asks for a scan at the new cursor to open it.
+    dispatch?.({
+      changes: { from: selection.from, to: selection.to, insert: textToLeaves(text) },
+      selection: GardSelection.cursor(selection.from + text.length),
+      annotations: triggerInserted.of(true),
+      scrollIntoView: true,
+      userEvent: 'input',
+    })
     return true
   }
 }
@@ -63,19 +69,19 @@ function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): Command {
  * Binds `Mod-Shift-k` to open the wikilink menu, and `[` to wrap a selected
  * phrase into an open wikilink (`[[phrase`) with the menu searching it.
  */
-export function defineWikilinkTrigger(enabled?: (state: EditorState) => boolean): PlainExtension {
-  return defineKeymap({
-    'Mod-Shift-k': (state, dispatch, view) => {
-      return (
-        (!enabled || enabled(state)) &&
-        openWikilinkMenu({ allowEmpty: true })(state, dispatch, view)
-      )
-    },
-    '[': (state, dispatch, view) => {
-      return (
-        (!enabled || enabled(state)) &&
-        openWikilinkMenu({ allowEmpty: false })(state, dispatch, view)
-      )
-    },
-  })
+export function defineWikilinkTrigger(
+  enabled?: (state: GardState) => boolean,
+): GardState.Extension {
+  const createCommand = (options: OpenWikilinkMenuOptions) => {
+    const openMenu = openWikilinkMenu(options)
+    return toWordgardCommand((state, dispatch, view) => {
+      return (!enabled || enabled(state)) && openMenu(state, dispatch, view)
+    })
+  }
+  return [
+    KeyBinding.of({ key: 'Mod-Shift-k', run: createCommand({ allowEmpty: true }) }).extension,
+    // The browser types the bracket when the command declines.
+    KeyBinding.of({ char: '[', run: createCommand({ allowEmpty: false }), allowDefault: true })
+      .extension,
+  ]
 }

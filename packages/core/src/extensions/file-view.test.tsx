@@ -2,7 +2,8 @@ import { noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { setupFixture, traceKeyAt, traceKeySelection, type Fixture } from '../testing/index.ts'
+import { traceKeyAt, traceKeySelection } from '../testing/caret.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 import { replaceText } from '../testing/replace-text.ts'
 
 import type { FileClickHandler } from './file-click.ts'
@@ -38,7 +39,7 @@ describe('file pill rendering', () => {
     await expect.element(pill).toBeInTheDocument()
     await expect.element(pill).toHaveTextContent('report.pdf')
     // The pill is a view only: the markdown text is untouched.
-    expect(fixture.doc.textContent).toBe('[report.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](assets/report.pdf)')
   })
 
   it('leaves an unclaimed link as a regular link', async () => {
@@ -136,7 +137,7 @@ describe('file pill update', () => {
     replaceText(fixture.view, 'report.pdf', '123456.pdf')
     await expect.element(pill).toHaveTextContent('123456.pdf')
     expect(pill.element()).toBe(pillBefore)
-    expect(fixture.doc.textContent).toBe('[123456.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[123456.pdf](assets/report.pdf)')
   })
 
   it('rebuilds the pill when the href is edited', async () => {
@@ -159,7 +160,7 @@ describe('file pill update', () => {
     await vi.waitFor(() => {
       expect(pill.query()).toBeNull()
     })
-    expect(fixture.doc.textContent).toBe('[report.pdf](ssets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](ssets/report.pdf)')
   })
 })
 

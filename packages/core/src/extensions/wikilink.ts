@@ -1,5 +1,4 @@
-import { defineMarkView, type PlainExtension } from '@prosekit/core'
-import type { MarkViewConstructor } from '@prosekit/pm/view'
+import type { GardState } from 'wordgard/state'
 
 import {
   ATOM_VIEW_CLASS,
@@ -10,10 +9,9 @@ import {
   WIKILINK_VIEW_LABEL_CLASS,
   WIKILINK_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
-import { guardMarkView } from '../utils/guard-mark-view.ts'
+import { defineAtomView, type AtomPreview } from '../utils/atom-view.ts'
 
 import type { MdWikilinkAttrs } from './inline-marks.ts'
-import type { MarkName } from './mark-names.ts'
 
 /**
  * What {@link WikilinkResolver} sees for one `[[...]]` wikilink.
@@ -56,52 +54,33 @@ export interface WikilinkOptions {
   resolveWikilink?: WikilinkResolver | undefined
 }
 
-/**
- * Render `mdWikilink` as a non-editable label standing in for the raw source.
- * The source stays in `contentDOM` after the label, hidden by `style.css`
- * (`.md-atom-view-content`); the whole wikilink is one caret stop owned by
- * `defineAtomMarkNavigation`.
- */
-function createWikilinkMarkView(): MarkViewConstructor {
-  return (mark) => {
-    const attrs = mark.attrs as MdWikilinkAttrs
+function renderWikilink(attrs: MdWikilinkAttrs): AtomPreview<MdWikilinkAttrs> {
+  const preview = document.createElement('span')
+  preview.className = `${WIKILINK_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`
+  preview.contentEditable = 'false'
+  preview.dataset.testid = 'wikilink'
 
-    const dom = document.createElement('span')
-    dom.className = `${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`
+  const label = document.createElement('span')
+  label.className = WIKILINK_VIEW_LABEL_CLASS
+  label.contentEditable = 'false'
+  label.textContent = attrs.display || attrs.target
+  preview.appendChild(label)
 
-    const preview = document.createElement('span')
-    preview.className = `${WIKILINK_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`
-    preview.contentEditable = 'false'
-    preview.dataset.testid = 'wikilink'
-    dom.appendChild(preview)
-
-    const label = document.createElement('span')
-    label.className = WIKILINK_VIEW_LABEL_CLASS
-    label.contentEditable = 'false'
-    label.textContent = attrs.display || attrs.target
-    preview.appendChild(label)
-
-    const contentDOM = document.createElement('span')
-    contentDOM.className = `${WIKILINK_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`
-    dom.appendChild(contentDOM)
-
-    return {
-      dom,
-      contentDOM,
-      ignoreMutation: (mutation) => !contentDOM.contains(mutation.target),
-    }
-  }
+  return { dom: preview }
 }
 
 /**
- * Render `[[...]]` as an immutable inline label (a mark
- * view) standing in for the raw source. The single-caret-stop behavior comes
- * from the shared `defineAtomMarkNavigation` in the editor extension, which
- * treats `mdWikilink` (and `mdImage`) as one unit.
+ * Render `[[...]]` as an immutable inline label standing in for the raw source.
+ * The source stays in the document, hidden by `style.css`. The
+ * single-caret-stop behavior comes from the shared `defineAtomMarkNavigation`
+ * in the editor extension, which treats `mdWikilink` (and `mdImage`) as one
+ * unit.
  */
-export function defineWikilink(): PlainExtension {
-  return defineMarkView({
-    name: 'mdWikilink' satisfies MarkName,
-    constructor: guardMarkView(createWikilinkMarkView()),
-  }) as PlainExtension
+export function defineWikilink(): GardState.Extension {
+  return defineAtomView<MdWikilinkAttrs>({
+    name: 'mdWikilink',
+    viewClass: `${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`,
+    contentClass: `${WIKILINK_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`,
+    render: renderWikilink,
+  })
 }

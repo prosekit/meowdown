@@ -1,11 +1,42 @@
-import { dropFiles, pasteFiles } from '@meowdown/vitest/file-events'
 import { sleep, noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
+import type { Wordgard } from 'wordgard/editor'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { buildFileMarkdown, type FilePasteOptions } from './file-paste.ts'
+
+// TODO: Use `pasteFiles` and `dropFiles` from `@meowdown/vitest/file-events`
+// when that package takes a `Wordgard` view.
+function pasteFiles(view: Wordgard, files: File[]): void {
+  const clipboardData = createFileTransfer(files)
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+  // Firefox discards the DataTransfer passed to the constructor.
+  if (event.clipboardData?.files.length !== files.length) {
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+  }
+  view.contentDOM.dispatchEvent(event)
+}
+
+function dropFiles(view: Wordgard, files: File[], pos: number): DragEvent {
+  const coords = view.coordsAtPos(pos)
+  const event = new DragEvent('drop', {
+    dataTransfer: createFileTransfer(files),
+    clientX: coords.left,
+    clientY: (coords.top + coords.bottom) / 2,
+    bubbles: true,
+    cancelable: true,
+  })
+  view.contentDOM.dispatchEvent(event)
+  return event
+}
+
+function createFileTransfer(files: File[]): DataTransfer {
+  const dataTransfer = new DataTransfer()
+  for (const file of files) dataTransfer.items.add(file)
+  return dataTransfer
+}
 
 // An editor with the file paste extension configured with the given handlers.
 function setup(options: FilePasteOptions, text = ''): Fixture {
@@ -33,7 +64,7 @@ describe('file paste', () => {
     using fixture = setup({ onFilePaste })
     pasteFiles(fixture.view, [pdf('report.pdf')])
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('[report.pdf](saved://report.pdf)')
+      expect(fixture.doc.textContent()).toBe('[report.pdf](saved://report.pdf)')
     })
     expect(onFilePaste).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: 'report.pdf' }),
@@ -45,7 +76,7 @@ describe('file paste', () => {
     using fixture = setup({ onFilePaste: () => 'saved://f' })
     pasteFiles(fixture.view, [pdf(String.raw`re[por]t\v2.pdf`)])
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe(String.raw`[re\[por\]t\\v2.pdf](saved://f)`)
+      expect(fixture.doc.textContent()).toBe(String.raw`[re\[por\]t\\v2.pdf](saved://f)`)
     })
   })
 
@@ -54,7 +85,7 @@ describe('file paste', () => {
     using fixture = setup({ onFilePaste }, 'text')
     pasteFiles(fixture.view, [pdf('skip.pdf')])
     await vi.waitFor(() => expect(onFilePaste).toHaveBeenCalledOnce())
-    expect(fixture.doc.textContent).toBe('text')
+    expect(fixture.doc.textContent()).toBe('text')
   })
 
   it('pastes multiple files one link per line', async () => {
@@ -76,7 +107,7 @@ describe('file paste', () => {
     })
     pasteFiles(fixture.view, [pdf('bad.pdf'), pdf('good.pdf')])
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('[good.pdf](saved://good.pdf)')
+      expect(fixture.doc.textContent()).toBe('[good.pdf](saved://good.pdf)')
     })
     expect(onFileSaveError).toHaveBeenCalledExactlyOnceWith(
       expect.any(Error),
@@ -89,7 +120,7 @@ describe('file paste', () => {
     using fixture = setup({ onFilePaste })
     pasteFiles(fixture.view, [png('cat.png')])
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![](saved://cat.png)')
+      expect(fixture.doc.textContent()).toBe('![](saved://cat.png)')
     })
     expect(onFilePaste).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: 'cat.png' }),
@@ -100,7 +131,7 @@ describe('file paste', () => {
     using fixture = setup({ onFilePaste: (file) => `saved://${file.name}` })
     pasteFiles(fixture.view, [fileWithoutMime('photo.avif')])
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![](saved://photo.avif)')
+      expect(fixture.doc.textContent()).toBe('![](saved://photo.avif)')
     })
   })
 })
@@ -111,7 +142,7 @@ describe('file drop', () => {
     // Position 2 is between A and B.
     dropFiles(fixture.view, [pdf('mid.pdf')], 2)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('A[mid.pdf](saved://mid.pdf)B')
+      expect(fixture.doc.textContent()).toBe('A[mid.pdf](saved://mid.pdf)B')
     })
   })
 
@@ -127,7 +158,7 @@ describe('file drop', () => {
     // Not consumed: the webview's default handling stays in charge.
     expect(event.defaultPrevented).toBe(false)
     await sleep(20)
-    expect(fixture.doc.textContent).toBe('text')
+    expect(fixture.doc.textContent()).toBe('text')
   })
 
   it('consumes a declined drop without inserting anything', async () => {
@@ -136,7 +167,7 @@ describe('file drop', () => {
     const event = dropFiles(fixture.view, [png('cat.png')], 1)
     expect(event.defaultPrevented).toBe(true)
     await vi.waitFor(() => expect(onFilePaste).toHaveBeenCalledOnce())
-    expect(fixture.doc.textContent).toBe('text')
+    expect(fixture.doc.textContent()).toBe('text')
   })
 
   it('inserts a mixed drop one link per line, in DataTransfer order', async () => {
@@ -144,7 +175,7 @@ describe('file drop', () => {
     dropFiles(fixture.view, [png('cat.png'), pdf('a.pdf'), png('dog.png')], 1)
     const expected = '![](saved://cat.png)\n[a.pdf](saved://a.pdf)\n![](saved://dog.png)'
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe(expected)
+      expect(fixture.doc.textContent()).toBe(expected)
     })
     // The links round-trip to markdown one per line.
     expect(docToMarkdown(fixture.doc)).toBe(expected + '\n')
@@ -155,7 +186,7 @@ describe('file drop', () => {
     const svg = new File(['<svg/>'], 'diagram.svg', { type: 'application/octet-stream' })
     dropFiles(fixture.view, [svg], 1)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![](saved://diagram.svg)')
+      expect(fixture.doc.textContent()).toBe('![](saved://diagram.svg)')
     })
   })
 })

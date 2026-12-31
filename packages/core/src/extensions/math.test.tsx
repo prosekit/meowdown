@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { MATH_VIEW_CLASS, MATH_VIEW_CONTENT_CLASS, SYNTAX_MARK_CLASS } from '../class-names.ts'
+import { traceKeySelection } from '../testing/caret.ts'
 import { findText } from '../testing/find-text.ts'
-import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { getMarksAfter } from './inline-query.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
@@ -48,7 +50,7 @@ describe('math preview rendering', () => {
     using fixture = setup('focus', String.raw`A<a> $\frac{$ B`)
     await expect.element(preview.locate('.katex-error')).toBeInTheDocument()
     await userEvent.keyboard('ok')
-    expect(fixture.doc.textContent).toContain('Aok')
+    expect(fixture.doc.textContent()).toContain('Aok')
   })
 
   it('re-renders the preview after the formula is edited', async () => {
@@ -152,11 +154,10 @@ describe('math caret behavior', () => {
   it('typing at the revealed boundary grows the formula', async () => {
     using fixture = setup('focus', 'A $x<a>$ B')
     await userEvent.keyboard('yz')
-    expect(fixture.doc.textContent).toBe('A $xyz$ B')
+    expect(fixture.doc.textContent()).toBe('A $xyz$ B')
     const pos = findText(fixture.doc, 'xyz')
-    const markNames = fixture.doc
-      .nodeAt(pos)
-      ?.marks.map((mark) => mark.type.name)
+    const markNames = getMarksAfter(fixture.state, pos)
+      .map((mark) => mark.type.name)
       .sort()
     expect(markNames).toEqual(['mdMath', 'mdPack'])
   })
@@ -164,28 +165,27 @@ describe('math caret behavior', () => {
   it('Backspace at the closing dollar dissolves the unit into plain text', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
+    expect(fixture.doc.textContent()).toBe('A x B')
     const pos = findText(fixture.doc, 'x')
-    expect(fixture.doc.nodeAt(pos)?.marks).toEqual([])
+    expect(getMarksAfter(fixture.state, pos)).toEqual([])
   })
 
   it('undo restores a dissolved unit', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
+    expect(fixture.doc.textContent()).toBe('A x B')
     fixture.editor.commands.undo()
-    expect(fixture.doc.textContent).toBe('A $x$ B')
+    expect(fixture.doc.textContent()).toBe('A $x$ B')
     const pos = findText(fixture.doc, 'x')
-    const markNames = fixture.doc
-      .nodeAt(pos)
-      ?.marks.map((mark) => mark.type.name)
+    const markNames = getMarksAfter(fixture.state, pos)
+      .map((mark) => mark.type.name)
       .sort()
     expect(markNames).toEqual(['mdMath', 'mdPack'])
   })
 })
 
 describe('math DOM structure', () => {
-  it('renders the unit as a mark view with a preview and the source content', () => {
+  it('renders the unit as an atom view with a preview and the source content', () => {
     using fixture = setup('focus', 'A<a> $x$ B')
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
@@ -195,26 +195,33 @@ describe('math DOM structure', () => {
           class="md-pack"
           data-key="math"
         >
-          <span class="md-math-view">
-            <span
-              class="md-math-view-preview"
-              contenteditable="false"
-              data-testid="math-preview"
-            >
-            </span>
-            <span
-              autocapitalize="off"
-              autocorrect="off"
-              class="md-math-view-content"
-              spellcheck="false"
-              writingsuggestions="false"
-            >
-              <span class="md-mark">
-                $
+          <span
+            class="md-math-view"
+            data-slot="0"
+          >
+            <span class="md-math">
+              <span class="md-atom-view-lead">
+                <span class="md-mark">
+                  $
+                </span>
               </span>
-              x
-              <span class="md-mark">
-                $
+              <span
+                class="md-math-view-preview"
+                contenteditable="false"
+                data-testid="math-preview"
+              >
+              </span>
+              <span
+                autocapitalize="off"
+                autocorrect="off"
+                class="md-math-view-content"
+                spellcheck="false"
+                writingsuggestions="false"
+              >
+                x
+                <span class="md-mark">
+                  $
+                </span>
               </span>
             </span>
           </span>
@@ -225,7 +232,7 @@ describe('math DOM structure', () => {
     `)
   })
 
-  it('nests the reveal decoration inside the mark view when the caret is inside', () => {
+  it('nests the reveal decoration inside the atom view when the caret is inside', () => {
     using fixture = setup('focus', 'A $<a>x$ B')
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
@@ -235,31 +242,38 @@ describe('math DOM structure', () => {
           class="md-pack"
           data-key="math"
         >
-          <span class="md-math-view">
-            <span
-              class="md-math-view-preview"
-              contenteditable="false"
-              data-testid="math-preview"
-            >
-            </span>
-            <span
-              autocapitalize="off"
-              autocorrect="off"
-              class="md-math-view-content"
-              spellcheck="false"
-              writingsuggestions="false"
-            >
-              <span class="md-mark">
-                <span class="show">
-                  $
+          <span
+            class="md-math-view"
+            data-slot="0"
+          >
+            <span class="md-math">
+              <span class="md-atom-view-lead">
+                <span class="md-mark">
+                  <span class="show">
+                    $
+                  </span>
                 </span>
               </span>
-              <span class="show">
-                x
+              <span
+                class="md-math-view-preview"
+                contenteditable="false"
+                data-testid="math-preview"
+              >
               </span>
-              <span class="md-mark">
+              <span
+                autocapitalize="off"
+                autocorrect="off"
+                class="md-math-view-content"
+                spellcheck="false"
+                writingsuggestions="false"
+              >
                 <span class="show">
-                  $
+                  x
+                </span>
+                <span class="md-mark">
+                  <span class="show">
+                    $
+                  </span>
                 </span>
               </span>
             </span>

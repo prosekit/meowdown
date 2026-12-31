@@ -1,11 +1,10 @@
-import { definePlugin, Priority, withPriority, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, GardState } from 'wordgard/state'
+
+import { textToLeaves } from './builders.ts'
 
 export type FilePasteHandler = (file: File) => string | undefined | Promise<string | undefined>
 export type FileSaveErrorHandler = (error: unknown, file: File) => void
-
-const filePasteKey = new PluginKey('file-paste')
 
 const IMAGE_FILE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp'])
 
@@ -74,7 +73,7 @@ function escapeLinkText(name: string): string {
 }
 
 async function insertSavedFiles(
-  view: EditorView,
+  view: Wordgard,
   files: File[],
   options: FilePasteOptions,
   at?: number,
@@ -92,46 +91,21 @@ async function insertSavedFiles(
       onSaveError(error, file)
       continue
     }
-    if (!saved || view.isDestroyed) continue
+    if (!saved || !view.connected) continue
     const link = buildFileMarkdown(file, saved)
-    // Each link after the first starts its own line. `\n` is a soft break in
-    // this schema (paragraphs are `whitespace: 'pre'`) and serializes as a
-    // literal newline, so the links round-trip one per line.
+    // Each link after the first starts its own line. `\n` is a soft break
+    // that serializes as a literal newline, so the links round-trip one per line.
     const markdown = insertedAny ? `\n${link}` : link
-    const transaction =
-      position == null
-        ? view.state.tr.insertText(markdown)
-        : view.state.tr.insertText(markdown, position)
-    view.dispatch(transaction)
+    const { from, to } = position == null ? view.state.selection : { from: position, to: position }
+    view.dispatch({
+      changes: { from, to, insert: textToLeaves(markdown) },
+      selection: position == null ? GardSelection.cursor(from + markdown.length) : undefined,
+      userEvent: position == null ? 'input.paste' : 'input.drop',
+    })
     insertedAny = true
     // Chain later drops after the one just inserted.
     if (position != null) position += markdown.length
   }
-}
-
-function createFilePastePlugin(
-  getOptions?: (state: EditorState) => FilePasteOptions | undefined,
-): Plugin {
-  return new Plugin({
-    key: filePasteKey,
-    props: {
-      handlePaste: (view, event) => {
-        const currentOptions = getOptions?.(view.state) ?? {}
-        const files = takePastedFiles(event.clipboardData, currentOptions)
-        if (files.length === 0) return false
-        void insertSavedFiles(view, files, currentOptions)
-        return true
-      },
-      handleDrop: (view, event) => {
-        const currentOptions = getOptions?.(view.state) ?? {}
-        const files = takePastedFiles(event.dataTransfer, currentOptions)
-        if (files.length === 0) return false
-        const drop = view.posAtCoords({ left: event.clientX, top: event.clientY })
-        void insertSavedFiles(view, files, currentOptions, drop?.pos)
-        return true
-      },
-    },
-  })
 }
 
 /**
@@ -140,9 +114,27 @@ function createFilePastePlugin(
  * other file. Multiple files insert one link per line, in DataTransfer order.
  */
 export function defineFilePaste(
-  getOptions?: (state: EditorState) => FilePasteOptions | undefined,
-): PlainExtension {
-  // High priority so the drop/paste handler runs before ProseKit's
-  // drop-indicator plugin.
-  return withPriority(definePlugin(createFilePastePlugin(getOptions)), Priority.high)
+  getOptions?: (state: GardState) => FilePasteOptions | undefined,
+): GardState.Extension {
+  const insertFiles = (
+    view: Wordgard,
+    data: DataTransfer | null,
+    getPosition?: () => number,
+  ): boolean => {
+    if (!view.editable || view.state.readOnly) return false
+    const currentOptions = getOptions?.(view.state) ?? {}
+    const files = takePastedFiles(data, currentOptions)
+    if (files.length === 0) return false
+    void insertSavedFiles(view, files, currentOptions, getPosition?.())
+    return true
+  }
+  // High precedence so the handlers run before the other paste and drop handlers.
+  return GardState.prec.high([
+    Wordgard.domEventHandler('paste', (event, view) => insertFiles(view, event.clipboardData)),
+    Wordgard.domEventHandler('drop', (event, view) => {
+      return insertFiles(view, event.dataTransfer, () => {
+        return view.posAtCoords({ x: event.clientX, y: event.clientY }).pos
+      })
+    }),
+  ])
 }

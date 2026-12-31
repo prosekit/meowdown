@@ -4,6 +4,7 @@ import { page } from 'vitest/browser'
 import { WIKILINK_VIEW_LABEL_CLASS } from '../class-names.ts'
 import { resolveWikilinkAlias, setupFixture } from '../testing/index.ts'
 
+import { textToLeaves } from './builders.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import { defineWikilinkHoverHandler, type WikilinkHoverHandler } from './wikilink-hover.ts'
 
@@ -98,7 +99,7 @@ describe('wikilink hover callback', () => {
 
     await pmRoot.getByTestId('wikilink').hover()
     vi.runOnlyPendingTimers()
-    fixture.view.dispatch(fixture.state.tr.insertText('new ', 1))
+    fixture.view.dispatch({ changes: { from: 1, insert: textToLeaves('new ') } })
 
     expect(targets(onHoverChange)).toEqual(['Note'])
   })

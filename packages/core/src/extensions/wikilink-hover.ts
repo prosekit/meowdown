@@ -1,12 +1,9 @@
-import type { PlainExtension } from '@prosekit/core'
-import { PluginKey } from '@prosekit/pm/state'
+import type { GardState } from 'wordgard/state'
 
 import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 
-import { defineMarkHoverHandler, type HoverTracker } from './mark-hover.ts'
+import { defineMarkHoverHandler } from './mark-hover.ts'
 import { findWikilinkAt, findWikilinkForElement, type WikilinkHit } from './wikilink-click.ts'
-
-const wikilinkHoverKey = new PluginKey<HoverTracker>('meowdown-wikilink-hover')
 
 /**
  * Delay before a cold hover enters, in ms.
@@ -44,9 +41,10 @@ export type WikilinkHoverHandler = (hit: WikilinkHoverHit | undefined) => void
  * leaves, and immediately when the hovered link is deleted, replaced, or
  * changes target. Moving among descendants of one label is de-duplicated.
  */
-export function defineWikilinkHoverHandler(onHoverChange: WikilinkHoverHandler): PlainExtension {
+export function defineWikilinkHoverHandler(
+  onHoverChange: WikilinkHoverHandler,
+): GardState.Extension {
   return defineMarkHoverHandler<WikilinkHit>({
-    key: wikilinkHoverKey,
     selector: `.${WIKILINK_VIEW_PREVIEW_CLASS}`,
     openDelay: OPEN_DELAY,
     closeDelay: CLOSE_DELAY,

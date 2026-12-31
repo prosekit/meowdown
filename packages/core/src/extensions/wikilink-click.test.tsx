@@ -13,7 +13,7 @@ describe('findWikilinkAt', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('see [[Note]] here')))
-    const pos = fixture.doc.textContent.indexOf('Note') + 1
+    const pos = fixture.doc.textContent().indexOf('Note') + 1
     expect(findWikilinkAt(fixture.state, pos)?.target).toBe('Note')
   })
 
@@ -28,7 +28,7 @@ describe('findWikilinkAt', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('[[Alpha]][[Beta]]')))
-    const { textContent } = fixture.doc
+    const textContent = fixture.doc.textContent()
     const alphaPos = textContent.indexOf('Alpha') + 1
     const betaPos = textContent.indexOf('Beta') + 1
     expect(findWikilinkAt(fixture.state, alphaPos)?.target).toBe('Alpha')

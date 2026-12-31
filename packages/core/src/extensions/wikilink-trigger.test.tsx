@@ -1,9 +1,9 @@
-import { AutocompleteRule, defineAutocomplete } from '@prosekit/extensions/autocomplete'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { AutocompleteRule, defineAutocomplete } from './wikilink-autocomplete.ts'
 import { defineWikilinkTrigger } from './wikilink-trigger.ts'
 
 // In `userEvent.keyboard` a literal `[` must be escaped by doubling it.
