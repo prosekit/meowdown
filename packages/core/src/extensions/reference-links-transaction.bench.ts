@@ -1,89 +1,49 @@
-/**
- * Run from the repository root:
- *
- *   pnpm exec vitest bench \
- *     packages/core/src/extensions/reference-links-transaction.bench.ts \
- *     --run
- *
- * The scenarios reuse a warmed editor and toggle one character per sample.
- * "definition keystroke" measures the immediate source transaction without the
- * deferred dependent restyle. "definition edit and flush" also dispatches the
- * restyle meta transaction, without waiting for the 200 ms UI debounce.
- *
- * Baseline recorded 2026-07-23 with Vitest 4.1.10, Chromium, and commit
- * 71d05a3. Values are mean milliseconds per sample:
- *
- *   ordinary edit
- *     1000 blocks /   20 definitions: 0.0696 ms
- *     1000 blocks /  100 definitions: 0.0731 ms
- *     1000 blocks /  400 definitions: 0.0906 ms
- *     1000 blocks / 1000 definitions: 0.1266 ms
- *     4000 blocks /   20 definitions: 0.2372 ms
- *    16000 blocks / 1000 definitions: 0.9839 ms
- *
- *   definition keystroke
- *     1000 blocks /  100 dependents: 0.1499 ms
- *     4000 blocks /  400 dependents: 0.5453 ms
- *     1000 blocks / 1000 dependents: 0.1988 ms
- *
- *   definition edit and flush
- *     1000 blocks /  100 dependents: 0.8460 ms
- *     4000 blocks /  400 dependents: 3.7955 ms
- *     1000 blocks / 1000 dependents: 11.0587 ms
- *
- *   warm reference index scan
- *     1000 blocks /   20 definitions: 0.0265 ms
- *     1000 blocks / 1000 definitions: 0.0985 ms
- *     4000 blocks /   20 definitions: 0.1024 ms
- *
- * Benchmark timings depend on hardware and system load. Compare repeated runs
- * on the same machine rather than treating these values as universal limits.
- */
-import { createTestEditor, type TestEditor } from '@prosekit/core/test'
-import type { EditorNode } from '@prosekit/pm/model'
-import type { Transaction } from '@prosekit/pm/state'
 import { test, type Bench, type BenchRegistration } from 'vitest'
+import { Leaf, type Plot } from 'wordgard/doc'
+import { history } from 'wordgard/history'
+import { GardState } from 'wordgard/state'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
-import { collectReferenceDefinitions } from './reference-links.ts'
+import { defineFind } from '../wordgard/find.ts'
+import { defineInline, flushReferences } from '../wordgard/inline.ts'
+import { pendingEditing } from '../wordgard/pending.ts'
+import { collectReferenceDefinitions } from '../wordgard/references.ts'
+import { documentSchema, Paragraph, schema } from '../wordgard/schema.ts'
+import { defineSubstitution } from '../wordgard/substitution.ts'
 
 interface Scenario {
-  editor: TestEditor<EditorExtension>
+  state: GardState
   position: number
   next: string
 }
 
-function dispatch(editor: TestEditor<EditorExtension>, transaction: Transaction): void {
-  editor.updateState(editor.state.apply(transaction))
+function paragraph(text: string) {
+  return Paragraph.create([Leaf.text(text)])
 }
 
-function findText(doc: EditorNode, search: string): number {
-  let found = -1
-  doc.descendants((node, position) => {
-    if (found >= 0 || !node.isText) return
-    const index = node.text?.indexOf(search) ?? -1
-    if (index >= 0) found = position + index
+function createScenario(doc: Plot.Doc, target: string): Scenario {
+  const state = GardState.create({
+    doc,
+    config: [schema, pendingEditing, history(), defineInline(), defineSubstitution(), defineFind()],
   })
-  if (found < 0) throw new Error(`Text not found: ${search}`)
-  return found
-}
-
-function wakeEditor(editor: TestEditor<EditorExtension>): void {
-  dispatch(editor, editor.state.tr.setMeta('inline-marks-trigger', true))
+  let position = -1
+  doc.iterate((node, pos) => {
+    if (!node.isPlot || !node.isTextblock) return
+    const index = node.textContent().indexOf(target)
+    if (index >= 0) position = pos + index + target.length
+    return false
+  })
+  if (position < 0) throw new Error(`Text not found: ${target}`)
+  return { state, position, next: 'y' }
 }
 
 function createOrdinaryEditScenario(blockCount: number, definitionCount: number): Scenario {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
-  const n = editor.nodes
   const paragraphs = Array.from({ length: blockCount }, (_, index) => {
-    return n.paragraph(index === 0 ? 'plain target x' : `plain paragraph ${index}`)
+    return paragraph(index === 0 ? 'plain target x' : `plain paragraph ${index}`)
   })
   const definitions = Array.from({ length: definitionCount }, (_, index) => {
-    return n.paragraph(`[definition-${index}]: /destination/${index}`)
+    return paragraph(`[definition-${index}]: /destination/${index}`)
   })
-  editor.set(n.doc(...paragraphs, ...definitions))
-  wakeEditor(editor)
-  return { editor, position: findText(editor.state.doc, 'x'), next: 'y' }
+  return createScenario(documentSchema.doc([...paragraphs, ...definitions]), 'plain target x')
 }
 
 function createDefinitionEditScenario(
@@ -91,20 +51,19 @@ function createDefinitionEditScenario(
   dependentCount: number,
   definitionCount: number,
 ): Scenario {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
-  const n = editor.nodes
   const dependents = Array.from({ length: dependentCount }, (_, index) => {
-    return n.paragraph(`dependent ${index} [target][definition-0]`)
+    return paragraph(`dependent ${index} [target][definition-0]`)
   })
   const ordinary = Array.from({ length: blockCount - dependentCount }, (_, index) => {
-    return n.paragraph(`ordinary paragraph ${index}`)
+    return paragraph(`ordinary paragraph ${index}`)
   })
   const definitions = Array.from({ length: definitionCount }, (_, index) => {
-    return n.paragraph(`[definition-${index}]: /destination/${index}/x`)
+    return paragraph(`[definition-${index}]: /destination/${index}/x`)
   })
-  editor.set(n.doc(...dependents, ...ordinary, ...definitions))
-  wakeEditor(editor)
-  return { editor, position: findText(editor.state.doc, '/destination/0/x') + 15, next: 'y' }
+  return createScenario(
+    documentSchema.doc([...dependents, ...ordinary, ...definitions]),
+    '/destination/0/x',
+  )
 }
 
 function registerScenario(
@@ -115,14 +74,12 @@ function registerScenario(
 ): BenchRegistration<string> {
   const scenario = createScenario()
   return bench(name, () => {
-    const transaction = scenario.editor.state.tr.insertText(
-      scenario.next,
-      scenario.position,
-      scenario.position + 1,
-    )
-    dispatch(scenario.editor, transaction)
+    const from = scenario.position
+    scenario.state = scenario.state.update({
+      changes: { from, to: from + 1, insert: [Leaf.text(scenario.next)] },
+    }).state
     if (flushRestyle) {
-      dispatch(scenario.editor, scenario.editor.state.tr.setMeta('inline-marks-restyle', true))
+      scenario.state = scenario.state.update({ effects: flushReferences.of(true) }).state
     }
     scenario.next = scenario.next === 'x' ? 'y' : 'x'
   })
@@ -188,16 +145,14 @@ test('definition edit and flush', async ({ bench }) => {
   )
 })
 
-function createIndexDocument(blockCount: number, definitionCount: number): EditorNode {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
-  const n = editor.nodes
+function createIndexDocument(blockCount: number, definitionCount: number): Plot.Doc {
   const paragraphs = Array.from({ length: blockCount }, (_, index) => {
-    return n.paragraph(`plain paragraph ${index}`)
+    return paragraph(`plain paragraph ${index}`)
   })
   const definitions = Array.from({ length: definitionCount }, (_, index) => {
-    return n.paragraph(`[definition-${index}]: /destination/${index}`)
+    return paragraph(`[definition-${index}]: /destination/${index}`)
   })
-  return n.doc(...paragraphs, ...definitions)
+  return documentSchema.doc([...paragraphs, ...definitions])
 }
 
 test('reference index scan', async ({ bench }) => {
