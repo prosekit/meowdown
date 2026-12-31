@@ -922,7 +922,7 @@
   .ProseMirror td,
   .ProseMirror th {
     box-sizing: border-box;
-    padding: 0.4rem 0.75rem;
+    padding: calc(0.4rem + var(--meowdown-block-padding)) 0.75rem;
     border: 1px solid var(--meowdown-table-border);
     vertical-align: top;
     text-align: left;
