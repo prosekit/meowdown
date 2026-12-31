@@ -57,7 +57,6 @@ interface DecoratedRange {
 
 const emptyRanges: readonly DecoratedRange[] = []
 
-const rangeCache = new WeakMap<Plot, readonly DecoratedRange[]>()
 const decorationCache = new Map<string, Decoration.Range>()
 
 function getTokenDecoration(token: ThemedToken): Decoration.Range {
@@ -86,11 +85,8 @@ function highlightCodeBlock(codeBlock: Plot): readonly DecoratedRange[] {
   }
 
   if (!highlighter.languages.has(language)) return emptyRanges
-  const cached = rangeCache.get(codeBlock)
-  if (cached) return cached
-  let ranges = emptyRanges
   try {
-    ranges = highlighter
+    return highlighter
       .tokenize(codeBlock.textContent(), language)
       .filter((token) => token.content.length > 0)
       .map((token) => ({
@@ -100,9 +96,8 @@ function highlightCodeBlock(codeBlock: Plot): readonly DecoratedRange[] {
       }))
   } catch (error) {
     console.error('[meowdown] Failed to highlight a code block:', error)
+    return emptyRanges
   }
-  rangeCache.set(codeBlock, ranges)
-  return ranges
 }
 
 const refreshEffect = /* @__PURE__ */ Transaction.Effect.define<null>()
