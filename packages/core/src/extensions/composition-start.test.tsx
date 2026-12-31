@@ -1,7 +1,7 @@
 import { noop } from '@ocavue/utils'
 import type {} from '@vitest/browser-playwright'
 import { describe, expect, it, vi } from 'vitest'
-import { cdp, page, server } from 'vitest/browser'
+import { cdp, page, server, userEvent } from 'vitest/browser'
 import type { Plot } from 'wordgard/doc'
 import { Decoration, Widget } from 'wordgard/editor'
 import { GardSelection } from 'wordgard/state'
@@ -79,6 +79,15 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     await expect.element(wikilink).toBeVisible()
     expect(fixture.view.composing).toBe(false)
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"你┃[[Daily journal]]"`)
+  })
+
+  it('composes in a code block that is the complete document', async () => {
+    using fixture = setupComposition((n) => n.doc(n.codeBlock()))
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
+
+    await compose('ni')
+    await commit('你好')
+    await expect.poll(() => fixture.doc.eq(fixture.n.doc(fixture.n.codeBlock('你好')))).toBe(true)
   })
 
   it('keeps a leading wikilink visible in a list item', async () => {

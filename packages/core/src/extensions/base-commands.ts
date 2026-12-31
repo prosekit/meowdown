@@ -12,6 +12,7 @@ import { GardSelection, type GardState } from 'wordgard/state'
 import { fromWordgardCommand, type EditorCommand } from '../editor/command.ts'
 
 import { getNodeBuilders, normalizeListAttrs, textToLeaves } from './builders.ts'
+import { replaceCrossBlockSelection } from './list-delete.ts'
 import type {
   MeowdownCodeBlockAttrs,
   MeowdownHeadingAttrs,
@@ -163,6 +164,7 @@ export function insertText({ text, from, to }: InsertTextOptions): EditorCommand
           -1,
         )
       },
+      ...(from == null ? replaceCrossBlockSelection(state, content) : undefined),
       userEvent: 'input',
     })
     return true

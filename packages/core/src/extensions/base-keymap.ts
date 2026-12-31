@@ -2,23 +2,30 @@ import {
   Command,
   createTextblock,
   deleteEmptyPlot,
-  deleteSelection,
   deleteUnit,
   deleteWord,
   enter,
   enterInCode,
+  insertText,
   joinBackward,
   joinForward,
   liftEmptyBlock,
   splitTextblock,
 } from 'wordgard/command'
 import { Node, Plot, type Pos } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
 import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
 import { chainCommands } from '../editor/command.ts'
 import { defineKeymap } from '../editor/keymap.ts'
 
 import { selectAll, selectBlock } from './base-commands.ts'
+import { serializeClipboardSelection } from './clipboard.ts'
+import {
+  createSelectionDeletion,
+  isTableEdgeSelection,
+  replaceCrossBlockSelection,
+} from './list-delete.ts'
 import { Paragraph } from './schema.ts'
 
 type CommandResult = Transaction.Spec | false
@@ -115,7 +122,7 @@ function findSiblingBoundary(block: Pos.Plot, direction: -1 | 1): Pos | undefine
  */
 function deleteAcrossBoundary(state: GardState, direction: -1 | 1): boolean | Transaction.Spec {
   if (state.readOnly) return false
-  if (!state.selection.isCursor) return deleteSelection(state)
+  if (!state.selection.isCursor) return createSelectionDeletion(state)
   const { head } = state.sel
   const block = head.textblockParent
   if (!block || !(direction < 0 ? head.isAtStart(block) : head.isAtEnd(block))) return false
@@ -136,17 +143,102 @@ function deleteAcrossBoundary(state: GardState, direction: -1 | 1): boolean | Tr
 }
 
 /**
+ * Replace a selected block with an empty paragraph, or delete a selection that
+ * starts and ends in different blocks. This leaves a caret in the first block.
+ */
+function collapseSelectedBlocks(view: Wordgard): boolean {
+  const { state } = view
+  const { selection } = state
+  if (state.readOnly) return false
+  if (selection instanceof GardSelection.Node) {
+    const { from, to, node } = selection
+    if (!node.isBlock || !state.schema.canContain(state.sel.from.parent.type, Paragraph.type)) {
+      return false
+    }
+    view.dispatch({
+      changes: { from, to, insert: [Paragraph.create()] },
+      selection: GardSelection.cursor(from + 1),
+      userEvent: 'delete.selection',
+    })
+    return true
+  }
+  const replacement = replaceCrossBlockSelection(state, [])
+  if (!replacement) return false
+  view.dispatch({ ...replacement, userEvent: 'delete.selection' })
+  return true
+}
+
+/**
+ * Text typed over selected blocks. The range that the browser reports for such a
+ * selection can be different. The deletion is a transaction of its own that is
+ * not an `input`, so that Wordgard uses the state selection, and not the native
+ * one, for the text typed before the next flush.
+ */
+const insertOverSelectedBlocks: Command<{
+  from: number
+  to: number
+  insert: string
+  userEvent: string
+}> = (view, input) => {
+  if (!input.insert || !collapseSelectedBlocks(view)) return false
+  const { from, to } = view.state.selection
+  const insertion = insertText(view, { ...input, from, to })
+  if (typeof insertion !== 'boolean') view.dispatch(insertion)
+  return true
+}
+
+/**
+ * An input method composes at a caret.
+ */
+function handleCompositionStart(_event: CompositionEvent, view: Wordgard): void {
+  if (collapseSelectedBlocks(view)) view.flush()
+}
+
+/**
+ * The paste handlers replace a range, which removes the cells of a table. They
+ * run after this one and paste at the caret.
+ */
+function handlePaste(view: Wordgard): boolean {
+  if (isTableEdgeSelection(view.state)) collapseSelectedBlocks(view)
+  return false
+}
+
+/**
+ * Cut text with the deletion of Backspace. The Wordgard handler removes the
+ * cells of a table.
+ */
+function handleCut(event: ClipboardEvent, view: Wordgard): boolean {
+  const { state } = view
+  if (!event.clipboardData || !(state.selection instanceof GardSelection.Text)) return false
+  const deletion = createSelectionDeletion(state)
+  if (!deletion) return false
+  const { text, html } = serializeClipboardSelection(state)
+  event.clipboardData.clearData()
+  event.clipboardData.setData('text/plain', text)
+  event.clipboardData.setData('text/html', html)
+  view.dispatch({ ...deletion, userEvent: 'delete.cut' })
+  return true
+}
+
+/**
  * The block-level behavior of Enter, Backspace, and Delete, and a `Mod-a` that
  * selects the current block before the whole document.
  */
 export function defineBaseKeymap(): GardState.Extension {
-  return GardState.prec.low([
-    defineKeymap({ 'Mod-a': chainCommands(selectBlock(), selectAll()) }),
-    Command.handler(enter, ({ state }) => handleEnter(state)),
-    [deleteUnit, deleteWord].map((command) => {
-      return Command.handler(command, ({ state }, direction) => {
-        return deleteAcrossBoundary(state, direction === 'backward' ? -1 : 1)
-      })
-    }),
-  ])
+  return [
+    // This comes before the observers that prepare the caret for a composition.
+    GardState.prec.high(Wordgard.domEventObserver('compositionstart', handleCompositionStart)),
+    GardState.prec.high(Wordgard.pasteHandler.of(handlePaste)),
+    GardState.prec.low([
+      defineKeymap({ 'Mod-a': chainCommands(selectBlock(), selectAll()) }),
+      Command.handler(enter, ({ state }) => handleEnter(state)),
+      Command.handler(insertText, insertOverSelectedBlocks),
+      Wordgard.domEventHandler('cut', handleCut),
+      [deleteUnit, deleteWord].map((command) => {
+        return Command.handler(command, ({ state }, direction) => {
+          return deleteAcrossBoundary(state, direction === 'backward' ? -1 : 1)
+        })
+      }),
+    ]),
+  ]
 }

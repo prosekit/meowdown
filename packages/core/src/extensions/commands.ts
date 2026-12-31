@@ -7,6 +7,7 @@ import { chainCommands, type EditorCommand } from '../editor/command.ts'
 import { liftSelection, unsetBlockType } from './base-commands.ts'
 import { textToLeaves } from './builders.ts'
 import { isInCodeBlock } from './is-in-code-block.ts'
+import { replaceCrossBlockSelection } from './list-delete.ts'
 import { Paragraph } from './schema.ts'
 
 /** @internal */
@@ -173,6 +174,7 @@ export function insertTrigger(text: string): EditorCommand {
         selection: (context, changes) => {
           return GardSelection.near(context, changes.mapPos(to, 1), -1, -1)
         },
+        ...replaceCrossBlockSelection(state, content),
         annotations: triggerInserted.of(true),
         scrollIntoView: true,
         userEvent: 'input',

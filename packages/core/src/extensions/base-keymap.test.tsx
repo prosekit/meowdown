@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { GardSelection } from 'wordgard/state'
 
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { nodeToJSON } from './doc-json.ts'
@@ -102,6 +103,16 @@ describe('Backspace', () => {
     expect(docToMarkdown(fixture.doc)).toBe('foo\n\nbar\n')
   })
 
+  it('leaves the caret before the hidden markers of an emptied styled word', async () => {
+    using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('a **bold** c<a>')))
+    fixture.view.focus()
+    await page.locate('.ProseMirror strong').dblClick()
+    await userEvent.keyboard('{Backspace}X')
+    expect(docToMarkdown(fixture.doc)).toBe('a X**** c\n')
+  })
+
   it('keeps a hidden comment', async () => {
     using fixture = setupFixture()
     const { n } = fixture
@@ -131,6 +142,67 @@ describe('Delete', () => {
     fixture.view.focus()
     await userEvent.keyboard('{Delete}')
     expect(docToMarkdown(fixture.doc)).toBe('foo\n\n---\n\nbar\n')
+    expect(fixture.state.selection).toBeInstanceOf(GardSelection.Node)
+  })
+})
+
+describe('typing over a selection that crosses blocks', () => {
+  it.each([
+    ['- a\n- b\n- c\n', '- Xb\n- c\n'],
+    ['1. a\n2. b\n', '1. Xb\n'],
+    ['- [ ] a\n- [x] b\n', '- [ ] Xb\n'],
+    ['# h\n\nb\n', '# Xb\n'],
+    ['> a\n>\n> b\n', '> Xb\n'],
+    ['> a\n\nb\n', '> X\n'],
+    ['a\n\n# b\n', 'Xb\n'],
+  ])('keeps the first block of %j', async (markdown, expected) => {
+    using fixture = setupFixture()
+    fixture.set(markdownToDoc(markdown))
+    fixture.editor.dispatch({ selection: GardSelection.near(fixture.state, 0) })
+    fixture.view.focus()
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe(expected)
+  })
+
+  it('keeps typing after the first character', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.heading({ level: 1 }, 'aa<a>aa'), n.paragraph('bb<b>bb')))
+    fixture.view.focus()
+    await userEvent.keyboard('xyz')
+    expect(fixture.selectionSnapshot).toBe('aaxyz┃bb')
+    expect(docToMarkdown(fixture.doc)).toBe('# aaxyzbb\n')
+  })
+})
+
+describe('a selected horizontal rule', () => {
+  it('comes back with one undo after typed text', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('a<a>'), n.horizontalRule(), n.paragraph('b')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ArrowDown}qr')
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
+    expect(docToMarkdown(fixture.doc)).toBe('a\n\n---\n\nb\n')
+  })
+
+  it('gives way to typed text', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('a<a>'), n.horizontalRule(), n.paragraph('b')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(fixture.state.selection).toBeInstanceOf(GardSelection.Node)
+    await userEvent.keyboard('qr')
+    expect(docToMarkdown(fixture.doc)).toBe('a\n\nqr\n\nb\n')
+  })
+
+  it('is selected with a click', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>a'), n.horizontalRule(), n.paragraph('b')))
+    await page.locate('.ProseMirror .prosekit-horizontal-rule').click()
     expect(fixture.state.selection).toBeInstanceOf(GardSelection.Node)
   })
 })

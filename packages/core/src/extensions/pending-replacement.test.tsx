@@ -278,8 +278,40 @@ describe('accepting a multi-block result', () => {
     editor.commands.appendPendingReplacementText('one\n\ntwo')
     editor.commands.acceptPendingReplacement()
 
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| one two | d |\n')
+    const [table] = fixture.doc.content
+    expect(table.isPlot && table.textContent()).toContain('one\ntwo')
+  })
+
+  it('keeps the text of a list in a table cell', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(markdownToDoc('| a | b |\n| --- | --- |\n| say hello now | d |\n'))
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({ from, to: from + 5, mode: 'replace' })
+    editor.commands.appendPendingReplacementText('- one\n- **two**')
+    editor.commands.acceptPendingReplacement()
+
     expect(docToMarkdown(fixture.doc)).toBe(
-      '| a | b |\n| --- | --- |\n|  |  |\n\none\n\ntwo\n\n|  |\n| --- |\n| d |\n|  |\n',
+      '| a | b |\n| --- | --- |\n| say one **two** now | d |\n',
     )
+  })
+
+  it('keeps the rows and columns when the range covers several cells', () => {
+    using fixture = setupFixture()
+    const { editor } = fixture
+    fixture.set(markdownToDoc('| a | b |\n| --- | --- |\n| hello | d |\n'))
+    const from = findText(fixture.doc, 'hello')
+
+    editor.commands.startPendingReplacement({
+      from,
+      to: findText(fixture.doc, 'd') + 1,
+      mode: 'replace',
+    })
+    editor.commands.appendPendingReplacementText('one\n\ntwo')
+    editor.commands.acceptPendingReplacement()
+
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |\n| --- | --- |\n| one two |  |\n')
   })
 })

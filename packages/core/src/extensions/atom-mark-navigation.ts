@@ -20,7 +20,7 @@ import {
 
 type Direction = -1 | 1
 
-type MotionName = 'left' | 'right' | 'forward' | 'backward'
+export type MotionName = 'left' | 'right' | 'forward' | 'backward'
 
 // Stands for one whole atom unit in projected text. A line separator is a
 // segment of its own for the word segmenter.
@@ -141,7 +141,10 @@ function findWordTarget(state: GardState, direction: Direction): number | undefi
   return next.positions[findWordBoundary(next.text, edge, direction)]
 }
 
-function getMotionDirection(state: GardState, name: MotionName): Direction {
+/**
+ * Whether a motion goes forward (`1`) or backward (`-1`) in the document.
+ */
+export function getMotionDirection(state: GardState, name: MotionName): Direction {
   if (name === 'forward') return 1
   if (name === 'backward') return -1
   const textblock: Plot | undefined = state.sel.head.textblockParent?.node

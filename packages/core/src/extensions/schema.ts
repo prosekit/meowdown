@@ -157,6 +157,7 @@ export const CodeBlock: Plot.Type<MeowdownCodeBlockAttrs> = /* @__PURE__ */ Plot
     group: Content,
     role: Node.Role.Code,
     defining: true,
+    cursorBarrier: false,
     shape: {
       structure: (attrs) => {
         return Elt.mk(

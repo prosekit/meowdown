@@ -35,19 +35,22 @@ function findLastRangeRect(range: Range): CaretRect | undefined {
 }
 
 /**
- * The caret rect at the head, on the line that `headSide` selects. Every
+ * The caret rect at `caretPos`, on the line that `caretSide` selects. Every
  * position touching a hidden run shares one visual point (the run has zero
- * width), so when the head itself measures flat we probe from the run's far
+ * width), so when the position itself measures flat we probe from the run's far
  * ends instead.
  */
-export function findCoordsCaretRect(wg: Wordgard): CaretRect | undefined {
+export function findCoordsCaretRect(
+  wg: Wordgard,
+  caretPos: number,
+  caretSide: -1 | 1,
+): CaretRect | undefined {
   const { state } = wg
-  const { head, headSide } = state.selection
-  const runBefore = getHiddenRunBefore(state, head)
-  const runAfter = getHiddenRunAfter(state, head)
+  const runBefore = getHiddenRunBefore(state, caretPos)
+  const runAfter = getHiddenRunAfter(state, caretPos)
   const probes: [pos: number, side: -1 | 1][] = [
-    [head, headSide],
-    [head, headSide === 1 ? -1 : 1],
+    [caretPos, caretSide],
+    [caretPos, caretSide === 1 ? -1 : 1],
   ]
   if (runBefore != null) probes.push([runBefore.from, -1])
   if (runAfter != null) probes.push([runAfter.to, 1])
@@ -65,17 +68,16 @@ export function findCoordsCaretRect(wg: Wordgard): CaretRect | undefined {
 // geometry; the caret sits flush against its outer edge. A preview wrapped
 // across lines has one client rect per line fragment; the caret hugs the
 // fragment at its own end, never the multi-line union box.
-export function findAtomCaretRect(wg: Wordgard): CaretRect | undefined {
+export function findAtomCaretRect(wg: Wordgard, caretPos: number): CaretRect | undefined {
   const state = wg.state
-  const head = state.selection.head
   for (const markName of ATOM_SOURCE_MARK_NAMES) {
-    const range = getMarkRangeAt(state, head, markName)
-    if (range == null || (range.from !== head && range.to !== head)) continue
+    const range = getMarkRangeAt(state, caretPos, markName)
+    if (range == null || (range.from !== caretPos && range.to !== caretPos)) continue
     const preview = findAtomPreviewElement(wg, range.from + 1)
     if (preview == null) continue
     const fragments = Array.from(preview.getClientRects()).filter((rect) => rect.height > 0)
     if (fragments.length === 0) continue
-    const atEnd = range.to === head
+    const atEnd = range.to === caretPos
     const fragment = atEnd ? fragments[fragments.length - 1] : fragments[0]
     const left = atEnd ? fragment.right : fragment.left
     return { left, top: fragment.top, height: fragment.height }
@@ -104,11 +106,21 @@ export function findAtomEdgeRect(wg: Wordgard, pos: number, side: -1 | 1): Caret
 }
 
 /**
+ * The caret rect at `pos` without the native selection, which is anchored at
+ * the selection start. Undefined when the position has no measurable geometry
+ * at all.
+ */
+export function measureCaretRect(wg: Wordgard, pos: number, side: -1 | 1): CaretRect | undefined {
+  return findCoordsCaretRect(wg, pos, side) ?? findAtomCaretRect(wg, pos)
+}
+
+/**
  * The caret rect for scroll targeting: the head-anchored subset of the
  * geometry the virtual caret draws. Skips the native-selection measurement
  * (anchored at the selection start, not the head) and the cosmetic stretch.
  * Undefined when the head has no measurable geometry at all.
  */
 export function measureCaretScrollRect(wg: Wordgard): CaretRect | undefined {
-  return findCoordsCaretRect(wg) ?? findAtomCaretRect(wg)
+  const { head, headSide } = wg.state.selection
+  return measureCaretRect(wg, head, headSide)
 }

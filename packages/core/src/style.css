@@ -221,8 +221,10 @@
     caret-color: var(--meowdown-caret);
   }
 
+  /* In a read-only editor, the scroller takes the focus. */
   wg-scroller {
     display: block;
+    outline: none;
   }
 
   /* Wordgard hides the native caret and draws its own (`.wg-cursor-v` in text,

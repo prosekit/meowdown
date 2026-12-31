@@ -1,10 +1,13 @@
+import { writeClipboard } from '@meowdown/vitest/clipboard'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { Leaf, type Plot } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
 import { docToMarkdown } from '../converters/doc-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
+import { findText } from '../testing/find-text.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { getNodeName } from './doc-json.ts'
 import { isNodeOfType, type NodeName } from './node-names.ts'
@@ -355,6 +358,35 @@ describe('table cell is inline-only', () => {
   })
 })
 
+describe('deleteTableColumn', () => {
+  function setupColumns() {
+    const fixture = setupFixture()
+    fixture.set(markdownToDoc('| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n'))
+    return fixture
+  }
+
+  it('selects the next column', async () => {
+    using fixture = setupColumns()
+    const { editor } = fixture
+    editor.commands.selectTableColumn({ anchor: findText(fixture.doc, 'b') })
+    expect(editor.commands.deleteTableColumn()).toBe(true)
+    fixture.view.focus()
+    await userEvent.keyboard('{Backspace}')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', '', '1', ''])
+  })
+
+  it('puts the caret in the previous column after the last one', async () => {
+    using fixture = setupColumns()
+    const { editor } = fixture
+    editor.commands.selectTableColumn({ anchor: findText(fixture.doc, 'c') })
+    expect(editor.commands.deleteTableColumn()).toBe(true)
+    expect(isCellSelection(fixture.state.selection)).toBe(false)
+    fixture.view.focus()
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'bX', '1', '2'])
+  })
+})
+
 describe('arrow keys in a table', () => {
   it('ArrowRight at the end of a cell goes to the next cell', async () => {
     using fixture = setupCaretTable('a<a>', 'b')
@@ -482,6 +514,132 @@ describe('Backspace and Delete near a table', () => {
     await userEvent.keyboard('{Delete}')
     await userEvent.keyboard('X')
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
+  })
+})
+
+describe('a selection that crosses the edge of a table', () => {
+  const MARKDOWN = [
+    'top\n',
+    '| a1 | b1 | c1 |',
+    '| --- | --- | --- |',
+    '| a2 | b2 | c2 |',
+    '| a3 | b3 | c3 |\n',
+    'end',
+  ].join('\n')
+
+  function setupMarkdown() {
+    const fixture = setupFixture()
+    fixture.set(markdownToDoc(MARKDOWN))
+    fixture.view.focus()
+    return fixture
+  }
+
+  function getMarkdown(fixture: Fixture): string {
+    return docToMarkdown(fixture.doc)
+  }
+
+  /**
+   * Drag the mouse from a character of one block to a character of another one.
+   */
+  async function drag(fixture: Fixture, start: [string, number], end: [string, number]) {
+    const root = page.locate('.ProseMirror')
+    const [source, target] = [start, end].map(([text, offset]) => {
+      const block = root.getByText(text, { exact: true })
+      const box = block.element().getBoundingClientRect()
+      const coords = fixture.view.coordsAtPos(findText(fixture.doc, text) + offset)
+      const position = { x: coords.left - box.left, y: (coords.top + coords.bottom) / 2 - box.top }
+      return { block, position }
+    })
+    await userEvent.dragAndDrop(source.block, target.block, {
+      sourcePosition: source.position,
+      targetPosition: target.position,
+      steps: 8,
+    })
+  }
+
+  it('Backspace after a drag into the table clears only the covered cells', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 0], ['b2', 1])
+    await userEvent.keyboard('{Backspace}')
+    expect(getMarkdown(fixture)).toBe(
+      '|  |  |  |\n| --- | --- | --- |\n|  | 2 | c2 |\n| a3 | b3 | c3 |\n\nend\n',
+    )
+  })
+
+  it.each([
+    ['{Backspace}', 't2'],
+    ['X', 'tX2'],
+    ['{ControlOrMeta>}x{/ControlOrMeta}', 't2'],
+    ['{Enter}', 't\n\n2'],
+  ])('%s after a drag into the table keeps the rows and columns', async (keys, first) => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.keyboard(keys)
+    expect(getMarkdown(fixture)).toBe(
+      `${first}\n\n|  |  |  |\n| --- | --- | --- |\n|  |  | c2 |\n| a3 | b3 | c3 |\n\nend\n`,
+    )
+  })
+
+  it('a paste after a drag into the table keeps the rows and columns', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await writeClipboard({ 'text/plain': 'zz' })
+    await userEvent.paste()
+    await userEvent.keyboard('X')
+    expect(getMarkdown(fixture)).toBe(
+      'tzzX2\n\n|  |  |  |\n| --- | --- | --- |\n|  |  | c2 |\n| a3 | b3 | c3 |\n\nend\n',
+    )
+  })
+
+  it.each(['{Backspace}', '{ControlOrMeta>}x{/ControlOrMeta}'])(
+    '%s after a drag out of the table clears the cells on the way',
+    async (keys) => {
+      using fixture = setupMarkdown()
+      await drag(fixture, ['b2', 1], ['end', 2])
+      expect(isCellSelection(fixture.state.selection)).toBe(true)
+      await userEvent.keyboard(keys)
+      expect(getMarkdown(fixture)).toBe(
+        'top\n\n| a1 | b1 | c1 |\n| --- | --- | --- |\n|  |  | c2 |\n|  |  | c3 |\n\nend\n',
+      )
+    },
+  )
+
+  it('Backspace after an upward drag into the table joins the text to the cell', async () => {
+    using fixture = setupMarkdown()
+    await drag(fixture, ['end', 2], ['b2', 1])
+    await userEvent.keyboard('{Backspace}X')
+    expect(getMarkdown(fixture)).toBe(
+      'top\n\n| a1 | b1 | c1 |\n| --- | --- | --- |\n| a2 | bXd |  |\n|  |  |  |\n',
+    )
+  })
+
+  it('one undo restores the cells', async () => {
+    using fixture = setupMarkdown()
+    const before = getMarkdown(fixture)
+    await drag(fixture, ['top', 1], ['b2', 1])
+    await userEvent.keyboard('X')
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
+    expect(getMarkdown(fixture)).toBe(before)
+  })
+
+  it.each([
+    ['ArrowLeft', 'a1', 0],
+    ['ArrowRight', 'c3', 2],
+    ['ArrowRight', 'top', 3],
+  ])('Shift-%s at the edge next to %s keeps the caret', async (key, text, offset) => {
+    using fixture = setupMarkdown()
+    const position = findText(fixture.doc, text) + offset
+    fixture.view.dispatch({ selection: GardSelection.cursor(position) })
+    await userEvent.keyboard(`{Shift>}{${key}}{${key}}{/Shift}`)
+    const { anchor, head } = fixture.state.selection
+    expect([anchor, head]).toEqual([position, position])
+  })
+
+  it('Shift-ArrowDown out of the last row selects text up to the next block', async () => {
+    using fixture = setupMarkdown()
+    fixture.view.dispatch({ selection: GardSelection.cursor(findText(fixture.doc, 'c3') + 2) })
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}{Backspace}')
+    expect(getMarkdown(fixture)).toBe(MARKDOWN.replace(/\n\nend$/, '\n'))
   })
 })
 

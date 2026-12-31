@@ -1,4 +1,3 @@
-import { history } from 'wordgard/history'
 import { GardState } from 'wordgard/state'
 
 import { createEditor, defineCommands, type Editor } from '../editor/editor.ts'
@@ -8,16 +7,17 @@ import { blocksCommands, defineBlocksArea } from './areas/blocks.ts'
 import { caretCommands, defineCaretArea } from './areas/caret.ts'
 import { clipboardCommands, defineClipboardArea } from './areas/clipboard.ts'
 import { codeBlocksCommands, defineCodeBlocksArea } from './areas/code-blocks.ts'
-import { defineInlineCommandsArea, inlineCommandsCommands } from './areas/inline-commands.ts'
 import { defineEmbedsArea, embedsCommands } from './areas/embeds.ts'
+import { defineInlineCommandsArea, inlineCommandsCommands } from './areas/inline-commands.ts'
 import { defineInlineTextArea, inlineTextCommands } from './areas/inline-text.ts'
 import { defineListsArea, listsCommands } from './areas/lists.ts'
 import { defineMiscArea, miscCommands } from './areas/misc.ts'
 import { defineNavigationArea, navigationCommands } from './areas/navigation.ts'
 import { defineTablesArea, tablesCommands } from './areas/tables.ts'
-import { defineEditorConfig } from './editor-config.ts'
 import type { EditorConfig } from './editor-config-types.ts'
+import { defineEditorConfig } from './editor-config.ts'
 import { frontmatterField } from './frontmatter.ts'
+import { defineHistory } from './history.ts'
 import { defineInlineMarkPlugin } from './inline-mark-plugin.ts'
 import { defineMarkMode } from './mark-mode.ts'
 import { SCHEMA_ELEMENTS } from './schema.ts'
@@ -69,7 +69,7 @@ export function defineEditorExtension(options: EditorExtensionOptions = {}): Edi
     defineBlocksArea(),
     defineMiscArea(),
 
-    history(),
+    defineHistory(),
   ]
 }
 

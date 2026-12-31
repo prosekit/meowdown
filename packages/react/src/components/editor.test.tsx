@@ -860,6 +860,30 @@ describe('editor layout', () => {
     expect(content.bottom).toBe(host.bottom)
   })
 
+  it('lets a class on the editable element set its minimum height', async () => {
+    await render(
+      <>
+        <style>{'.test-tall { min-height: 100px; }'}</style>
+        <MarkdownEditor initialMarkdown="" editorClassName="test-tall" />
+      </>,
+    )
+    await expect.element(pmRoot).toHaveClass('test-tall')
+    expect(getComputedStyle(pmRoot.element()).minHeight).toBe('100px')
+    expect(pmRoot.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(100)
+  })
+
+  it('shows no focus outline in a read-only editor', async () => {
+    await render(<MarkdownEditor initialMarkdown="Hi" readOnly />)
+    await pmRoot.click()
+    // A key press turns on `:focus-visible`.
+    await userEvent.keyboard('{ArrowRight}')
+    const surface = page.locate('.meowdown').element()
+    const outlined = [surface, ...surface.querySelectorAll('*')].filter((element) => {
+      return getComputedStyle(element).outlineStyle !== 'none'
+    })
+    expect(outlined).toEqual([])
+  })
+
   // A flex container lays out the whole document twice for each change.
   it('keeps the document in a block container', async () => {
     await render(<MarkdownEditor initialMarkdown="Hi" />)

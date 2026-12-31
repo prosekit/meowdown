@@ -460,6 +460,46 @@ describe('code block Mermaid preview', () => {
   })
 })
 
+describe('arrow keys next to a rendered block', () => {
+  const sources = [
+    ['math', '$$\nx^2\n$$'],
+    ['Mermaid', '```mermaid\nflowchart LR\n  A --> B\n```'],
+  ]
+
+  async function pressAndType(source: string, keys: string[]): Promise<string | undefined> {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <ProseKitEditor ref={ref} markMode="hide" initialMarkdown={`a\n\n${source}\n\nz`} />,
+    )
+    await expect.element(page.locate('.ProseMirror pre')).not.toBeVisible()
+    ref.current?.focus()
+    for (const key of keys) await userEvent.keyboard(key)
+    await userEvent.keyboard('q')
+    return ref.current?.getMarkdown()
+  }
+
+  it.each(sources)('ArrowDown passes a %s block', async (_name, source) => {
+    const markdown = await pressAndType(source, ['{ArrowDown}'])
+    expect(markdown).toBe(`a\n\n${source}\n\nqz\n`)
+  })
+
+  it.each(sources)('ArrowRight passes a %s block', async (_name, source) => {
+    const markdown = await pressAndType(source, ['{ArrowRight}', '{ArrowRight}'])
+    expect(markdown).toBe(`a\n\n${source}\n\nqz\n`)
+  })
+
+  it.each(sources)('ArrowUp and ArrowLeft pass a %s block', async (_name, source) => {
+    const markdown = await pressAndType(source, [
+      '{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}',
+      '{ArrowUp}',
+      '{ArrowDown}',
+      '{ArrowLeft}',
+      '{ArrowLeft}',
+    ])
+    expect(markdown).toBe(`aq\n\n${source}\n\nz\n`)
+  })
+})
+
 describe('code block node selection', () => {
   const codeBlock = page.getByTestId('code-block')
   const dragHandle = page.getByTestId('block-handle-drag')

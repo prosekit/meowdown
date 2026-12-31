@@ -111,3 +111,39 @@ describe('Shift-Enter at the end of a code block', () => {
     expect(fixture.doc.eq(n.doc(n.codeBlock('code'), n.paragraph('X')))).toBe(true)
   })
 })
+
+describe('a code block at the document edge', () => {
+  it.each([
+    ['Shift-Enter', pressShiftEnter],
+    ['Mod-Enter', pressModEnter],
+  ])('%s exits after Mod-ArrowDown', async (_name, pressExit) => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>x'), n.codeBlock('cd')))
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+    await pressExit()
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.paragraph('x'), n.codeBlock('cd'), n.paragraph('q')))).toBe(true)
+  })
+
+  it('ArrowRight moves over one character of a leading code block', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('cd'), n.paragraph('x<a>')))
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
+    await userEvent.keyboard('{ArrowRight}')
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.codeBlock('cqd'), n.paragraph('x')))).toBe(true)
+  })
+
+  it('ArrowLeft and ArrowUp stay in a leading code block', async () => {
+    using fixture = setupEditor()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('cd'), n.paragraph('x<a>')))
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
+    await userEvent.keyboard('{ArrowLeft}')
+    await userEvent.keyboard('{ArrowUp}')
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.codeBlock('qcd'), n.paragraph('x')))).toBe(true)
+  })
+})

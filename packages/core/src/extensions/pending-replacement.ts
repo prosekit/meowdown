@@ -1,4 +1,4 @@
-import { Plot, type ChangeSet, type Token } from 'wordgard/doc'
+import { ChangeSet, Plot, type Node, type Pos, type Token } from 'wordgard/doc'
 import { Decoration, Wordgard } from 'wordgard/editor'
 import { GardSelection, GardState, Transaction } from 'wordgard/state'
 
@@ -9,6 +9,9 @@ import { defineKeymap } from '../editor/keymap.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import { isNodeOfType } from './node-names.ts'
+import { LineBreak } from './schema.ts'
+import { deleteTableEdgeRange } from './table-edge-selection.ts'
+import { findCell } from './table-utils.ts'
 
 /**
  * Where an accepted replacement lands relative to the source range.
@@ -203,6 +206,37 @@ function replaceWithInline(from: number, to: number, paragraph: Plot): Transacti
 }
 
 /**
+ * The inline content of every textblock in `blocks`, with a line break between
+ * two textblocks.
+ */
+function joinTextblocks(blocks: Plot.Doc): Node[] {
+  const content: Node[] = []
+  blocks.iterate((node) => {
+    if (!node.isPlot || !node.isTextblock) return true
+    if (node.contentLength === 0) return false
+    if (content.length > 0) content.push(LineBreak)
+    content.push(...node.content)
+    return false
+  })
+  return content
+}
+
+/**
+ * Replace a range that starts in a table cell. A cell holds only inline content,
+ * so the blocks join into one text. The other cells in the range become empty.
+ */
+function replaceInCell(from: Pos, to: Pos, blocks: Plot.Doc): Transaction.Spec {
+  const content = joinTextblocks(blocks)
+  const length = content.reduce((total, node) => total + node.length, 0)
+  const deletion = deleteTableEdgeRange(from, to, true)
+  const insertion = ChangeSet.create(deletion.apply(from.doc), { from: from.pos, insert: content })
+  return {
+    changes: deletion.compose(insertion),
+    selection: GardSelection.cursor(from.pos + length),
+  }
+}
+
+/**
  * Replace the range with `blocks`. A textblock that the range cuts keeps its
  * remaining text in its own block; a textblock that the range covers is
  * replaced as a whole.
@@ -256,6 +290,7 @@ function createReplacement(
   if (textblock && isInTextblock && block?.isPlot && isNodeOfType(block, 'paragraph')) {
     return replaceWithInline(from, to, block)
   }
+  if (findCell(doc.resolve(from))) return replaceInCell(doc.resolve(from), doc.resolve(to), parsed)
   return replaceWithBlocks(doc, { from, to }, parsed)
 }
 

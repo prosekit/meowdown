@@ -219,3 +219,16 @@ describe('reactive editor configuration', () => {
     expect(second).toHaveBeenCalledOnce()
   })
 })
+
+describe('the first caret position', () => {
+  it('is in the first cell when the document starts with a table', async () => {
+    const ref = createRef<EditorHandle>()
+    const markdown = '| a | b |\n| --- | --- |\n| c | d |\n\nx\n'
+    await render(<ProseKitEditor ref={ref} markMode="hide" initialMarkdown={markdown} />)
+    ref.current?.focus()
+    await userEvent.keyboard('q')
+    await expect
+      .poll(() => ref.current?.getMarkdown())
+      .toBe('| qa | b |\n| --- | --- |\n| c | d |\n\nx\n')
+  })
+})

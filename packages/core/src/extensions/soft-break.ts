@@ -12,6 +12,7 @@ import { isAfterLineBreak, isBeforeLineBreak } from '../utils/line-break.ts'
 import { insertCodeLineBreak } from './code-block-enter.ts'
 import { exitCodeBlockAtEnd } from './code-block-exit.ts'
 import { enterInList } from './list-commands.ts'
+import { replaceCrossBlockSelection } from './list-delete.ts'
 import { isNodeOfType } from './node-names.ts'
 import { LineBreak } from './schema.ts'
 
@@ -69,6 +70,7 @@ const insertSoftBreakLeaf: EditorCommand = (state, dispatch) => {
   dispatch?.({
     changes: state.selection.replaceWith(LineBreak),
     selection: GardSelection.cursor(state.selection.from + 1),
+    ...replaceCrossBlockSelection(state, [LineBreak]),
     scrollIntoView: true,
   })
   return true

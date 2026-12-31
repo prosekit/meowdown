@@ -43,9 +43,10 @@ function stretchCaretRect(rect: CaretRect): CaretRect {
 }
 
 function measureCaretRect(wg: Wordgard): CaretRect | undefined {
-  const rect = findCoordsCaretRect(wg)
+  const { head, headSide } = wg.state.selection
+  const rect = findCoordsCaretRect(wg, head, headSide)
   if (rect != null) return stretchCaretRect(rect)
-  return findAtomCaretRect(wg)
+  return findAtomCaretRect(wg, head)
 }
 
 // Beside a hidden run the browser can place the native caret in the hidden text,

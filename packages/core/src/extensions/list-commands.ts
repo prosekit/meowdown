@@ -1,5 +1,6 @@
 import { joinBackward, joinBlocks, splitTextblock } from 'wordgard/command'
 import { Plot, type Node, type Pos } from 'wordgard/doc'
+import { history } from 'wordgard/history'
 import { GardSelection, type GardState } from 'wordgard/state'
 
 import { chainCommands, type EditorCommand } from '../editor/command.ts'
@@ -99,7 +100,13 @@ function exitEmptyItem(
   if (!dedentWholeRange(transform, range, strict)) return false
   if (dispatch) {
     transform.fixLists()
-    dispatch(transform.toSpec({ userEvent: 'split.list', scrollIntoView: true }))
+    dispatch(
+      transform.toSpec({
+        annotations: history.isolate.of('after'),
+        userEvent: 'split.list',
+        scrollIntoView: true,
+      }),
+    )
   }
   return true
 }

@@ -14,9 +14,11 @@ import { CellSelection, tables } from 'wordgard/table'
 import { chainCommands, toWordgardCommand, type EditorCommand } from '../editor/command.ts'
 import { defineKeymap } from '../editor/keymap.ts'
 
+import { deleteSelectedContent } from './list-delete.ts'
 import { Table } from './schema.ts'
 import { defineTableAlignSync } from './table-column-align.ts'
 import { deleteCellSelection, deleteTable } from './table-commands.ts'
+import { defineTableEdgeSelection, isTableEdgeRange } from './table-edge-selection.ts'
 import {
   coversAllColumns,
   coversAllRows,
@@ -113,8 +115,13 @@ function deleteAtTableEdge(forward: boolean): EditorCommand {
   }
 }
 
+const deleteOverTableEdge: EditorCommand = (state, dispatch) => {
+  const { from, to } = state.sel
+  return isTableEdgeRange(from, to) && deleteSelectedContent(state, dispatch)
+}
+
 function deleteInTable(forward: boolean): EditorCommand {
-  return chainCommands(deleteCellSelection(), deleteAtTableEdge(forward))
+  return chainCommands(deleteCellSelection(), deleteOverTableEdge, deleteAtTableEdge(forward))
 }
 
 function deleteUnitInTable(forward: boolean): EditorCommand {
@@ -190,6 +197,7 @@ export function defineTable(): GardState.Extension {
     defineTableCommandHandlers(),
     // An earlier extender runs later, so the sync sees the corrected table.
     defineTableAlignSync(),
+    defineTableEdgeSelection(),
     CellSelection.extension,
     tables.correction,
     tables.pasteHandler,

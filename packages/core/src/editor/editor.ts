@@ -2,8 +2,10 @@ import type { Plot } from 'wordgard/doc'
 import { Wordgard } from 'wordgard/editor'
 import { GardState, Transaction, type GardSelection } from 'wordgard/state'
 
-import { getNodeBuilders, type NodeBuilders } from '../extensions/builders.ts'
 import { CONTENT_CLASS } from '../class-names.ts'
+import { getNodeBuilders, type NodeBuilders } from '../extensions/builders.ts'
+import { installNativeGeometry } from '../extensions/native-geometry.ts'
+import { getDocBoundary } from '../extensions/select-doc-boundary.ts'
 
 import type { CommandAction, CommandActions, CommandCreator, EditorCommand } from './command.ts'
 
@@ -81,7 +83,7 @@ export class Editor<
   #createState(doc: Plot.Doc | undefined, selection: GardSelection | undefined): GardState {
     return GardState.create({
       doc: doc ?? this.nodes.doc(),
-      selection,
+      selection: selection ?? ((context) => getDocBoundary(context, -1)),
       config: [
         this.#extension,
         [...this.#used].map(([compartment, extension]) => compartment.of(extension)),
@@ -187,6 +189,7 @@ export class Editor<
       parent: place,
       config: undefined,
     })
+    installNativeGeometry(this.#view)
     this.#bindView(this.#view)
     for (const handler of this.#mountHandlers) handler()
   }

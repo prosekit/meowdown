@@ -641,7 +641,7 @@ export function ProseKitEditor({
         // explicitly needs one.
         if (forceMarkdown || currentMarkdown !== nextMarkdown) {
           spec.changes = { from: 0, to: currentDoc.length, insert: doc.content }
-          spec.selection = (context) => GardSelection.atEnd(context)
+          spec.selection = (context) => resolveSelection(context, 'end')
         } else if (!selection) {
           return
         }

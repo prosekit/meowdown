@@ -222,6 +222,66 @@ describe('keymap', () => {
   })
 })
 
+describe('a declined toggle key', () => {
+  it.each(['b', 'i', 'e'])(
+    'Mod-%s in a code block leaves the text and the typing alone',
+    async (key) => {
+      using fixture = setupFixture()
+      const { n } = fixture
+      fixture.set(n.doc(n.codeBlock({ language: 'js' }, '<a>const')))
+      fixture.view.focus()
+      await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`)
+      await userEvent.keyboard('q')
+      expect(getBlockText(fixture.doc, 0)).toBe('qconst')
+    },
+  )
+
+  it.each(['b', 'i', 'e'])(
+    'Mod-%s over text in a code block leaves the text alone',
+    async (key) => {
+      using fixture = setupFixture()
+      const { n } = fixture
+      fixture.set(n.doc(n.codeBlock({ language: 'js' }, '<a>const<b> x')))
+      fixture.view.focus()
+      await userEvent.keyboard(`{ControlOrMeta>}${key}{/ControlOrMeta}`)
+      expect(getBlockText(fixture.doc, 0)).toBe('const x')
+      await userEvent.keyboard('q')
+      expect(getBlockText(fixture.doc, 0)).toBe('q x')
+    },
+  )
+
+  it('Mod-i before an unclosed delimiter leaves the text and the typing alone', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>*caa x')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}i{/ControlOrMeta}')
+    await userEvent.keyboard('a')
+    expect(getBlockText(fixture.doc, 0)).toBe('a*caa x')
+  })
+})
+
+describe('commands with nothing to act on', () => {
+  it.each([
+    ['toggleStrong', 'a code block'],
+    ['toggleEm', 'a code block'],
+    ['toggleCode', 'a code block'],
+    ['toggleDel', 'a code block'],
+    ['toggleHighlight', 'a code block'],
+    ['insertLink', 'a code block'],
+    ['insertLink', 'a caret'],
+    ['updateLink', 'a caret'],
+    ['removeLink', 'a caret'],
+  ] as const)('%s returns false for %s', (command, place) => {
+    using fixture = setupFixture()
+    const { editor, n } = fixture
+    const block = place === 'a caret' ? n.paragraph('ab<a>cd') : n.codeBlock({}, 'ab<a>cd')
+    fixture.set(n.doc(block))
+    expect(editor.commands[command]({})).toBe(false)
+    expect(getBlockText(fixture.doc, 0)).toBe('abcd')
+  })
+})
+
 describe('other constructs', () => {
   it('toggleEm, toggleCode, toggleDel, toggleHighlight wrap with their delimiters', () => {
     for (const [command, expected] of [

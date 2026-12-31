@@ -43,7 +43,7 @@ function openWikilinkMenu({ allowEmpty }: OpenWikilinkMenuOptions): EditorComman
       return false
     }
 
-    let query = cleanTextFromSlice(sliceSelection(state))
+    let query = selection.empty ? '' : cleanTextFromSlice(sliceSelection(state))
     if (query.startsWith(WIKILINK_OPEN)) {
       return false
     }

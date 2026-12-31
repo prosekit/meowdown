@@ -1,6 +1,13 @@
+import { returnTrue } from '@ocavue/utils'
+import {
+  Command,
+  toggleEmphasis as toggleWordgardEmphasis,
+  toggleStrong as toggleWordgardStrong,
+  toggleUnderline as toggleWordgardUnderline,
+} from 'wordgard/command'
 import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
 
-import type { EditorCommand } from '../editor/command.ts'
+import { toWordgardCommand, type EditorCommand } from '../editor/command.ts'
 import { defineKeymap } from '../editor/keymap.ts'
 
 import { textToLeaves } from './builders.ts'
@@ -153,12 +160,34 @@ export const toggleCode = (): EditorCommand => toggleInline(TOGGLE_SPECS.code)
 export const toggleDel = (): EditorCommand => toggleInline(TOGGLE_SPECS.del)
 export const toggleHighlight = (): EditorCommand => toggleInline(TOGGLE_SPECS.highlight)
 
+/**
+ * The browser formatting commands, such as those of the context menu or of a
+ * declined key. The Wordgard defaults need marks that this schema leaves out.
+ */
+function defineFormatInputHandlers(): GardState.Extension {
+  const claim = (command: EditorCommand): Command => {
+    const run = toWordgardCommand(command)
+    return (view) => {
+      run(view, null)
+      return true
+    }
+  }
+  return [
+    Command.handler(toggleWordgardStrong, claim(toggleStrong())),
+    Command.handler(toggleWordgardEmphasis, claim(toggleEm())),
+    Command.handler(toggleWordgardUnderline, returnTrue),
+  ]
+}
+
 export function defineInlineToggleKeymap(): GardState.Extension {
-  return defineKeymap({
-    'Mod-b': toggleStrong(),
-    'Mod-i': toggleEm(),
-    'Mod-e': toggleCode(),
-    'Mod-Shift-x': toggleDel(),
-    'Mod-Shift-h': toggleHighlight(),
-  })
+  return [
+    defineKeymap({
+      'Mod-b': toggleStrong(),
+      'Mod-i': toggleEm(),
+      'Mod-e': toggleCode(),
+      'Mod-Shift-x': toggleDel(),
+      'Mod-Shift-h': toggleHighlight(),
+    }),
+    defineFormatInputHandlers(),
+  ]
 }

@@ -1,9 +1,11 @@
+import { isChromium } from '@meowdown/vitest/helpers'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { GardSelection } from 'wordgard/state'
 
 import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
+import { isApple } from '../utils/is-mod-event.ts'
 
 import { swapTopLevelBlock } from './move-block.ts'
 
@@ -170,5 +172,32 @@ describe('defineMoveBlock', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('p<a>1'), n.paragraph('p<b>2'), n.paragraph('p3')))
     expect(swapTopLevelBlock(1)(fixture.state)).toBe(false)
+  })
+})
+
+describe('the caret after a move', () => {
+  // TODO: only macOS browsers have a native paragraph motion for these keys.
+  it.runIf(isApple && isChromium())('stays in the cell of a table', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    const table = n.table(n.tableRow(n.tableHeaderCell('a<a>a'), n.tableHeaderCell('bb')))
+    fixture.set(n.doc(n.paragraph('x'), table, n.paragraph('y')))
+    fixture.view.focus()
+    await pressAltDown()
+    await userEvent.keyboard('q')
+    expect(fixture.state.sel.head.parent.node.textContent()).toBe('aaq')
+    await pressAltUp()
+    await userEvent.keyboard('q')
+    expect(fixture.state.sel.head.parent.node.textContent()).toBe('qaaq')
+  })
+
+  it('types into the block that moved', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>a'), n.heading({ level: 1 }, 'b'), n.paragraph('c')))
+    fixture.view.focus()
+    await pressAltDown()
+    await userEvent.keyboard('X')
+    expect(docToMarkdown(fixture.doc)).toBe('# b\n\nXa\n\nc\n')
   })
 })

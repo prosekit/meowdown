@@ -22,9 +22,8 @@ export interface DraggedContent extends PositionRange {
   readonly node?: Node
 }
 
-const setDraggedContentEffect = /* @__PURE__ */ Transaction.Effect.define<
-  DraggedContent | undefined
->({
+// Wordgard drops an effect whose mapped value is `undefined`, so `null` clears.
+const setDraggedContentEffect = /* @__PURE__ */ Transaction.Effect.define<DraggedContent | null>({
   name: 'meowdown-dragged-content',
 })
 
@@ -40,7 +39,7 @@ const draggedContentField: GardState.Field<DraggedContent | undefined> =
         dragged = { ...dragged, from, to }
       }
       for (const effect of transaction.effects) {
-        if (effect.is(setDraggedContentEffect)) dragged = effect.value
+        if (effect.is(setDraggedContentEffect)) dragged = effect.value ?? undefined
       }
       return dragged
     },
@@ -55,7 +54,7 @@ export function getDraggedContent(state: GardState): DraggedContent | undefined 
 
 function clearDraggedContent(view: Wordgard): void {
   if (!getDraggedContent(view.state)) return
-  view.dispatch({ effects: setDraggedContentEffect.of(undefined) })
+  view.dispatch({ effects: setDraggedContentEffect.of(null) })
 }
 
 /**
@@ -101,7 +100,7 @@ function getBlockRemovalRange(doc: Plot.Doc, { from, to }: PositionRange): Posit
 function deleteDraggedContent(view: Wordgard, dragged: DraggedContent): void {
   const { doc } = view.state
   const { from, to, node } = dragged
-  const effects = setDraggedContentEffect.of(undefined)
+  const effects = setDraggedContentEffect.of(null)
   if (from >= to || (node && doc.nodeAt(from) !== node)) {
     // The block changed during the drag. Keep it and let the drop degrade to a
     // copy.

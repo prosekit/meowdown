@@ -22,8 +22,11 @@
   .meowdown-mount wg-scroller {
     height: 100%;
   }
+}
 
-  .meowdown-mount .ProseMirror {
+/* A class on the editable element overrides this rule, also a single one. */
+@layer meowdown.base {
+  :where(.meowdown .meowdown-mount .ProseMirror) {
     min-height: 100%;
   }
 }

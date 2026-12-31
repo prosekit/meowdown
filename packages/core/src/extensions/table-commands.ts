@@ -14,6 +14,7 @@ import {
   getSelectedRect,
   getTableMap,
   isCellSelection,
+  type TableRect,
 } from './table-utils.ts'
 
 export interface InsertTableOptions {
@@ -361,13 +362,47 @@ export function deleteTable(): EditorCommand {
   }
 }
 
+/**
+ * The cells after the selected columns, in the rows of the two ends of a cell
+ * selection.
+ */
+function findNextColumnCells(
+  { selection }: GardState,
+  { map, rect }: TableRect,
+): [anchorCell: number, headCell: number] | undefined {
+  if (!isCellSelection(selection)) return undefined
+  const [anchorCell, headCell] = [selection.anchorCell, selection.headCell].map((cell) => {
+    return getCellAt(map, rect.endCol, map.cellRect(cell).startRow)
+  })
+  return anchorCell == null || headCell == null ? undefined : [anchorCell, headCell]
+}
+
+/**
+ * Delete the selected columns. A cell selection moves to the column after them.
+ */
 export function deleteTableColumn(): EditorCommand {
   return (state, dispatch) => {
     const selected = getSelectedRect(state)
     if (!selected || coversAllColumns(selected)) return false
     const spec = deleteColumn({ state }, null)
     if (!spec) return false
-    dispatch?.(spec)
+    if (dispatch) {
+      const next = findNextColumnCells(state, selected)
+      dispatch(
+        next
+          ? {
+              ...spec,
+              selection: ({ doc }, changes) => {
+                return CellSelection.create(
+                  doc,
+                  changes.mapPos(next[0], 1),
+                  changes.mapPos(next[1], 1),
+                )
+              },
+            }
+          : spec,
+      )
+    }
     return true
   }
 }
