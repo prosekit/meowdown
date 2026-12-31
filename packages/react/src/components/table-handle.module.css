@@ -1,18 +1,50 @@
-/* Clear the UA `[popover]` box. */
-.MenuPositioner {
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* An empty box at the origin of the containing block. Its children are placed
+ * relative to it. */
+.Layer,
+.DragLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
 }
 
-.Positioner,
+.DragPreview,
+.DropLine {
+  position: absolute;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.DragPreview {
+  top: 0;
+  left: 0;
+  width: max-content;
+}
+
+.DropLine {
+  background: var(--meowdown-accent);
+}
+
 .MenuPositioner {
+  z-index: 50;
+}
+
+.Positioner {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   z-index: 50;
   width: min-content;
   height: min-content;
   overflow: visible;
   transition: transform 100ms ease-out;
+
+  /* The open menu follows the handle, so the handle must not glide. */
+  &[data-menu-open] {
+    transition: none;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
@@ -21,17 +53,18 @@
 
 .ColumnPopup {
   transform: translateY(50%);
+  transform-origin: 50% 100%;
 }
 
 .RowPopup {
   transform: translateX(50%);
+  transform-origin: 100% 50%;
 }
 
 .ColumnPopup,
 .RowPopup {
   display: flex;
   box-sizing: border-box;
-  transform-origin: var(--transform-origin);
   transition:
     opacity 100ms,
     scale 100ms;
@@ -101,15 +134,14 @@
     opacity 100ms,
     scale 100ms;
 
-  &[data-state='closed'] {
+  &[data-starting-style],
+  &[data-ending-style] {
     opacity: 0;
     scale: 0.95;
-    transition-duration: 150ms;
   }
 
-  @starting-style {
-    opacity: 0;
-    scale: 0.95;
+  &[data-ending-style] {
+    transition-duration: 150ms;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -141,7 +173,7 @@
     color: var(--meowdown-danger);
   }
 
-  &[data-disabled='true'] {
+  &[data-disabled] {
     pointer-events: none;
     opacity: 0.5;
   }

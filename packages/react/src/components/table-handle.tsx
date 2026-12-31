@@ -1,56 +1,31 @@
+import { getTableColumnAlign, type TableColumnAlign, type TypedEditor } from '@meowdown/core'
 import {
-  getTableColumnAlign,
-  type EditorExtension,
-  type TableColumnAlign,
-  type TypedEditor,
-} from '@meowdown/core'
-import { useEditor, useEditorDerivedValue } from '@prosekit/react'
-import { MenuItem, MenuPopup, MenuPositioner } from '@prosekit/react/menu'
-import {
-  TableHandleColumnMenuRoot,
-  TableHandleColumnMenuTrigger,
-  TableHandleColumnPopup,
-  TableHandleColumnPositioner,
-  TableHandleDragPreview,
-  TableHandleDropIndicator,
-  TableHandleRoot,
-  TableHandleRowMenuRoot,
-  TableHandleRowMenuTrigger,
-  TableHandleRowPopup,
-  TableHandleRowPositioner,
-} from '@prosekit/react/table-handle'
-import type { MenuRootEvents } from '@prosekit/web/menu'
-import type { ReactElement, ReactNode } from 'react'
-import { useCallback, useState } from 'react'
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type DragEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
+import { Wordgard } from 'wordgard/editor'
+
+import { useEditor, useEditorDerivedValue, useExtension } from '../hooks/use-editor.tsx'
+import { useScrolling } from '../hooks/use-scrolling.ts'
 
 import { Icon } from './icon.tsx'
+import { TableHandleDragLayer, type TableDrag } from './table-handle-drag.tsx'
+import { TableHandleItem, TableHandleMenu } from './table-handle-menu.tsx'
+import { TableHandlePositioner } from './table-handle-positioner.tsx'
+import {
+  findTableHandleCell,
+  reduceTableHandle,
+  TABLE_HANDLE_IDLE,
+  type TableAxis,
+  type TableHandleEvent,
+} from './table-handle-state.ts'
 import styles from './table-handle.module.css'
-
-function TableHandleItem({
-  children,
-  onSelect,
-  testId,
-  active = false,
-  danger = false,
-}: {
-  children: ReactNode
-  onSelect: VoidFunction
-  testId: string
-  active?: boolean
-  danger?: boolean
-}): ReactNode {
-  return (
-    <MenuItem
-      className={styles.MenuItem}
-      onSelect={onSelect}
-      data-testid={testId}
-      data-active={active ? '' : undefined}
-      data-danger={danger ? '' : undefined}
-    >
-      {children}
-    </MenuItem>
-  )
-}
 
 // Insert Left
 function canInsertLeft(editor: TypedEditor): boolean {
@@ -295,81 +270,148 @@ function TableRowMenuItems({ editor }: { editor: TypedEditor }): ReactNode {
   )
 }
 
-/**
- * Mounts a menu's items only while the menu is shown, so a closed menu holds no
- * editor subscriptions. Opening is canceled and replayed through `open`, so the
- * items mount in the same commit that opens the menu. Closing keeps the items
- * until the close animation finishes.
- */
-function useLazyMenu() {
-  const [open, setOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-
-  const onOpenChange = (event: MenuRootEvents['openChange']) => {
-    if (event.detail) {
-      event.preventDefault()
-      setMounted(true)
-    }
-    setOpen(event.detail)
+function defineTableHandleEvents(dispatch: (event: TableHandleEvent) => void) {
+  const updateHover = (event: PointerEvent, view: Wordgard) => {
+    dispatch({ type: 'hover', cell: findTableHandleCell(view, event.target) })
   }
+  return [
+    Wordgard.domEventObserver('pointerover', updateHover),
+    // An edit clears the hovered cell under a pointer that stays in it.
+    Wordgard.domEventObserver('pointermove', updateHover),
+    Wordgard.domEventObserver('keypress', () => dispatch({ type: 'busy', busy: true })),
+    Wordgard.domEventObserver('pointerdown', (event) => {
+      // A tap shows the handles. No pointer move follows it.
+      if (event.pointerType !== 'touch') dispatch({ type: 'busy', busy: true })
+    }),
+    // The positions of the hovered cell are valid only in its own document.
+    Wordgard.transactionListener.of((transactions) => {
+      if (transactions.some((transaction) => transaction.docChanged)) {
+        dispatch({ type: 'hover', cell: undefined })
+      }
+    }),
+  ]
+}
 
-  const onOpenChangeComplete = (event: MenuRootEvents['openChangeComplete']) => {
-    if (!event.detail) setMounted(false)
-  }
+const DRAG_MIME_TYPE = 'application/x-meowdown-table-handle'
 
-  return { open, mounted, onOpenChange, onOpenChangeComplete }
+const EMPTY_IMAGE_URL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+function createEmptyImage(): HTMLImageElement | undefined {
+  if (typeof Image === 'undefined') return
+  const image = new Image(1, 1)
+  image.src = EMPTY_IMAGE_URL
+  return image
 }
 
 export function TableHandle(): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const columnMenu = useLazyMenu()
-  const rowMenu = useLazyMenu()
+  const editor = useEditor()
+  const [state, dispatch] = useReducer(reduceTableHandle, TABLE_HANDLE_IDLE)
+  const [drag, setDrag] = useState<TableDrag>()
+  // A drag image must be loaded before the drag starts.
+  const [emptyImage] = useState(createEmptyImage)
+  const { shown, openMenu } = state
+
+  const extension = useMemo(() => defineTableHandleEvents(dispatch), [])
+  useExtension(extension)
+
+  const scrolling = useScrolling(editor)
+  useEffect(() => {
+    if (scrolling) dispatch({ type: 'busy', busy: true })
+  }, [scrolling])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.buttons === 0) dispatch({ type: 'busy', busy: false })
+    }
+    window.addEventListener('pointermove', handlePointerMove, {
+      passive: true,
+      signal: controller.signal,
+    })
+    return () => controller.abort()
+  }, [])
+
+  const changeColumnMenuOpen = useCallback((open: boolean) => {
+    dispatch({ type: 'menu', axis: 'column', open })
+  }, [])
+  const changeRowMenuOpen = useCallback((open: boolean) => {
+    dispatch({ type: 'menu', axis: 'row', open })
+  }, [])
+
+  // The commands of the menus act on the selected cells.
+  const selectColumn = useCallback(() => {
+    if (shown?.doc === editor.state.doc) editor.commands.selectTableColumn({ head: shown.pos })
+  }, [editor, shown])
+  const selectRow = useCallback(() => {
+    if (shown?.doc === editor.state.doc) editor.commands.selectTableRow({ head: shown.pos })
+  }, [editor, shown])
+
+  const startDrag = useCallback(
+    (axis: TableAxis, event: DragEvent) => {
+      const table = shown?.rowAnchor.closest('table')
+      if (!table || shown?.doc !== editor.state.doc) {
+        event.preventDefault()
+        return
+      }
+      const { dataTransfer, clientX: startX, clientY: startY } = event
+      dataTransfer.effectAllowed = 'move'
+      dataTransfer.setData(DRAG_MIME_TYPE, axis)
+      if (emptyImage) dataTransfer.setDragImage(emptyImage, 0, 0)
+      dispatch({ type: 'menu', axis, open: false })
+      const from = axis === 'row' ? shown.rowIndex : shown.columnIndex
+      setDrag({ axis, from, table, startX, startY })
+    },
+    [editor, emptyImage, shown],
+  )
+  const startColumnDrag = useCallback((event: DragEvent) => startDrag('column', event), [startDrag])
+  const startRowDrag = useCallback((event: DragEvent) => startDrag('row', event), [startDrag])
+
+  const dragAxis = drag?.axis
+  const handleDrop = useCallback(
+    (from: number, to: number) => {
+      if (dragAxis === 'row') editor.commands.moveTableRow({ from, to })
+      else editor.commands.moveTableColumn({ from, to })
+    },
+    [editor, dragAxis],
+  )
+  const endDrag = useCallback(() => setDrag(undefined), [])
 
   return (
-    <TableHandleRoot>
-      <TableHandleDragPreview />
-      <TableHandleDropIndicator />
+    <div className={styles.Layer}>
+      {drag && <TableHandleDragLayer drag={drag} onDrop={handleDrop} onEnd={endDrag} />}
 
-      <TableHandleColumnPositioner className={styles.Positioner}>
-        <TableHandleColumnPopup className={styles.ColumnPopup}>
-          <TableHandleColumnMenuRoot
-            open={columnMenu.open}
-            onOpenChange={columnMenu.onOpenChange}
-            onOpenChangeComplete={columnMenu.onOpenChangeComplete}
-          >
-            <TableHandleColumnMenuTrigger
-              className={styles.Trigger}
-              data-testid="table-handle-column"
-            >
-              <Icon name="grip-horizontal" />
-            </TableHandleColumnMenuTrigger>
-            <MenuPositioner className={styles.MenuPositioner}>
-              <MenuPopup className={styles.MenuPopup} data-testid="table-handle-column-menu">
-                {columnMenu.mounted && <TableColumnMenuItems editor={editor} />}
-              </MenuPopup>
-            </MenuPositioner>
-          </TableHandleColumnMenuRoot>
-        </TableHandleColumnPopup>
-      </TableHandleColumnPositioner>
+      <TableHandlePositioner
+        axis="column"
+        anchor={shown?.columnAnchor}
+        menuOpen={openMenu === 'column'}
+      >
+        <TableHandleMenu
+          icon="grip-horizontal"
+          label="Column menu"
+          testId="table-handle-column"
+          open={openMenu === 'column'}
+          onOpenChange={changeColumnMenuOpen}
+          onPress={selectColumn}
+          onDragStart={startColumnDrag}
+        >
+          <TableColumnMenuItems editor={editor} />
+        </TableHandleMenu>
+      </TableHandlePositioner>
 
-      <TableHandleRowPositioner className={styles.Positioner}>
-        <TableHandleRowPopup className={styles.RowPopup}>
-          <TableHandleRowMenuRoot
-            open={rowMenu.open}
-            onOpenChange={rowMenu.onOpenChange}
-            onOpenChangeComplete={rowMenu.onOpenChangeComplete}
-          >
-            <TableHandleRowMenuTrigger className={styles.Trigger} data-testid="table-handle-row">
-              <Icon name="grip-vertical" />
-            </TableHandleRowMenuTrigger>
-            <MenuPositioner className={styles.MenuPositioner}>
-              <MenuPopup className={styles.MenuPopup} data-testid="table-handle-row-menu">
-                {rowMenu.mounted && <TableRowMenuItems editor={editor} />}
-              </MenuPopup>
-            </MenuPositioner>
-          </TableHandleRowMenuRoot>
-        </TableHandleRowPopup>
-      </TableHandleRowPositioner>
-    </TableHandleRoot>
+      <TableHandlePositioner axis="row" anchor={shown?.rowAnchor} menuOpen={openMenu === 'row'}>
+        <TableHandleMenu
+          icon="grip-vertical"
+          label="Row menu"
+          testId="table-handle-row"
+          open={openMenu === 'row'}
+          onOpenChange={changeRowMenuOpen}
+          onPress={selectRow}
+          onDragStart={startRowDrag}
+        >
+          <TableRowMenuItems editor={editor} />
+        </TableHandleMenu>
+      </TableHandlePositioner>
+    </div>
   )
 }

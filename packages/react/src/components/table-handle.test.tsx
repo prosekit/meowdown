@@ -156,4 +156,42 @@ describe('TableHandle', () => {
     expect(ref.current?.getMarkdown()).toBe('| a | b |\n| :-: | --- |\n| 1 | 2 |\n|  |  |\n')
     await expect.element(pmRoot.locate('tr').last().locate('td[data-align="center"]')).toBeVisible()
   })
+
+  it('closes the menu when its handle is clicked again', async () => {
+    await renderEditor()
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await expect.element(columnMenu).toBeVisible()
+    await columnHandle.click()
+    await expect.element(columnMenu).not.toBeInTheDocument()
+  })
+
+  it('shows the handles again when the pointer moves in the same cell after typing', async () => {
+    await renderEditor()
+    await firstBodyCell().click()
+    await userEvent.keyboard('x')
+    await expect.element(columnHandle).not.toBeVisible()
+    await firstBodyCell().hover({ position: { x: 20, y: 10 } })
+    await expect.element(columnHandle).toBeVisible()
+  })
+
+  it('moves a column by dragging its handle', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await userEvent.dragAndDrop(columnHandle, pmRoot.locate('td').nth(1), { steps: 5 })
+    await expect
+      .poll(() => ref.current?.getMarkdown())
+      .toBe('| b | a |\n| --- | --- |\n| 2 | 1 |\n')
+  })
+
+  it('moves a row by dragging its handle', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await userEvent.dragAndDrop(rowHandle, pmRoot.locate('th').first(), { steps: 5 })
+    await expect
+      .poll(() => ref.current?.getMarkdown())
+      .toBe('| 1 | 2 |\n| --- | --- |\n| a | b |\n')
+  })
 })
