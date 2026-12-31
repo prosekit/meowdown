@@ -5,11 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
-import { MarkdownEditor } from './editor.tsx'
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle, TagItem } from './types.ts'
+import type { TagItem } from './types.ts'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const menu = page.getByTestId('tag-menu')
 
 const TAGS: TagItem[] = [
@@ -26,9 +25,9 @@ function searchTags(query: string): TagItem[] {
 
 describe('TagMenu', () => {
   it('opens when typing "#" followed by text and lists the matching tags', async () => {
-    await render(<ProseKitEditor onTagSearch={searchTags} />)
-    await pmRoot.click()
-    await expect.element(menu).not.toBeVisible()
+    await render(<MarkdownEditor onTagSearch={searchTags} />)
+    await editorRoot.click()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard('#m')
     await expect.element(menu).toBeVisible()
     await expect.element(menu.getByText('#movie')).toBeVisible()
@@ -37,17 +36,17 @@ describe('TagMenu', () => {
   })
 
   it('opens in a single-paragraph editor', async () => {
-    await render(<ProseKitEditor singleParagraph onTagSearch={searchTags} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor singleParagraph onTagSearch={searchTags} />)
+    await editorRoot.click()
     await userEvent.keyboard('#m')
     await expect.element(menu).toBeVisible()
   })
 
   it('does not open while typing a heading', async () => {
-    await render(<ProseKitEditor onTagSearch={searchTags} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onTagSearch={searchTags} />)
+    await editorRoot.click()
     await userEvent.keyboard('# Title')
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
   })
 
   it('supports async onTagSearch and shows a loading state', async () => {
@@ -59,8 +58,8 @@ describe('TagMenu', () => {
         resolve = r
       })
     }
-    await render(<ProseKitEditor onTagSearch={asyncSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onTagSearch={asyncSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('#bo')
     await expect.element(menu.getByText('Loading...')).toBeVisible()
     resolve([{ tag: 'book' }])
@@ -73,8 +72,8 @@ describe('TagMenu', () => {
     const richSearch = (): TagItem[] => [
       { tag: 'movie', label: '🎬 movie', detail: '3 notes', onSelect },
     ]
-    await render(<ProseKitEditor ref={ref} onTagSearch={richSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} onTagSearch={richSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('#mo')
     await expect.element(menu.getByText('🎬 movie')).toBeVisible()
     await expect.element(menu.getByText('3 notes')).toBeVisible()
@@ -86,26 +85,26 @@ describe('TagMenu', () => {
 
   it('inserts the selected tag as text and removes the query', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} onTagSearch={searchTags} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} onTagSearch={searchTags} />)
+    await editorRoot.click()
     await userEvent.keyboard('Hello #mo')
     await menu.getByText('#movie').click()
 
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toContain('Hello #movie')
     expect(ref.current?.getMarkdown()).not.toContain('#mo ')
   })
 
   it('renders no tag menu when onTagSearch is not given', async () => {
-    await render(<ProseKitEditor />)
-    await pmRoot.click()
+    await render(<MarkdownEditor />)
+    await editorRoot.click()
     await userEvent.keyboard('#m')
     await expect.element(menu).not.toBeInTheDocument()
   })
 
   it('passes onTagSearch through <MarkdownEditor>', async () => {
     await render(<MarkdownEditor onTagSearch={searchTags} />)
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('#a')
     await expect.element(menu.getByText('#art')).toBeVisible()
   })

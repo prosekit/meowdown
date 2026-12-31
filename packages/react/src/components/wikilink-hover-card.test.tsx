@@ -1,6 +1,6 @@
 import '../testing/index.ts'
 
-import type { WikilinkHoverHit } from '@meowdown/core'
+import type { WikilinkHoverHit } from '@meowdown/core/wordgard'
 import { sleep, noop } from '@ocavue/utils'
 import { createRef, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -11,11 +11,11 @@ import { hover, unhover } from '../testing/mouse.ts'
 import { focusOtherWindow, OtherWindow } from '../testing/other-window.tsx'
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 
-import { MarkdownEditor } from './editor.tsx'
-import type { EditorHandle } from './types.ts'
 import { WikilinkHoverCard } from './wikilink-hover-card.tsx'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('wg-content')
 const card = page.getByTestId('wikilink-hover-card')
 
 function HostPreviewCard() {
@@ -263,7 +263,7 @@ describe('WikilinkHoverCard', () => {
         <HostPreviewCard />
       </MarkdownEditor>,
     )
-    handleRef.current?.setSelection({ type: 'text', anchor: 2, head: 2 })
+    handleRef.current?.setSelection({ anchor: 2, head: 2 })
     handleRef.current?.focus()
     const activeElement = document.activeElement
     const selection = handleRef.current?.getSelection()

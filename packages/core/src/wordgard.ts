@@ -1,3 +1,7 @@
+import { defineInteractions, type InteractionOptions } from './wordgard/interactions.ts'
+export * from './wordgard/interactions.ts'
+import { defineCrossEditorDrag } from './wordgard/drag.ts'
+export * from './wordgard/drag.ts'
 import type { VirtualElement } from '@floating-ui/dom'
 import { Command } from 'wordgard/command'
 import { Wordgard, placeholder, KeyBinding } from 'wordgard/editor'
@@ -13,6 +17,7 @@ import {
   paragraphMarkdownToDoc,
   docToParagraphMarkdown,
 } from './wordgard/converters.ts'
+import { defineFilePaste, type FilePasteOptions } from './wordgard/files.ts'
 import {
   defineFind,
   findNext,
@@ -21,7 +26,7 @@ import {
   type SearchStatusHandler,
 } from './wordgard/find.ts'
 import { formattingKeys } from './wordgard/formatting.ts'
-import { defineInline, type InlineOptions } from './wordgard/inline.ts'
+import { defineInline } from './wordgard/inline.ts'
 import { listEditing } from './wordgard/list.ts'
 import {
   pendingEditing,
@@ -50,9 +55,10 @@ export { Wordgard, GardSelection, GardState }
 
 export type SelectionHint = 'start' | 'end' | { anchor: number; head?: number }
 
-export interface EditorOptions extends InlineOptions {
+export interface EditorOptions extends InteractionOptions, FilePasteOptions {
   bulletAfterHeading?: boolean | undefined
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
+  caretGlide?: boolean | undefined
   searchQuery?: string | undefined
   onSearchChange?: SearchStatusHandler | undefined
   onExitBoundary?:
@@ -96,6 +102,20 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       GardState.readOnly.of(!!config.readOnly),
       Wordgard.editable.of(!config.readOnly),
       config.placeholder ? placeholder(config.placeholder) : [],
+      Wordgard.theme({
+        'wg-content': {
+          boxSizing: 'border-box',
+          outline: 'none',
+          fontSize: '1.0625rem',
+          lineHeight: '1.7',
+          color: 'var(--meowdown-text)',
+          padding: '1.25rem var(--meowdown-gutter, 3.5rem) 1.75rem',
+          tabSize: '4',
+        },
+        'wg-content :is(p,h1,h2,h3,h4,h5,h6,blockquote,pre,hr)': { margin: '0' },
+        'wg-content p': { paddingBlock: 'var(--meowdown-block-padding)', whiteSpace: 'pre-wrap' },
+        'wg-cursor': { borderLeftColor: 'var(--meowdown-caret)' },
+      }),
       Wordgard.contentAttributes.of({
         spellcheck: config.spellCheck == null ? null : String(config.spellCheck),
         writingsuggestions:
@@ -107,7 +127,16 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
         lang: config.lang ?? null,
         'aria-label': config.ariaLabel ?? null,
       }),
+      config.caretGlide === false
+        ? []
+        : Wordgard.theme({
+            '@media (prefers-reduced-motion: no-preference)': {
+              'wg-cursor': { transition: 'top 70ms ease-out, left 70ms ease-out' },
+            },
+          }),
       defineInline(config),
+      defineInteractions(config),
+      defineFilePaste(config),
       defineClipboard(config),
     ]
   }
@@ -123,7 +152,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       history(),
       appearance.of(viewOptions(options)),
       defineFind(options),
-      options.singleParagraph ? [] : [tableEditing, codeEditing],
+      options.singleParagraph ? [] : [defineCrossEditorDrag(), tableEditing, codeEditing],
       defineBlocks(options),
       options.singleParagraph ? [] : listEditing,
       formattingKeys,
@@ -235,3 +264,11 @@ export function getVirtualElementFromRange(
     getClientRects: () => [getBoundingClientRect()],
   }
 }
+export { Leaf } from 'wordgard/doc'
+export { Paragraph, Heading, CodeBlock, ListItem } from './wordgard/schema.ts'
+export { setTextblockType, unwrapBlock } from 'wordgard/command'
+export type { Transaction } from 'wordgard/state'
+export * from './wordgard/files.ts'
+export * from './wordgard/links.ts'
+export * from './wordgard/table-ui.ts'
+export type { FileSaveErrorHandler, FilePasteHandler } from './extensions/file-paste.ts'

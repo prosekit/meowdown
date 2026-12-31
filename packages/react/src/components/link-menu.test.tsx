@@ -1,22 +1,26 @@
 import '../testing/index.ts'
 
-import type { LinkPreview } from '@meowdown/core'
+import type { LinkPreview } from '@meowdown/core/wordgard'
 import { readClipboard } from '@meowdown/vitest/clipboard'
-import { isSafari } from '@meowdown/vitest/helpers'
+import { isSafari, waitForAnimationFrame } from '@meowdown/vitest/helpers'
 import { sleep, noop } from '@ocavue/utils'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 
-import { hover, unhover } from '../testing/mouse.ts'
+import { hover as movePointer, unhover } from '../testing/mouse.ts'
 import { focusOtherWindow, OtherWindow } from '../testing/other-window.tsx'
 
-import { MarkdownEditor } from './editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const popover = page.getByTestId('link-popover')
+
+async function hover(...args: Parameters<typeof movePointer>) {
+  await waitForAnimationFrame()
+  return await movePointer(...args)
+}
 
 describe('LinkMenu', () => {
   it('shows loading and then rich metadata', async () => {
@@ -33,7 +37,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(pmRoot.getByRole('link', { name: 'https://example.com', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'https://example.com', exact: false }))
     await expect.element(popover.getByTestId('link-popover-loading')).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Copy link' })).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Remove link' })).toBeVisible()
@@ -65,7 +69,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(screen.getByText('Stripe'))
+    await hover(screen.getByRole('link', { name: 'Stripe', exact: false }))
     const descriptionElement = popover.getByText(description)
     await expect.element(descriptionElement).toBeVisible()
 
@@ -85,7 +89,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(screen.getByText('Docs'))
+    await hover(screen.getByText('Docs', { exact: false }))
     await expect.element(popover.getByText('https://example.com')).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Copy link' })).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Edit link' })).toBeVisible()
@@ -98,7 +102,7 @@ describe('LinkMenu', () => {
       <MarkdownEditor initialMarkdown="[File](file:///tmp/a.txt)" resolveLinkPreview={resolver} />,
     )
 
-    await hover(pmRoot.getByRole('link', { name: 'File', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'File', exact: false }))
     await expect.element(popover.getByText('file:///tmp/a.txt')).toBeVisible()
     expect(resolver).not.toHaveBeenCalled()
   })
@@ -116,10 +120,10 @@ describe('LinkMenu', () => {
     )
 
     await unhover()
-    await hover(pmRoot.getByRole('link', { name: 'First', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'First', exact: false }))
     await expect.element(popover.getByTestId('link-popover-loading')).toBeVisible()
     await vi.waitFor(() => expect(pending.has('https://first.test')).toBe(true))
-    await hover(pmRoot.getByRole('link', { name: 'Second', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'Second', exact: false }))
     await vi.waitFor(() => expect(pending.has('https://second.test')).toBe(true))
     await hover(popover)
     pending.get('https://second.test')?.({ title: 'Second title' })
@@ -145,7 +149,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(pmRoot.getByRole('link', { name: 'https://example.com', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'https://example.com', exact: false }))
     await expect.element(popover.getByTestId('link-popover-loading')).toBeVisible()
     await hover(popover)
     resolvePreview({ title: 'Example Domain' })
@@ -166,7 +170,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(screen.getByText('My label'))
+    await hover(screen.getByText('My label', { exact: false }))
     await expect.element(popover.getByTestId('link-popover-loading')).toBeVisible()
     await hover(popover)
     resolvePreview({ title: 'Example Domain' })
@@ -183,7 +187,7 @@ describe('LinkMenu', () => {
       />,
     )
     // Focus the document first; `clipboard.writeText` rejects otherwise.
-    await pmRoot.click()
+    await editorRoot.click()
     await hover(screen.getByText('Docs', { exact: false }))
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
     await popover.getByRole('button', { name: 'Copy link' }).click()
@@ -201,7 +205,7 @@ describe('LinkMenu', () => {
     const screen = await render(
       <MarkdownEditor initialMarkdown={`[${label}](assets/export.xlsx)`} />,
     )
-    const link = screen.getByText(label)
+    const link = screen.getByText(label, { exact: false })
     await hover(link)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
 
@@ -221,7 +225,7 @@ describe('LinkMenu', () => {
     // `<`/`>` are hidden syntax: a whole-unit anchor measures the collapsed
     // glyphs and sits on the baseline instead of the text box.
     await render(<MarkdownEditor initialMarkdown="see <https://www.example.com> here" />)
-    const link = pmRoot.getByText('https://www.example.com')
+    const link = editorRoot.getByText('https://www.example.com', { exact: false })
     await hover(link)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
 
@@ -243,8 +247,8 @@ describe('LinkMenu', () => {
     await render(
       <MarkdownEditor initialMarkdown={'<https://www.example.com>\n\npark the caret here'} />,
     )
-    await pmRoot.getByText('park the caret here').click()
-    const link = pmRoot.getByText('https://www.example.com')
+    await editorRoot.getByText('park the caret here', { exact: false }).click()
+    const link = editorRoot.getByText('https://www.example.com', { exact: false })
     await hover(link)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
 
@@ -264,7 +268,7 @@ describe('LinkMenu', () => {
     // Wide enough for the popup to center on the pill without being pushed
     // aside by the viewport edge.
     await render(<MarkdownEditor initialMarkdown="[[A rather long note title for the anchor]]" />)
-    const wikilink = pmRoot.getByTestId('wikilink')
+    const wikilink = editorRoot.locate('[data-md-preview="mdWikilink"]')
     await wikilink.click()
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
@@ -288,7 +292,7 @@ describe('LinkMenu', () => {
     await render(
       <MarkdownEditor initialMarkdown="read the [long linked documentation](https://example.com)" />,
     )
-    const label = pmRoot.getByText('long linked documentation', { exact: false })
+    const label = editorRoot.getByText('long linked documentation', { exact: false })
     await label.click()
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
@@ -301,7 +305,7 @@ describe('LinkMenu', () => {
       expect(popRect.top).toBeLessThan(labelRect.bottom + 40)
       // The anchor spans the visible text: from the paragraph's first glyph to
       // the end of the label, skipping the hidden trailing syntax.
-      const paragraphRect = pmRoot
+      const paragraphRect = editorRoot
         .getByText('read the', { exact: false })
         .element()
         .getBoundingClientRect()
@@ -314,20 +318,22 @@ describe('LinkMenu', () => {
   it('creates a link from a selection with Mod-k', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Docs" />)
-    await screen.getByText('Docs').click()
+    await screen.getByText('Docs', { exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
     await popover.getByTestId('link-popover-input').fill('https://example.com')
     await userEvent.keyboard('{Enter}')
-    await expect.element(pmRoot.getByText('https://example.com')).toBeInTheDocument()
+    await expect
+      .element(editorRoot.getByText('https://example.com', { exact: false }))
+      .toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toContain('[Docs](https://example.com)')
   })
 
   it('takes the destination typed straight after Mod-k on a selection', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Docs" />)
-    await screen.getByText('Docs').click()
+    await screen.getByText('Docs', { exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
@@ -341,7 +347,7 @@ describe('LinkMenu', () => {
   it('keeps Save disabled until the destination is filled', async () => {
     const ref = createRef<EditorHandle>()
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Docs" />)
-    await screen.getByText('Docs').click()
+    await screen.getByText('Docs', { exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-submit')).toBeDisabled()
@@ -357,7 +363,7 @@ describe('LinkMenu', () => {
     const screen = await render(
       <MarkdownEditor handleRef={ref} initialMarkdown="[Docs](https://old.test)" />,
     )
-    await hover(screen.getByText('Docs'))
+    await hover(screen.getByText('Docs', { exact: false }))
     await popover.getByRole('button', { name: 'Edit link' }).click()
     await expect.element(popover.getByTestId('link-popover-input')).toHaveFocus()
     await userEvent.keyboard('https://new.test{Enter}')
@@ -382,12 +388,14 @@ describe('LinkMenu', () => {
     const screen = await render(
       <MarkdownEditor handleRef={ref} initialMarkdown="[Docs](https://old.test)" />,
     )
-    await hover(screen.getByText('Docs'))
+    await hover(screen.getByText('Docs', { exact: false }))
     await popover.getByRole('button', { name: 'Edit link' }).click()
     await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
     await popover.getByTestId('link-popover-input').fill('https://new.test')
     await userEvent.keyboard('{Enter}')
-    await expect.element(pmRoot.getByText('https://new.test')).toBeInTheDocument()
+    await expect
+      .element(editorRoot.getByText('https://new.test', { exact: false }))
+      .toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toContain('[Docs](https://new.test)')
   })
 
@@ -396,7 +404,7 @@ describe('LinkMenu', () => {
     await render(
       <MarkdownEditor handleRef={ref} initialMarkdown="[**bold** docs](https://old.test)" />,
     )
-    await hover(pmRoot.getByRole('link', { name: 'docs', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'docs', exact: false }))
     await popover.getByRole('button', { name: 'Edit link' }).click()
     await popover.getByTestId('link-popover-input').fill('https://new.test')
     await popover.getByRole('button', { name: 'Save' }).click()
@@ -409,7 +417,7 @@ describe('LinkMenu', () => {
     const screen = await render(
       <MarkdownEditor handleRef={ref} initialMarkdown={'[Docs](https://old.test "Tooltip")'} />,
     )
-    await hover(screen.getByText('Docs'))
+    await hover(screen.getByText('Docs', { exact: false }))
     await popover.getByRole('button', { name: 'Edit link' }).click()
     await popover.getByTestId('link-popover-text-input').fill('New docs')
     await popover.getByTestId('link-popover-input').fill('https://new.test')
@@ -427,7 +435,7 @@ describe('LinkMenu', () => {
         resolveLinkPreview={() => ({ title: 'Example Domain' })}
       />,
     )
-    await screen.getByText('https://example.com').click()
+    await screen.getByRole('link', { name: 'https://example.com', exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByRole('button', { name: 'Use page title' })).toBeVisible()
     await popover.getByRole('button', { name: 'Use page title' }).click()
@@ -441,7 +449,7 @@ describe('LinkMenu', () => {
     await render(
       <MarkdownEditor initialMarkdown="[example.com](example.com)" resolveLinkPreview={resolver} />,
     )
-    await pmRoot.getByRole('link', { name: 'example.com', exact: false }).click()
+    await editorRoot.getByRole('link', { name: 'example.com', exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByRole('button', { name: 'Use page title' })).toBeVisible()
     expect(resolver).toHaveBeenCalledWith('https://example.com')
@@ -455,7 +463,7 @@ describe('LinkMenu', () => {
         resolveLinkPreview={resolver}
       />,
     )
-    await pmRoot.getByRole('link', { name: 'https://old.test', exact: false }).click()
+    await editorRoot.getByRole('link', { name: 'https://old.test', exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await vi.waitFor(() => expect(resolver).toHaveBeenCalledWith('https://old.test'))
     resolver.mockClear()
@@ -474,7 +482,7 @@ describe('LinkMenu', () => {
 
   it('focuses Link on Mod-k and dismisses with Escape', async () => {
     const screen = await render(<MarkdownEditor initialMarkdown="[Docs](https://example.com)" />)
-    await screen.getByText('Docs').click()
+    await screen.getByText('Docs', { exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-input')).toHaveFocus()
     await userEvent.keyboard('{Escape}')
@@ -489,7 +497,7 @@ describe('LinkMenu', () => {
     const screen = await render(
       <MarkdownEditor handleRef={ref} initialMarkdown="[Docs](https://old.test)" />,
     )
-    await screen.getByText('Docs').click()
+    await screen.getByText('Docs', { exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-input')).toHaveFocus()
     await userEvent.keyboard('{Enter}')
@@ -520,7 +528,7 @@ describe('LinkMenu', () => {
         <OtherWindow />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     await hover(screen.getByText('Docs', { exact: false }))
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
     focusOtherWindow()
@@ -534,7 +542,7 @@ describe('LinkMenu', () => {
         <OtherWindow />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     const label = screen.getByText('Docs', { exact: false })
     await hover(label)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
@@ -577,7 +585,7 @@ describe('LinkMenu', () => {
         <OtherWindow />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     await hover(screen.getByText('Docs', { exact: false }))
     await popover.getByRole('link', { name: 'https://example.com' }).click()
     await expect.element(popover).not.toBeInTheDocument()
@@ -612,11 +620,11 @@ describe('LinkMenu', () => {
         <OtherWindow />
       </>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     await hover(screen.getByText('Docs', { exact: false }))
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
     const popupRect = popover.element().getBoundingClientRect()
-    const covered = pmRoot.getByRole('link', { name: label, exact: false }).nth(0)
+    const covered = editorRoot.getByRole('link', { name: label, exact: false }).nth(0)
     const coveredRect = covered.element().getBoundingClientRect()
     const x = coveredRect.x + 20
     const y = coveredRect.y + coveredRect.height / 2
@@ -637,10 +645,10 @@ describe('LinkMenu', () => {
         resolveLinkPreview={resolver}
       />,
     )
-    await pmRoot.getByRole('link', { name: 'Docs', exact: false }).click()
+    await editorRoot.getByRole('link', { name: 'Docs', exact: false }).click()
     await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}')
     await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
-    await hover(pmRoot.getByRole('link', { name: 'Blog', exact: false }))
+    await hover(editorRoot.getByRole('link', { name: 'Blog', exact: false }))
     await sleep(400)
     await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
     expect(resolver).not.toHaveBeenCalledWith('https://blog.test')
@@ -650,7 +658,7 @@ describe('LinkMenu', () => {
     const ref = createRef<EditorHandle>()
     const markdown = '[Docs][doc]\n\n[doc]: https://example.com'
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown={markdown} />)
-    const label = screen.getByText('Docs')
+    const label = screen.getByText('Docs', { exact: false })
 
     await hover(label)
     await expect.element(popover.getByTestId('link-popover-info')).toBeVisible()
@@ -677,7 +685,7 @@ describe('LinkMenu', () => {
       />,
     )
 
-    await hover(screen.getByText('Docs'))
+    await hover(screen.getByText('Docs', { exact: false }))
     await expect.element(popover.getByText('Example docs')).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Copy link' })).toBeVisible()
     await expect.element(popover.getByRole('button', { name: 'Edit link' })).not.toBeInTheDocument()

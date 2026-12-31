@@ -8,8 +8,8 @@ import { page, type Locator } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle } from './types.ts'
+import { MarkdownEditor } from './wordgard-editor.tsx'
+import type { EditorHandle } from './wordgard-editor.tsx'
 
 const yesterday = page.getByTestId('editor-yesterday')
 const today = page.getByTestId('editor-today')
@@ -19,7 +19,7 @@ async function renderSource(ref: Ref<EditorHandle>, target: ReactNode) {
   return await render(
     <>
       <div data-testid="editor-yesterday">
-        <ProseKitEditor ref={ref} initialMarkdown={'Alpha\n\nBravo'} />
+        <MarkdownEditor handleRef={ref} initialMarkdown={'Alpha\n\nBravo'} />
       </div>
       {target}
     </>,
@@ -43,9 +43,7 @@ async function dragOver(locator: Locator, position?: { x: number; y: number }) {
 
 async function drop() {
   await mouse.up()
-  await expect
-    .element(yesterday.getByTestId('block-handle-drag'))
-    .not.toHaveAttribute('data-dragging')
+  await expect.element(yesterday.getByTestId('block-handle-drag')).not.toBeInTheDocument()
 }
 
 describe('cross editor block drag', () => {
@@ -55,7 +53,7 @@ describe('cross editor block drag', () => {
     await renderSource(
       from,
       <div data-testid="editor-today">
-        <ProseKitEditor ref={to} initialMarkdown="Charlie" />
+        <MarkdownEditor handleRef={to} initialMarkdown="Charlie" />
       </div>,
     )
 
@@ -89,7 +87,7 @@ describe('cross editor block drag', () => {
     await renderSource(
       from,
       <div data-testid="editor-today">
-        <ProseKitEditor ref={to} initialMarkdown="Charlie" readOnly />
+        <MarkdownEditor handleRef={to} initialMarkdown="Charlie" readOnly />
       </div>,
     )
 

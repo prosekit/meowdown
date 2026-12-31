@@ -1,4 +1,4 @@
-import type { LinkEditOptions, LinkUnit } from '@meowdown/core'
+import type { LinkEditOptions, LinkUnit } from '@meowdown/core/wordgard'
 
 export type LinkMenuView =
   | { readonly kind: 'preview'; readonly link: LinkUnit }

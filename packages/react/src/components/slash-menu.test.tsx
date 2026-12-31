@@ -1,9 +1,7 @@
 import '../testing/index.ts'
 
-import { isNodeOfType } from '@meowdown/core'
+import { selectedTable } from '@meowdown/core/wordgard'
 import { noop } from '@ocavue/utils'
-import type { EditorNode } from '@prosekit/pm/model'
-import { TextSelection } from '@prosekit/pm/state'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -11,10 +9,11 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupCollisionBoundary } from '../testing/collision-boundary.ts'
 
-import { ProseKitEditor } from './prosekit-editor.tsx'
-import type { EditorHandle, SlashMenuItem } from './types.ts'
+import type { SlashMenuItem } from './types.ts'
+import { insertTrigger } from './wordgard-autocomplete.tsx'
+import { MarkdownEditor, type EditorHandle } from './wordgard-editor.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const editorRoot = page.locate('wg-content')
 const menu = page.getByTestId('slash-menu')
 
 const LABELS = [
@@ -36,9 +35,9 @@ const LABELS = [
 
 describe('SlashMenu', () => {
   it('opens when typing "/" and lists the block types', async () => {
-    await render(<ProseKitEditor />)
-    await pmRoot.click()
-    await expect.element(menu).not.toBeVisible()
+    await render(<MarkdownEditor />)
+    await editorRoot.click()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard('/')
     await expect.element(menu).toBeVisible()
     for (const label of LABELS) {
@@ -50,10 +49,10 @@ describe('SlashMenu', () => {
     using boundary = setupCollisionBoundary(300)
     await render(
       <div style={{ paddingTop: 200 }}>
-        <ProseKitEditor collisionBoundary={boundary.element} />
+        <MarkdownEditor collisionBoundary={boundary.element} />
       </div>,
     )
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('/')
     await expect.element(menu).toBeVisible()
     await vi.waitFor(() => {
@@ -64,68 +63,68 @@ describe('SlashMenu', () => {
   })
 
   it('filters the items by the query', async () => {
-    await render(<ProseKitEditor />)
-    await pmRoot.click()
+    await render(<MarkdownEditor />)
+    await editorRoot.click()
     await userEvent.keyboard('/table')
     await expect.element(menu.getByText('Table')).toBeVisible()
-    await expect.element(menu.getByText('Heading 1')).not.toBeVisible()
+    await expect.element(menu.getByText('Heading 1')).not.toBeInTheDocument()
   })
 
   it('matches "Heading 3" from the /h3 shorthand', async () => {
-    await render(<ProseKitEditor />)
-    await pmRoot.click()
+    await render(<MarkdownEditor />)
+    await editorRoot.click()
     await userEvent.keyboard('/h3')
     await expect.element(menu.getByText('Heading 3', { exact: true })).toBeVisible()
-    await expect.element(menu.getByText('Heading 1', { exact: true })).not.toBeVisible()
-    await expect.element(menu.getByText('Heading 4', { exact: true })).not.toBeVisible()
+    await expect.element(menu.getByText('Heading 1', { exact: true })).not.toBeInTheDocument()
+    await expect.element(menu.getByText('Heading 4', { exact: true })).not.toBeInTheDocument()
   })
 
   it('matches "Heading 1" from the /h1 shorthand', async () => {
-    await render(<ProseKitEditor />)
-    await pmRoot.click()
+    await render(<MarkdownEditor />)
+    await editorRoot.click()
     await userEvent.keyboard('/h1')
     await expect.element(menu.getByText('Heading 1', { exact: true })).toBeVisible()
-    await expect.element(menu.getByText('Heading 3', { exact: true })).not.toBeVisible()
+    await expect.element(menu.getByText('Heading 3', { exact: true })).not.toBeInTheDocument()
   })
 
   it('applies the heading selected through the /h3 shorthand', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/h3')
     await menu.getByText('Heading 3', { exact: true }).click()
 
-    await expect.element(pmRoot.locate('h3')).toBeInTheDocument()
+    await expect.element(editorRoot.locate('h3')).toBeInTheDocument()
     await userEvent.keyboard('Hello')
     expect(ref.current?.getMarkdown()).toBe('### Hello\n')
   })
 
   it('inserts a table when Enter selects a normal single-slash command', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/table')
     await expect.element(menu.getByText('Table')).toBeVisible()
     await userEvent.keyboard('{Enter}')
 
-    await expect.element(menu).not.toBeVisible()
-    await expect.element(page.locate('.ProseMirror table')).toBeInTheDocument()
+    await expect.element(menu).not.toBeInTheDocument()
+    await expect.element(page.locate('wg-content table')).toBeInTheDocument()
     expect(ref.current?.getMarkdown()).not.toContain('/table')
   })
 
   it('closes immediately on a double slash and preserves following text on Enter', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('Name /')
     await expect.element(menu).toBeVisible()
     await userEvent.keyboard('/')
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard(' Table')
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard('{Enter}')
 
-    await expect.element(page.locate('.ProseMirror table')).not.toBeInTheDocument()
+    await expect.element(page.locate('wg-content table')).not.toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toBe('Name // Table\n\n')
   })
 
@@ -133,14 +132,14 @@ describe('SlashMenu', () => {
     const ref = createRef<EditorHandle>()
     const onSelect = vi.fn()
     const onSlashMenuSearch = (): SlashMenuItem[] => [{ label: 'Meeting note', onSelect }]
-    await render(<ProseKitEditor ref={ref} onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('Name /')
     await expect.element(menu).toBeVisible()
     await userEvent.keyboard('/')
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard(' Meeting note')
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     await userEvent.keyboard('{Enter}')
 
     expect(onSelect).not.toHaveBeenCalled()
@@ -149,27 +148,27 @@ describe('SlashMenu', () => {
 
   it('applies the selected block type and removes the query text', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/head')
     await menu.getByText('Heading 1').click()
 
-    await expect.element(pmRoot.locate('h1')).toBeInTheDocument()
+    await expect.element(editorRoot.locate('h1')).toBeInTheDocument()
     await userEvent.keyboard('Hello')
     expect(ref.current?.getMarkdown()).toBe('# Hello\n')
   })
 
   it('turns a heading back into a paragraph', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/head')
     await menu.getByText('Heading 1').click()
     await userEvent.keyboard('Hello /text')
-    await expect.element(pmRoot.locate('h1')).toBeInTheDocument()
+    await expect.element(editorRoot.locate('h1')).toBeInTheDocument()
     await menu.getByText('Text', { exact: true }).click()
 
-    await expect.element(pmRoot.locate('h1')).not.toBeInTheDocument()
+    await expect.element(editorRoot.locate('h1')).not.toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toMatchInlineSnapshot(`
       """
       Hello 
@@ -180,13 +179,13 @@ describe('SlashMenu', () => {
 
   it('removes the bullet when Text is selected in a list item', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('- Buy milk /text')
-    await expect.element(pmRoot.locate('.prosemirror-flat-list')).toBeInTheDocument()
+    await expect.element(editorRoot.locate('[data-list-kind]')).toBeInTheDocument()
     await menu.getByText('Text', { exact: true }).click()
 
-    await expect.element(pmRoot.locate('.prosemirror-flat-list')).not.toBeInTheDocument()
+    await expect.element(editorRoot.locate('[data-list-kind]')).not.toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toMatchInlineSnapshot(`
       """
       Buy milk 
@@ -197,8 +196,8 @@ describe('SlashMenu', () => {
 
   it('wraps the current block in a circle checkbox task', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('Buy milk /task')
     await menu.getByText('Task list', { exact: true }).click()
 
@@ -207,8 +206,8 @@ describe('SlashMenu', () => {
 
   it('wraps the current block in a square checkbox task', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('Buy milk /checkbox')
     await menu.getByText('Checkbox list', { exact: true }).click()
 
@@ -217,8 +216,8 @@ describe('SlashMenu', () => {
 
   it('inserts a math code block', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/math')
     await menu.getByText('Math', { exact: true }).click()
 
@@ -227,8 +226,8 @@ describe('SlashMenu', () => {
 
   it('inserts the current time in 12-hour format by default', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('/now')
     await menu.getByText('Now', { exact: true }).click()
 
@@ -237,8 +236,8 @@ describe('SlashMenu', () => {
 
   it('inserts the current time in 24-hour format when timeFormat is "24"', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} timeFormat="24" />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} timeFormat="24" />)
+    await editorRoot.click()
     await userEvent.keyboard('/now')
     await menu.getByText('Now', { exact: true }).click()
 
@@ -248,11 +247,11 @@ describe('SlashMenu', () => {
   it('attaches a selected file through the slash menu', async () => {
     const ref = createRef<EditorHandle>()
     const onFilePaste = vi.fn((file: File) => `assets/${file.name}`)
-    await render(<ProseKitEditor ref={ref} onFilePaste={onFilePaste} />)
+    await render(<MarkdownEditor handleRef={ref} onFilePaste={onFilePaste} />)
 
     const input = page.getByTestId('slash-menu-file-input').element() as HTMLInputElement
     const inputClick = vi.spyOn(input, 'click').mockImplementation(noop)
-    await pmRoot.click()
+    await editorRoot.click()
     await userEvent.keyboard('Hello /attach')
     await menu.getByText('Attach file', { exact: true }).click()
 
@@ -275,8 +274,8 @@ describe('SlashMenu', () => {
       { label: 'Meeting note', detail: 'Template', onSelect: noop },
       { label: 'Daily log', onSelect: noop },
     ]
-    await render(<ProseKitEditor onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('/')
 
     await expect.element(menu.getByText('Meeting note')).toBeVisible()
@@ -292,8 +291,8 @@ describe('SlashMenu', () => {
       await Promise.resolve()
       return [{ label: 'Async item', onSelect: noop }]
     }
-    await render(<ProseKitEditor onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('/')
 
     await expect.element(menu.getByText('Async item')).toBeVisible()
@@ -304,13 +303,13 @@ describe('SlashMenu', () => {
       { label: 'Meeting note', onSelect: noop },
       { label: 'Daily log', onSelect: noop },
     ]
-    await render(<ProseKitEditor onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('/meeting')
 
     await expect.element(menu.getByText('Meeting note')).toBeVisible()
-    await expect.element(menu.getByText('Daily log')).not.toBeVisible()
-    await expect.element(menu.getByText('Heading 1')).not.toBeVisible()
+    await expect.element(menu.getByText('Daily log')).not.toBeInTheDocument()
+    await expect.element(menu.getByText('Heading 1')).not.toBeInTheDocument()
   })
 
   it('matches host-item keywords, never displaying them', async () => {
@@ -319,25 +318,25 @@ describe('SlashMenu', () => {
       { label: 'Daily log', keywords: ['template'], onSelect: noop },
       { label: 'Untagged', onSelect: noop },
     ]
-    await render(<ProseKitEditor onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('/template')
 
     await expect.element(menu.getByText('Meeting note')).toBeVisible()
     await expect.element(menu.getByText('Daily log')).toBeVisible()
-    await expect.element(menu.getByText('Untagged')).not.toBeVisible()
+    await expect.element(menu.getByText('Untagged')).not.toBeInTheDocument()
     expect(menu.element().textContent).not.toContain('template')
   })
 
   it('closes the menu and calls onSelect on a host item click', async () => {
     const onSelect = vi.fn()
     const onSlashMenuSearch = (): SlashMenuItem[] => [{ label: 'Meeting note', onSelect }]
-    await render(<ProseKitEditor onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('/meet')
     await menu.getByText('Meeting note').click()
 
-    await expect.element(menu).not.toBeVisible()
+    await expect.element(menu).not.toBeInTheDocument()
     expect(onSelect).toHaveBeenCalledOnce()
   })
 
@@ -346,8 +345,8 @@ describe('SlashMenu', () => {
     const onSlashMenuSearch = (): SlashMenuItem[] => [
       { label: 'Meeting note', onSelect: () => ref.current?.insertMarkdown('**Agenda**') },
     ]
-    await render(<ProseKitEditor ref={ref} onSlashMenuSearch={onSlashMenuSearch} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} onSlashMenuSearch={onSlashMenuSearch} />)
+    await editorRoot.click()
     await userEvent.keyboard('Hello /meet')
     await menu.getByText('Meeting note').click()
 
@@ -356,19 +355,19 @@ describe('SlashMenu', () => {
 
   it('opens when the insertTrigger command inserts "/"', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
-    ref.current?.getEditor()?.commands.insertTrigger('/')
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
+    if (ref.current) insertTrigger(ref.current.getEditor(), '/')
     await expect.element(menu).toBeVisible()
     expect(ref.current?.getMarkdown()).toBe('/\n')
   })
 
   it('prefixes a space when insertTrigger runs right after a word', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} />)
-    await pmRoot.click()
+    await render(<MarkdownEditor handleRef={ref} />)
+    await editorRoot.click()
     await userEvent.keyboard('Hello')
-    ref.current?.getEditor()?.commands.insertTrigger('/')
+    if (ref.current) insertTrigger(ref.current.getEditor(), '/')
     await expect.element(menu).toBeVisible()
     expect(ref.current?.getMarkdown()).toBe('Hello /\n')
   })
@@ -378,8 +377,8 @@ describe('SlashMenu', () => {
     // viewport-fitting max-height must constrain it.
     await page.viewport(375, 300)
     try {
-      await render(<ProseKitEditor />)
-      await pmRoot.click()
+      await render(<MarkdownEditor />)
+      await editorRoot.click()
       await userEvent.keyboard('/')
       await expect.element(menu).toBeVisible()
 
@@ -394,17 +393,16 @@ describe('SlashMenu', () => {
 
   it('omits block items inside a table cell but keeps inline items', async () => {
     const ref = createRef<EditorHandle>()
-    await render(<ProseKitEditor ref={ref} initialMarkdown={'| a | b |\n| --- | --- |\n|  |  |'} />)
-    await pmRoot.click()
-
-    const view = ref.current?.getEditor()?.view
-    if (!view) throw new Error('editor not mounted')
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, firstBodyCellCaret(view.state.doc)),
-      ),
+    await render(
+      <MarkdownEditor handleRef={ref} initialMarkdown={'| a | b |\n| --- | --- |\n|  |  |'} />,
     )
-    view.focus()
+    const handle = ref.current
+    if (!handle) throw new Error('Missing editor')
+    handle.setSelection({ anchor: 4 })
+    const cell = selectedTable(handle.getEditor().state)?.map.cellAt(0, 1)
+    if (cell == null) throw new Error('Missing first body cell')
+    handle.setSelection({ anchor: cell + 2 })
+    handle.focus()
 
     await userEvent.keyboard('/')
     await expect.element(menu).toBeVisible()
@@ -422,16 +420,3 @@ describe('SlashMenu', () => {
     }
   })
 })
-
-/**
- * A caret position inside the first body cell's paragraph.
- */
-function firstBodyCellCaret(doc: EditorNode): number {
-  let caret = -1
-  doc.descendants((node, pos) => {
-    if (caret < 0 && isNodeOfType(node, 'tableCell')) caret = pos + 2
-    return caret < 0
-  })
-  if (caret < 0) throw new Error('no body cell found')
-  return caret
-}

@@ -1,8 +1,12 @@
 import {
+  type LinkCopyHandler,
+  type LinkPreviewResolver,
+  type FilePasteOptions,
   mountEditor,
   type EditorOptions,
   type EditorHandle as CoreHandle,
 } from '@meowdown/core/wordgard'
+import { clsx } from 'clsx/lite'
 import {
   useState,
   useCallback,
@@ -13,20 +17,41 @@ import {
   type ReactNode,
 } from 'react'
 
+import { ROOT_CLASS } from '../class-names.ts'
 import { EditorContext } from '../hooks/wordgard.ts'
+import type { TimeFormat } from '../utils/date-format.ts'
 
+import { BlockHandle } from './block-handle.tsx'
 import { CollisionBoundaryContext, type CollisionBoundary } from './collision-boundary.ts'
+import { DropIndicator } from './drop-indicator.tsx'
+import { LinkMenu } from './link-menu.tsx'
 import { PendingReplacementPreview } from './pending-replacement-preview.tsx'
 import { SelectionMenu } from './selection-menu.tsx'
+import { SlashMenu } from './slash-menu.tsx'
+import { TableHandle } from './table-handle.tsx'
+import { TagMenu } from './tag-menu.tsx'
 import type {
+  SlashMenuSearchHandler,
+  TagSearchHandler,
+  WikilinkSearchHandler,
   SelectionMenuContext,
   SelectionMenuSearchHandler,
   PendingReplacementResolveHandler,
 } from './types.ts'
+import { WikilinkMenu } from './wikilink-menu.tsx'
 
 export type EditorHandle = CoreHandle & { openSelectionMenu: () => void }
 export type EditorMode = 'focus' | 'show' | 'hide'
 export interface EditorProps extends EditorOptions {
+  onLinkCopy?: LinkCopyHandler | undefined
+  resolveLinkPreview?: LinkPreviewResolver | undefined
+  blockHandle?: boolean | undefined
+  onTagSearch?: TagSearchHandler | undefined
+  onWikilinkSearch?: WikilinkSearchHandler | undefined
+  onSlashMenuSearch?: SlashMenuSearchHandler | undefined
+  onFilePaste?: FilePasteOptions['onFilePaste'] | undefined
+  onFileSaveError?: FilePasteOptions['onFileSaveError'] | undefined
+  timeFormat?: TimeFormat | undefined
   onSelectionMenuSearch?: SelectionMenuSearchHandler | undefined
   selectionMenuAffordance?: boolean | undefined
   pendingReplacementActions?: ReactNode
@@ -40,6 +65,11 @@ export interface EditorProps extends EditorOptions {
 }
 
 export function MarkdownEditor({
+  blockHandle = true,
+  onTagSearch,
+  onWikilinkSearch,
+  onSlashMenuSearch,
+  timeFormat,
   mode = 'focus',
   handleRef,
   collisionBoundary,
@@ -97,7 +127,17 @@ export function MarkdownEditor({
   useLayoutEffect(() => {
     const next = { ...options, markMode: mode }
     const keys = [
+      'resolveFileInfo',
+      'resolveImageUrl',
+      'resolveXPost',
+      'resolveYouTubeVideo',
+      'onXPostMediaClick',
+      'onYouTubeVideoClick',
+      'mediaUrlProtocols',
+      'caretGlide',
       'markMode',
+      'onFilePaste',
+      'onFileSaveError',
       'readOnly',
       'placeholder',
       'ariaLabel',
@@ -108,6 +148,14 @@ export function MarkdownEditor({
       'autoCorrect',
       'autoCapitalize',
       'enterKeyHint',
+      'onLinkClick',
+      'onWikilinkClick',
+      'onImageClick',
+      'onFileClick',
+      'onTagClick',
+      'onLinkHover',
+      'onWikilinkHover',
+      'canLeaveLink',
       'resolveWikilink',
       'resolveFileLink',
       'resolveWikiEmbed',
@@ -123,12 +171,35 @@ export function MarkdownEditor({
     return mountedRef.current
   }, [])
   return (
-    <div className={wrapperClassName}>
+    <div className={clsx(ROOT_CLASS, wrapperClassName)}>
       <div ref={hostRef} className={editorClassName} />
       {handle && (
         <EditorContext value={handle}>
           <CollisionBoundaryContext value={collisionBoundary}>
             {children}
+            {!options.readOnly && !options.singleParagraph && <TableHandle />}
+            <LinkMenu
+              onLinkClick={options.onLinkClick}
+              onLinkCopy={options.onLinkCopy}
+              resolveLinkPreview={options.resolveLinkPreview}
+              readOnly={options.readOnly}
+            />
+            {blockHandle && !options.readOnly && !options.singleParagraph && (
+              <>
+                <BlockHandle />
+                <DropIndicator />
+              </>
+            )}
+            {!options.singleParagraph && !options.readOnly && (
+              <SlashMenu
+                timeFormat={timeFormat}
+                onSlashMenuSearch={onSlashMenuSearch}
+                onFilePaste={options.onFilePaste}
+                onFileSaveError={options.onFileSaveError}
+              />
+            )}
+            {onTagSearch && <TagMenu onTagSearch={onTagSearch} />}
+            {onWikilinkSearch && <WikilinkMenu onWikilinkSearch={onWikilinkSearch} />}
             {onSelectionMenuSearch && (
               <SelectionMenu
                 onSelectionMenuSearch={onSelectionMenuSearch}

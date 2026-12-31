@@ -1,35 +1,40 @@
 import { Popover } from '@base-ui/react/popover'
 import {
   defineLinkEditKeymap,
-  defineLinkHoverHandler,
+  defineInteractions,
+  Command,
+  GardSelection,
+  insertLink,
+  updateLink,
+  removeLink as removeEditorLink,
   dismissLinkHover,
   getLinkText,
   getVirtualElementFromRange,
   isLinkTextForHref,
   isModEvent,
   normalizeHref,
-  type EditorExtension,
   type LinkClickHandler,
   type LinkCopyHandler,
   type LinkEditOptions,
   type LinkPreview,
   type LinkPreviewResolver,
   type LinkUnit,
-  type TypedEditor,
+  type Wordgard,
   type VirtualElement,
-} from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
+} from '@meowdown/core/wordgard'
 import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
+
+import { useEditor, EditorContext } from '../hooks/wordgard.ts'
 
 import { CollisionBoundaryContext } from './collision-boundary.ts'
 import { CopyButton } from './copy-button.tsx'
@@ -95,8 +100,8 @@ function isWebHref(href: string): boolean {
   }
 }
 
-function selectLinkUnit(editor: TypedEditor, link: LinkUnit): void {
-  editor.commands.selectText(link.unit.from, link.unit.to)
+function selectLinkUnit(editor: Wordgard, link: LinkUnit): void {
+  editor.dispatch({ selection: GardSelection.range(link.unit.from, link.unit.to) })
   editor.focus()
 }
 
@@ -418,28 +423,25 @@ export function LinkMenu({
   resolveLinkPreview,
   readOnly = false,
 }: LinkMenuProps): ReactNode {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [state, dispatch] = useReducer(reduceLinkMenu, LINK_MENU_IDLE)
   const isPointerOverPopupRef = useRef(false)
 
-  useEffect(() => {
-    const canLeave = (): boolean => !isPointerOverPopupRef.current
-    const linkHoverExtension = defineLinkHoverHandler(
-      (hit) => {
-        // A popup that closes under a still pointer fires no `mouseleave`.
-        if (!hit) isPointerOverPopupRef.current = false
-        dispatch({ type: 'hover', link: hit?.payload })
-      },
-      { canLeave },
-    )
-    return queueExtension(editor, linkHoverExtension)
-  }, [editor])
-
-  useEffect(() => {
-    if (readOnly) return
-    const linkEditExtension = defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit }))
-    return queueExtension(editor, linkEditExtension)
-  }, [editor, readOnly])
+  const handle = use(EditorContext)
+  useLayoutEffect(() => {
+    const uninstall = handle?.install([
+      defineInteractions({
+        onLinkHover(hit) {
+          if (!hit) isPointerOverPopupRef.current = false
+          dispatch({ type: 'hover', link: hit?.payload })
+        },
+        canLeaveLink: () => !isPointerOverPopupRef.current,
+      }),
+      readOnly ? [] : defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit })),
+    ])
+    editor.flush()
+    return uninstall
+  }, [handle, editor, readOnly])
 
   const handlePointerHover = useCallback((over: boolean) => {
     isPointerOverPopupRef.current = over
@@ -447,7 +449,7 @@ export function LinkMenu({
 
   const close = useCallback(() => {
     isPointerOverPopupRef.current = false
-    dismissLinkHover(editor.state)
+    dismissLinkHover(editor)
     dispatch({ type: 'close' })
   }, [editor])
 
@@ -456,7 +458,7 @@ export function LinkMenu({
   const link = view?.kind === 'preview' ? view.link : undefined
 
   const handleEditRemove = useCallback(() => {
-    editor.commands.removeLink()
+    Command.dispatch(editor, removeEditorLink)
     close()
   }, [editor, close])
 
@@ -466,13 +468,13 @@ export function LinkMenu({
       if (edit.link) {
         // An unchanged label passes no `text`: passing it rebuilds the
         // whole unit and strips authored Markdown like `[**Docs**](...)`.
-        editor.commands.updateLink({
+        Command.dispatch(editor, updateLink, {
           text: text === edit.text ? undefined : text,
           href,
           title: edit.link.title,
         })
       } else {
-        editor.commands.insertLink({ text, href })
+        Command.dispatch(editor, insertLink, { text, href })
       }
       close()
     },
@@ -495,7 +497,7 @@ export function LinkMenu({
   const removeLink = useCallback(() => {
     if (!link) return
     selectLinkUnit(editor, link)
-    editor.commands.removeLink()
+    Command.dispatch(editor, removeEditorLink)
     close()
   }, [link, editor, close])
 
@@ -503,7 +505,7 @@ export function LinkMenu({
     if (!link || !mutable || !isLinkTextForHref(linkText, link.href)) return
     return (title: string) => {
       selectLinkUnit(editor, link)
-      editor.commands.updateLink({ text: title })
+      Command.dispatch(editor, updateLink, { text: title })
       close()
     }
   }, [link, editor, close, linkText, mutable])
@@ -512,7 +514,7 @@ export function LinkMenu({
   const range = edit ? (edit.link?.text ?? edit) : link?.text
   const anchor: VirtualElement | undefined = useMemo(() => {
     if (!range) return
-    return getVirtualElementFromRange(editor.view, range)
+    return getVirtualElementFromRange(editor, range)
   }, [range, editor])
 
   return (
