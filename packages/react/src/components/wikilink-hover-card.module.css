@@ -47,7 +47,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .Positioner,
-  .Popup {
+  .Popup,
+  .Popup[data-closed] {
     transition: none;
   }
 }

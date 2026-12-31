@@ -75,6 +75,10 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 100ms ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
 .Root:hover .Toolbar,

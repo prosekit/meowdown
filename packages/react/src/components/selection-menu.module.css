@@ -111,6 +111,14 @@
     transition: translate 100ms ease-out;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    &[data-visible],
+    &[data-glide] {
+      transition: none;
+    }
+  }
+
   & :global(.meowdown-icon) {
     width: 0.875rem;
     height: 0.875rem;

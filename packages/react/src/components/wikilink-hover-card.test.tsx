@@ -3,7 +3,8 @@ import '../testing/index.ts'
 import type { WikilinkHoverHit } from '@meowdown/core/wordgard'
 import { sleep, noop } from '@ocavue/utils'
 import { createRef, type ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { emulateMedia } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
 import { page } from 'vitest/browser'
 
@@ -27,6 +28,46 @@ function HostPreviewCard() {
 }
 
 describe('WikilinkHoverCard', () => {
+  it.each(['no-preference', 'reduce'] as const)(
+    'respects %s while opening and closing',
+    async (reducedMotion) => {
+      onTestFinished(async () => {
+        await emulateMedia({ reducedMotion: 'reduce' })
+      })
+      await emulateMedia({ reducedMotion })
+      const reduced = reducedMotion === 'reduce'
+      await expect.poll(() => matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(reduced)
+      await unhover()
+      await render(
+        <MarkdownEditor initialMarkdown="see [[Note]] here" blockHandle={false}>
+          <HostPreviewCard />
+        </MarkdownEditor>,
+      )
+      const durations: string[] = []
+      const controller = new AbortController()
+      onTestFinished(() => controller.abort())
+      document.addEventListener(
+        'transitionrun',
+        (event) => {
+          if (
+            event.propertyName !== 'opacity' ||
+            !(event.target instanceof HTMLElement) ||
+            event.target.dataset.testid !== 'wikilink-hover-card'
+          )
+            return
+          durations.push(getComputedStyle(event.target).transitionDuration.split(',')[0])
+        },
+        { signal: controller.signal },
+      )
+      await hover(pmRoot.getByTestId('wikilink'))
+      await expect.element(card).toHaveTextContent('Preview: Note')
+      await expect.element(card).toHaveStyle({ opacity: '1' })
+      await unhover()
+      await expect.element(card).not.toBeInTheDocument()
+      expect(durations).toEqual(reduced ? [] : ['0.15s', '0.1s'])
+    },
+  )
+
   it('opens after a 300ms delay and closes on leave', async () => {
     await unhover()
     await render(
