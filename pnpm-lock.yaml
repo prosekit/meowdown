@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@aria-ui/core':
-      specifier: ^0.2.1
-      version: 0.2.1
+      specifier: ^0.3.0
+      version: 0.3.0
     '@astrojs/react':
       specifier: ^7.1.10
       version: 7.1.10
@@ -223,8 +223,8 @@ catalogs:
       specifier: ^1.9.2
       version: 1.9.2
     '@floating-ui/dom':
-      specifier: ^1.8.0
-      version: 1.8.0
+      specifier: ^1.8.1
+      version: 1.8.1
     '@iconify-json/lucide':
       specifier: ^1.2.165
       version: 1.2.165
@@ -268,11 +268,11 @@ catalogs:
       specifier: ^0.1.23
       version: 0.1.23
     '@prosekit/react':
-      specifier: ^0.9.9
-      version: 0.9.9
+      specifier: ^0.10.0
+      version: 0.10.0
     '@prosekit/web':
-      specifier: ^0.10.9
-      version: 0.10.9
+      specifier: ^0.11.0
+      version: 0.11.0
     '@tailwindcss/vite':
       specifier: ^4.3.5
       version: 4.3.5
@@ -538,7 +538,7 @@ importers:
     dependencies:
       '@floating-ui/dom':
         specifier: 'catalog:'
-        version: 1.8.0
+        version: 1.8.1
       '@meowdown/embed':
         specifier: workspace:*
         version: link:../embed
@@ -571,7 +571,7 @@ importers:
         version: 0.1.23
       '@prosekit/web':
         specifier: 'catalog:'
-        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
+        version: 0.11.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       hast-util-from-dom:
         specifier: 'catalog:'
         version: 5.0.1
@@ -662,7 +662,7 @@ importers:
     dependencies:
       '@aria-ui/core':
         specifier: 'catalog:'
-        version: 0.2.1
+        version: 0.3.0
       '@post-embed/schema':
         specifier: 'catalog:'
         version: 0.5.2(typescript@6.0.3)
@@ -770,10 +770,10 @@ importers:
         version: 0.1.23
       '@prosekit/react':
         specifier: 'catalog:'
-        version: 0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.10.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@prosekit/web':
         specifier: 'catalog:'
-        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
+        version: 0.11.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
@@ -974,14 +974,14 @@ packages:
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
 
-  '@aria-ui/core@0.2.1':
-    resolution: {integrity: sha512-EEh2mIHL4HnfjIgZocxhCCqPRU6EE5eLFQcGw4FOfomil11jIBKtmqCQkz8qJ9Ni3IBoh/5DvUFaY206X0oY6A==}
+  '@aria-ui/core@0.3.0':
+    resolution: {integrity: sha512-dOsbKIEcpCviMd9ORlQiZ25r0t+9Vb2Tk/oJBehYKJfBZsnJd2f0KRld9orHsan8ZqrwXyPmtm9kVANc33hZHQ==}
 
-  '@aria-ui/elements@0.2.0':
-    resolution: {integrity: sha512-lld4i4TPCppLs780PzYVOIBDNCeeUQFkCucURcUo0V3iCLWo6Ag1JdzqEWsVA7sL6/6vjO6Fwq8JQhjY444ZXA==}
+  '@aria-ui/elements@0.3.0':
+    resolution: {integrity: sha512-/mD1CGYos/hncoU5gzVb3n7pLYMlyTvshzPaWllEd7jJa0uMuVKkd/3qNUKvBYarU4pOHAS43i0b5JfTa674kQ==}
 
-  '@aria-ui/utils@0.1.8':
-    resolution: {integrity: sha512-Qr0B9yHuZ36xZaTPttwnNunMp6K/Ugu/Oh1KZzGy7mBFWP7yRWRfWxSx4B78HGj4W3z5cuH426GVFvFDHAk3Eg==}
+  '@aria-ui/utils@0.2.0':
+    resolution: {integrity: sha512-btgl1Jw5fqH6EM0Ko6jTqUx9sFJXinkG61/DLboOlKzB/X7FzVVmeAdSL6ftWEFsYEM7zJDr4/XGsx5H4osRtw==}
 
   '@astrobook/core@0.13.3':
     resolution: {integrity: sha512-tQtDvyhK23lq8JpaRLP+9JVhsFCmg3gH+HY80aBdrjK+wo4lyWyJ3UzimvRg5pDJCxLnM5bh3BehXKgDaZBotA==}
@@ -1816,11 +1816,11 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@floating-ui/core@1.8.0':
-    resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
+  '@floating-ui/core@1.8.1':
+    resolution: {integrity: sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA==}
 
-  '@floating-ui/dom@1.8.0':
-    resolution: {integrity: sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg==}
+  '@floating-ui/dom@1.8.1':
+    resolution: {integrity: sha512-KNnegGZCJPfvsRRI8EdkX2iV2VLeUgpRg2H7kN4a7YlYLHP1bT3KtN9PDMVdHRbKVSNiZTtyo+fLuVWFJ+RvxQ==}
 
   '@floating-ui/react-dom@2.1.9':
     resolution: {integrity: sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg==}
@@ -1830,6 +1830,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@floating-ui/utils@0.2.13':
+    resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2651,8 +2654,8 @@ packages:
   '@prosekit/pm@0.1.23':
     resolution: {integrity: sha512-CTIFbQNbESTTTbKMp+w/FG+n/em2p4zmeDEAnjrZC6fN9T2nP03J4GB+mzTIkGAGA/Awa8dc/k+WMEclLD9kng==}
 
-  '@prosekit/react@0.9.9':
-    resolution: {integrity: sha512-gz+QEX7p7jH5NTyjE91nzKMM6XkE7Sn2HbKz8mBcr66ldGwugI5whwVexZ+4yzkqcw9OeESF/Ro6r8O2M6wSSQ==}
+  '@prosekit/react@0.10.0':
+    resolution: {integrity: sha512-YNPoMWRg4YYvck8MFwob0DLNVmUXweO1048JIeE37KNLSxUQhiWBOXEttaD1+/1B8mKxmlX14M92iUS63kOpzg==}
     peerDependencies:
       react: '>= 18.2.0'
       react-dom: '>= 18.2.0'
@@ -2662,8 +2665,8 @@ packages:
       react-dom:
         optional: true
 
-  '@prosekit/web@0.10.9':
-    resolution: {integrity: sha512-hDiBstLig8pjVaEYHbvgbIMoa7i+F32XtOssLh/0nvn8yMgbF/QlwHJdkuq3nu7uuA5UazqyuXbwYXO9kpMnIw==}
+  '@prosekit/web@0.11.0':
+    resolution: {integrity: sha512-9syPjbpQy80HLmTvRss0KSuAl2KWvFnDQwXUCFhhzEOQyRGW9lY1qFakboxbpEmn2GTkqUBr30RPtQdKm4+cKw==}
 
   '@prosemirror-adapter/core@0.5.5':
     resolution: {integrity: sha512-R1BV/up0qApb0mtZt81I4TCBmalclqb43ecCQXiVHD5LpoarYHMMBzEoZFanSFg+8YxB1CmvbJwN+DLqbXJwsg==}
@@ -3312,20 +3315,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@zag-js/dismissable@1.47.0':
-    resolution: {integrity: sha512-Swv9suaCNZZNw7sUs7nrDSHWhNxFmMvHaGvhblrTl+UZU3lhJmj4HgjEAMoU+Yfu5VmJvmoN5MkT2OsHStkw/w==}
+  '@zag-js/dom-query@1.50.0':
+    resolution: {integrity: sha512-4bJ9ghEi791fsLcai4kI3NYXL55dHRktXNSa4lcps7KRkAdMux1DEk0SH10sqZkrrv2EURHHjSG0zE7yHb8CWQ==}
 
-  '@zag-js/dom-query@1.47.0':
-    resolution: {integrity: sha512-wbwzQDYikjRa6IQ+it0Qu6ndpvWiCRoPlaDGiFiZxnzX3IDOR5Bfio+BdQ319+incovMfaYEeuW7sbal91lu4g==}
-
-  '@zag-js/interact-outside@1.47.0':
-    resolution: {integrity: sha512-Vy2JKw9o4VZ7mYy654V/611kst5p0/vHfqMvXI2tVdiqhI/TSs7iCkV9z2DjOObeSr6c+aLxU+sJ6Fc+sBJVeg==}
-
-  '@zag-js/types@1.47.0':
-    resolution: {integrity: sha512-3TTiZR+PnODKSLl5PgpzS7QjBTQfB5K+M6q6NHXpr80Z9Rn2UxNoMFK3TA68lec5mryOvvum1P3EIS8Ho9NCGA==}
-
-  '@zag-js/utils@1.47.0':
-    resolution: {integrity: sha512-vD4JoPJkFBGA2C5/HcfKrhkxqjFlJrfQj0wSoypvYghP1nJYaa6PNJs0zo3EeI4/NJ0EuJSnUg0zsCo+Dhm4iQ==}
+  '@zag-js/types@1.50.0':
+    resolution: {integrity: sha512-CXVLJfoW+ko+DsKdyOV3JcxGCq0AhhOxQOSTfBGlOwoYZaHp+7E3eJfTWF7o6ynOcLj086DludLTd4dOFPGIVg==}
 
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
@@ -3581,6 +3575,9 @@ packages:
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
+
+  csstype@3.2.4:
+    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
   dataloader@2.2.3:
     resolution: {integrity: sha512-y2krtASINtPFS1rSDjacrFgn1dcUuoREVabwlOGOe4SdxenREqwjwjElAdwvbGM7kgZz9a3KVicWR7vcz8rnzA==}
@@ -5208,8 +5205,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  server-dom-shim@1.1.0:
-    resolution: {integrity: sha512-oyKhBZtkr/SGB9YE2r0VtQxQCxaVx/Ix1fMz0XMd6K4T1/TMfDs9K2GR9QjpUtD+siyeLXr+3CzzGSvhTI1sEw==}
+  server-dom-shim@1.1.1:
+    resolution: {integrity: sha512-6hB8uH0PccSoNXKz7H8BMBBvB0SPrSdqAEj0Odf3/IP4tjGA6IJ9YKEKTx1EplEbgcgEZ8avX1V/VnPFi+JPoQ==}
 
   sharp@0.35.5:
     resolution: {integrity: sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==}
@@ -5887,25 +5884,22 @@ snapshots:
       package-manager-detector: 1.10.0
       tinyexec: 1.5.1
 
-  '@aria-ui/core@0.2.1':
+  '@aria-ui/core@0.3.0':
     dependencies:
-      '@ocavue/utils': 1.14.0
-      '@zag-js/dom-query': 1.47.0
+      '@zag-js/dom-query': 1.50.0
       alien-signals: 3.2.1
-      server-dom-shim: 1.1.0
+      server-dom-shim: 1.1.1
 
-  '@aria-ui/elements@0.2.0':
+  '@aria-ui/elements@0.3.0':
     dependencies:
-      '@aria-ui/core': 0.2.1
-      '@aria-ui/utils': 0.1.8
-      '@floating-ui/dom': 1.8.0
-      '@zag-js/dismissable': 1.47.0
-      '@zag-js/dom-query': 1.47.0
+      '@aria-ui/core': 0.3.0
+      '@aria-ui/utils': 0.2.0
+      '@floating-ui/dom': 1.8.1
 
-  '@aria-ui/utils@0.1.8':
+  '@aria-ui/utils@0.2.0':
     dependencies:
-      '@aria-ui/core': 0.2.1
-      '@zag-js/dom-query': 1.47.0
+      '@aria-ui/core': 0.3.0
+      '@zag-js/dom-query': 1.50.0
 
   '@astrobook/core@0.13.3(astro@7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3)':
     dependencies:
@@ -6851,22 +6845,24 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@floating-ui/core@1.8.0':
+  '@floating-ui/core@1.8.1':
     dependencies:
-      '@floating-ui/utils': 0.2.12
+      '@floating-ui/utils': 0.2.13
 
-  '@floating-ui/dom@1.8.0':
+  '@floating-ui/dom@1.8.1':
     dependencies:
-      '@floating-ui/core': 1.8.0
-      '@floating-ui/utils': 0.2.12
+      '@floating-ui/core': 1.8.1
+      '@floating-ui/utils': 0.2.13
 
   '@floating-ui/react-dom@2.1.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@floating-ui/dom': 1.8.0
+      '@floating-ui/dom': 1.8.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@floating-ui/utils@0.2.13': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -7484,11 +7480,11 @@ snapshots:
       prosemirror-transform: 1.14.0
       prosemirror-view: 1.46.0
 
-  '@prosekit/react@0.9.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@prosekit/react@0.10.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@prosekit/core': 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       '@prosekit/pm': 0.1.23
-      '@prosekit/web': 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
+      '@prosekit/web': 0.11.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       '@prosemirror-adapter/core': 0.5.5
       '@prosemirror-adapter/react': 0.5.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     optionalDependencies:
@@ -7512,12 +7508,12 @@ snapshots:
       - y-prosemirror
       - yjs
 
-  '@prosekit/web@0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)':
+  '@prosekit/web@0.11.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)':
     dependencies:
-      '@aria-ui/core': 0.2.1
-      '@aria-ui/elements': 0.2.0
-      '@aria-ui/utils': 0.1.8
-      '@floating-ui/dom': 1.8.0
+      '@aria-ui/core': 0.3.0
+      '@aria-ui/elements': 0.3.0
+      '@aria-ui/utils': 0.2.0
+      '@floating-ui/dom': 1.8.1
       '@ocavue/utils': 1.14.0
       '@prosekit/core': 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       '@prosekit/extensions': 0.18.14(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
@@ -8131,26 +8127,13 @@ snapshots:
   '@yuku-toolchain/win32-x64@0.30.1':
     optional: true
 
-  '@zag-js/dismissable@1.47.0':
+  '@zag-js/dom-query@1.50.0':
     dependencies:
-      '@zag-js/dom-query': 1.47.0
-      '@zag-js/interact-outside': 1.47.0
-      '@zag-js/utils': 1.47.0
+      '@zag-js/types': 1.50.0
 
-  '@zag-js/dom-query@1.47.0':
+  '@zag-js/types@1.50.0':
     dependencies:
-      '@zag-js/types': 1.47.0
-
-  '@zag-js/interact-outside@1.47.0':
-    dependencies:
-      '@zag-js/dom-query': 1.47.0
-      '@zag-js/utils': 1.47.0
-
-  '@zag-js/types@1.47.0':
-    dependencies:
-      csstype: 3.2.3
-
-  '@zag-js/utils@1.47.0': {}
+      csstype: 3.2.4
 
   abort-controller@3.0.0:
     dependencies:
@@ -8454,6 +8437,8 @@ snapshots:
       css-tree: 2.2.1
 
   csstype@3.2.3: {}
+
+  csstype@3.2.4: {}
 
   dataloader@2.2.3: {}
 
@@ -10450,7 +10435,7 @@ snapshots:
 
   semver@7.8.6: {}
 
-  server-dom-shim@1.1.0:
+  server-dom-shim@1.1.1:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.6.0
 
