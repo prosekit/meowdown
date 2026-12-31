@@ -1,3 +1,4 @@
+import { isApple } from '@prosekit/core'
 import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -252,6 +253,14 @@ describe('hide mode unformat deletion', () => {
     using fixture = setupMode('hide', 'foo <a>**bold** bar')
     await userEvent.keyboard('{Delete}')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo ┃bold bar"`)
+  })
+
+  // TODO: only macOS turns Ctrl-d into a forward delete. It arrives as a
+  // `beforeinput` event with no Delete key.
+  it.runIf(isApple)('Ctrl-d before a unit dissolves it', async () => {
+    using fixture = setupMode('hide', 'foo <a>**bold** bar')
+    await userEvent.keyboard('{Control>}d{/Control}')
+    expect(fixture.selectionSnapshot).toBe('foo ┃bold bar')
   })
 
   it('Backspace after a link dissolves the whole link in one undo step', async () => {
