@@ -21,6 +21,7 @@ import {
   type InlineRun,
 } from './inline-runs.ts'
 import { updateReferences } from './references.ts'
+import { CodeBlock } from './schema.ts'
 
 interface Span {
   from: number
@@ -349,11 +350,12 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       ) {
         return insertText(editor, { ...input, from: previous.from, to: previous.to })
       }
-      if (
-        from === to &&
-        input.from !== from &&
-        (input.userEvent === 'input.type' || input.userEvent?.startsWith('input.type.compose'))
-      ) {
+      if (from === to && input.from !== from && input.userEvent?.startsWith('input.type')) {
+        if (
+          input.userEvent === 'input.type' &&
+          editor.state.sel.head.textblockParent?.type === CodeBlock.type
+        )
+          return insertText(editor, { ...input, from, to })
         if (crossedHiddenContent(editor.state, options, from, input.from))
           return insertText(editor, { ...input, from, to })
       }

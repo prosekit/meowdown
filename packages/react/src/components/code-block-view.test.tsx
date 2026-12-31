@@ -358,6 +358,7 @@ describe('code block Mermaid preview', () => {
     ref.current?.focus()
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('  B --> Done')
+    expect(ref.current?.getMarkdown()).toContain('B[End]\n  B --> Done\n')
 
     await expect.element(mermaidPreview).toMatchTextContent('Done')
   })
