@@ -66,6 +66,23 @@ describe('MarkdownView', () => {
     expectEqualLineHeights('h3', 2)
   })
 
+  it('numbers an ordered list from its start number, like the editor', async () => {
+    const markdown = '3. Three\n4. Four'
+    await renderView(markdown)
+    await render(
+      <div data-testid="editor">
+        <ProseKitEditor initialMarkdown={markdown} />
+      </div>,
+    )
+    const editorItem = page.getByTestId('editor').locate('[data-list-order="3"]')
+    const viewItem = view.locate('[data-list-order="3"]')
+    await expect.element(editorItem).toBeVisible()
+    await expect.element(viewItem).toBeVisible()
+    expect(getComputedStyle(viewItem.element()).counterSet).toBe(
+      getComputedStyle(editorItem.element()).counterSet,
+    )
+  })
+
   it('renders inline marks as rich text, not source', async () => {
     await renderView('**bold** and *italic* and `code`')
     // The bug renders these as plain `**bold**` text with no element; rich

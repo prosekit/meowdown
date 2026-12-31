@@ -59,6 +59,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
@@ -98,6 +99,7 @@ import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-sp
 import { registerViewCopy, type ViewCopyTarget } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
+import { parseInlineStyle } from './parse-inline-style.ts'
 
 /**
  * Payload for {@link TaskClickHandler}.
@@ -307,8 +309,11 @@ function outputSpecToReact(
   if (!normalized) return null
 
   const [tag, attrs, rest] = normalized
-  const reactProps = { ...attributesToProps(attrs, tag) }
+  const reactProps: Record<PropertyKey, string | boolean | number | CSSProperties> = {
+    ...attributesToProps(attrs, tag),
+  }
   reactProps.key = `${key} ${JSON.stringify(attrs)}`
+  if (attrs?.['style']) reactProps.style = parseInlineStyle(attrs['style'])
 
   if (tag === 'input' && attrs?.['type'] === 'checkbox') {
     reactProps.readOnly = true
