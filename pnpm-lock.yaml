@@ -468,6 +468,9 @@ catalogs:
     vitest-browser-react:
       specifier: ^2.3.0
       version: 2.3.0
+    wordgard:
+      specifier: 0.8.0
+      version: 0.8.0
     wrangler:
       specifier: ^4.173.1
       version: 4.173.1
@@ -626,6 +629,9 @@ importers:
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@6.0.3)
+      wordgard:
+        specifier: 'catalog:'
+        version: 0.8.0
     devDependencies:
       '@meowdown/vitest':
         specifier: workspace:*
@@ -1446,6 +1452,9 @@ packages:
 
   '@codemirror/language@6.13.1':
     resolution: {integrity: sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==}
+
+  '@codemirror/legacy-modes@6.5.5':
+    resolution: {integrity: sha512-9ltT214oMb3Y1w5eAZMSigzrjzZnMI2Wa3Feq73rU/i4C56MkwrpfswfQYOr28C5pXr6dWwspNTMyeHXlzWMxg==}
 
   '@codemirror/lint@6.9.7':
     resolution: {integrity: sha512-28/+iWLYxKxsvGYhSYL7zaCZqLz5+FFFDq9tVsvGv9kv8RY4fFAchJ5WX9M3YrrRlTIsECjsXPqeNgnSmNP2dg==}
@@ -5787,6 +5796,10 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
 
+  wordgard@0.8.0:
+    resolution: {integrity: sha512-4IoYzmxgLViIFbuMeNCU3LyQI2AdZTSBp3xI/G3fMl4sBwUIFwYdOZyzXymZe1m4a1NYRe4oBPoYnzoDMp9AsQ==}
+    engines: {node: '>=22'}
+
   workerd@1.20261208.1:
     resolution: {integrity: sha512-HnSftyCrYnvM7NpTs9Fp/NHLIG4PFw4CFDn5uX+2pncH/EmtB0VFyC9JCnJG/ay1TX3HiyTLzMGhCCUN9/oMUA==}
     engines: {node: '>=16'}
@@ -6479,6 +6492,10 @@ snapshots:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
       style-mod: 4.1.4
+
+  '@codemirror/legacy-modes@6.5.5':
+    dependencies:
+      '@codemirror/streamparser': 6.0.0
 
   '@codemirror/lint@6.9.7':
     dependencies:
@@ -10913,6 +10930,14 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   word-wrap@1.2.5: {}
+
+  wordgard@0.8.0:
+    dependencies:
+      '@codemirror/legacy-modes': 6.5.5
+      '@codemirror/streamparser': 6.0.0
+      '@marijn/find-cluster-break': 1.0.4
+      crelt: 1.0.7
+      style-mod: 4.1.4
 
   workerd@1.20261208.1:
     optionalDependencies:

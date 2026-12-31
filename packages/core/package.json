@@ -65,7 +65,8 @@
     "remark-stringify": "catalog:",
     "unicode-by-name": "catalog:",
     "unified": "catalog:",
-    "valibot": "catalog:"
+    "valibot": "catalog:",
+    "wordgard": "catalog:"
   },
   "devDependencies": {
     "@meowdown/vitest": "workspace:*",
