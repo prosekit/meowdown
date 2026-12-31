@@ -9,6 +9,6 @@ import { toWordgardCommand, type EditorCommand } from './command.ts'
  */
 export function defineKeymap(bindings: Record<string, EditorCommand>): GardState.Extension {
   return Object.entries(bindings).map(([key, command]) => {
-    return KeyBinding.of({ key, run: toWordgardCommand(command) }).extension
+    return KeyBinding.of({ key, run: toWordgardCommand(command), allowDefault: true }).extension
   })
 }

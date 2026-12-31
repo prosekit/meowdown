@@ -1,4 +1,4 @@
-import type { PlaceholderOptions } from '@prosekit/extensions/placeholder'
+import type { PlaceholderOptions } from './placeholder.ts'
 
 import type { ExitBoundaryHandler } from './exit-boundary.ts'
 import type { FilePasteOptions } from './file-paste.ts'

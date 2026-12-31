@@ -30,6 +30,7 @@ interface ConfigTarget {
 }
 
 export function updateEditorConfig(editor: ConfigTarget, patch: Partial<EditorConfig>): void {
+  if (!editor.state.field(configField, false)) return
   const oldConfig = getEditorConfig(editor.state)
   const keys = Object.keys(patch) as (keyof EditorConfig)[]
   if (keys.every((key) => patch[key] === oldConfig[key])) return
