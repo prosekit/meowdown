@@ -1,7 +1,6 @@
 @layer meowdown.base, meowdown.theme, meowdown.editor;
 
-@import '@prosekit/pm/view/style/prosemirror.css' layer(meowdown.base);
-@import '@prosekit/extensions/list/style.css' layer(meowdown.base);
+@import './list.css' layer(meowdown.base);
 @import '@meowdown/embed/x/theme.css' layer(meowdown.base);
 @import '@meowdown/embed/youtube/theme.css' layer(meowdown.base);
 
@@ -10,6 +9,15 @@
 @layer meowdown.base {
   :where(.ProseMirror) {
     tab-size: 4;
+    font-variant-ligatures: none;
+  }
+
+  :where(.ProseMirror) :where(pre) {
+    white-space: pre-wrap;
+  }
+
+  :where(.ProseMirror) :where([draggable][contenteditable='false']) {
+    user-select: text;
   }
 
   :where(.ProseMirror) :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, figure, hr) {
@@ -204,15 +212,40 @@
   .ProseMirror {
     box-sizing: border-box;
     outline: none;
+    white-space: break-spaces;
+    overflow-wrap: break-word;
     font-size: 1.0625rem;
     line-height: 1.7;
     color: var(--meowdown-text);
     -webkit-font-smoothing: antialiased;
     caret-color: var(--meowdown-caret);
+  }
 
-    &[data-meowdown-virtual-caret] {
-      /* The virtual caret (`.md-virtual-caret`) replaces the native caret. */
-      caret-color: transparent;
+  /* Wordgard hides the native caret and draws its own (`.wg-cursor-v` in text,
+   * `.wg-cursor-h` between two blocks) from an unlayered stylesheet, which only
+   * `!important` overrides from here. */
+  .wg-cursor-v {
+    border-left-color: var(--meowdown-caret) !important;
+  }
+
+  .wg-cursor-h {
+    border-top-color: var(--meowdown-caret) !important;
+  }
+
+  [data-meowdown-virtual-caret-host] {
+    .wg-cursor-v {
+      display: none !important;
+    }
+
+    .ProseMirror {
+      /* Touch input uses the native caret and its system affordances. */
+      caret-color: var(--meowdown-caret) !important;
+    }
+
+    /* The virtual caret (`.md-virtual-caret`) replaces the native caret. */
+    .ProseMirror[data-meowdown-virtual-caret],
+    &:has(.wg-cursor-h) .ProseMirror {
+      caret-color: transparent !important;
     }
   }
 
@@ -420,7 +453,7 @@
    * the extension sets `hidden` on the caret while it has nothing to draw.
    *
    * A positive z-index paints the layer above the positioned `.ProseMirror`
-   * (prosemirror-view sets `position: relative`); at stack level 0 the editor
+   * (Wordgard sets `position: relative`); at stack level 0 the editor
    * would win on DOM order and its opaque code backgrounds would cover the
    * caret.
    * ------------------------------------------------------------------------- */
@@ -506,8 +539,8 @@
     padding-left: var(--meowdown-gutter);
   }
 
-  /* Render soft line breaks (a literal `\n` kept by the paragraph's
-   * `whitespace: 'pre'` spec) as line breaks, while still wrapping long lines. */
+  /* Render soft line breaks (a `\n` in the DOM of a paragraph, which has
+   * `preserveWhitespace`) as line breaks, while still wrapping long lines. */
   .ProseMirror p {
     padding-block: var(--meowdown-block-padding);
     white-space: pre-wrap;
@@ -525,8 +558,8 @@
     color: var(--meowdown-heading);
     padding-top: 0.8em;
     padding-bottom: 0.2em;
-    /* Render a multi-line setext heading's soft break (kept by the heading's
-     * `whitespace: 'pre'` spec) as a line break, while still wrapping long lines. */
+    /* Render a multi-line setext heading's soft break (a `\n` in the DOM, like a
+     * paragraph's) as a line break, while still wrapping long lines. */
     white-space: pre-wrap;
 
     &:first-child {
@@ -861,7 +894,7 @@
     border-top: 1px solid var(--meowdown-hr);
   }
 
-  /* The wrapper is the non-editable box prosemirror-view gives a leaf node;
+  /* The wrapper is the non-editable box that Wordgard gives a leaf node;
    * without this a caret can land beside the `<hr>` inside it, which iOS
    * trackpad mode then bounces out of on every touch move. */
   .ProseMirror .prosekit-horizontal-rule {
@@ -914,44 +947,50 @@
   /* A selected table draws its outline over its outer border, and tints every
    * cell instead of the table: header cells paint their own background over
    * the table's. */
-  .ProseMirror table.ProseMirror-selectednode {
+  .ProseMirror table.wg-selected-node {
     outline-offset: -1px;
     background: none;
   }
 
   /* A one-color gradient is an image layer, so the tint paints over a cell's
    * own `background-color` (the header fill) instead of replacing it. */
-  .ProseMirror table.ProseMirror-selectednode :is(td, th),
-  .ProseMirror .selectedCell {
+  .ProseMirror table.wg-selected-node :is(td, th),
+  .ProseMirror .wg-selected-cell {
     background-image: linear-gradient(
       var(--meowdown-node-selection),
       var(--meowdown-node-selection)
     );
   }
 
-  .ProseMirror .selectedCell {
+  .ProseMirror .wg-selected-cell {
     caret-color: transparent;
+  }
+
+  /* The DOM selection covers only the head cell of a cell selection. */
+  .ProseMirror .wg-selected-cell::selection,
+  .ProseMirror .wg-selected-cell *::selection {
+    background: transparent;
   }
 
   /* Color only the outer edges of a cell selection. Cells are always 1x1 and a
    * cell selection is a rectangle, so a side is an edge when its neighbor
    * there is missing or unselected. `double` wins the collapsed-border
    * conflict against the neighbor's solid border. */
-  .ProseMirror tr > .selectedCell:first-child,
-  .ProseMirror :not(.selectedCell) + .selectedCell {
+  .ProseMirror tr > .wg-selected-cell:first-child,
+  .ProseMirror :not(.wg-selected-cell) + .wg-selected-cell {
     border-inline-start: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror tr > .selectedCell:last-child,
-  .ProseMirror .selectedCell:has(+ :not(.selectedCell)) {
+  .ProseMirror tr > .wg-selected-cell:last-child,
+  .ProseMirror .wg-selected-cell:has(+ :not(.wg-selected-cell)) {
     border-inline-end: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror :is(tr:first-child, tr:not(:has(.selectedCell)) + tr) > .selectedCell {
+  .ProseMirror :is(tr:first-child, tr:not(:has(.wg-selected-cell)) + tr) > .wg-selected-cell {
     border-top: 1px double var(--meowdown-node-outline);
   }
 
-  .ProseMirror tr:not(:has(+ tr > .selectedCell)) > .selectedCell {
+  .ProseMirror tr:not(:has(+ tr > .wg-selected-cell)) > .wg-selected-cell {
     border-bottom: 1px double var(--meowdown-node-outline);
   }
 
@@ -966,35 +1005,25 @@
     background: var(--meowdown-selection);
   }
 
-  /* prosemirror-view adds `ProseMirror-hideselection` whenever the selection is
-   * not "visible" (a node selection). */
-  .ProseMirror.ProseMirror-hideselection {
-    caret-color: transparent;
-  }
-
-  .ProseMirror.ProseMirror-hideselection ::selection {
-    background: transparent;
-  }
-
   /* Node selection (e.g. from the block handle): thin outline + faint wash,
-   * replacing prosemirror-view's stock blue outline. */
-  .ProseMirror .ProseMirror-selectednode {
+   * replacing the stock blue outline of Wordgard. */
+  .ProseMirror .wg-selected-node {
     border-radius: 2px;
     outline: 1px solid var(--meowdown-node-outline);
     background: var(--meowdown-node-selection);
   }
 
-  .ProseMirror pre.ProseMirror-selectednode {
+  .ProseMirror pre.wg-selected-node {
     border-radius: 0.6rem;
   }
 
   /* While dragging via the block handle, keep only the outline on the
    * source block so it does not sit tinted under the drag preview. */
-  .ProseMirror.prosekit-dragging .ProseMirror-selectednode {
+  .ProseMirror.prosekit-dragging .wg-selected-node {
     background: transparent;
   }
 
-  .ProseMirror.prosekit-dragging :is(table.ProseMirror-selectednode :is(td, th), .selectedCell) {
+  .ProseMirror.prosekit-dragging :is(table.wg-selected-node :is(td, th), .wg-selected-cell) {
     background-image: none;
   }
 
@@ -1093,21 +1122,10 @@
   }
 
   /* The mdPack mark wraps a whole inline unit so focus mode can reveal it with one
-   * range lookup. It is layout-only: `display: contents` keeps it out of the box
-   * tree, so it never affects flow or an inner image mark view, while still being a
-   * real element a `.show` decoration can land inside. */
+   * range lookup. It stays a plain inline box, never `display: contents`: hit
+   * testing walks down the elements by their client rects, and an element without
+   * a box hides its text from a click. */
   .ProseMirror .md-pack {
-    display: contents;
-  }
-
-  /* The `noLink` unit is the one pack whose visible text has no inner mark
-   * element. WebKit resolves the caret color from the text's parent element
-   * renderer, and `display: contents` has none: the native caret then paints
-   * fallback black, ignoring `caret-color: transparent`, and doubles the
-   * virtual caret. A plain inline box (not an atomic inline-block) restores
-   * caret-color resolution without changing wrapping or decoration
-   * propagation. */
-  .ProseMirror .md-pack[data-key='noLink'] {
     display: inline;
   }
 
@@ -1176,7 +1194,8 @@
     /* The source keeps a zero-width inline box (font-size: 0, same as .md-mark)
      * instead of leaving the box tree (display: none): a boxless source next to
      * the contenteditable=false preview makes the browser relocate typing at a
-     * textblock start past the whole mark view. */
+     * textblock start past the whole atom view. */
+    .md-atom-view .md-atom-view-lead,
     .md-atom-view-content {
       font-size: 0;
       letter-spacing: 0;
@@ -1202,12 +1221,12 @@
       background: var(--meowdown-find-match-active);
     }
 
-    .md-atom-view:has(.ProseMirror-search-match) > .md-atom-view-preview {
+    .md-atom-view:has(.ProseMirror-search-match) .md-atom-view-preview {
       border-radius: 2px;
       box-shadow: 0 0 0 2px var(--meowdown-find-match);
     }
 
-    .md-atom-view:has(.ProseMirror-active-search-match) > .md-atom-view-preview {
+    .md-atom-view:has(.ProseMirror-active-search-match) .md-atom-view-preview {
       box-shadow: 0 0 0 2px var(--meowdown-find-match-active);
     }
   }
@@ -1234,6 +1253,7 @@
   .ProseMirror[data-mark-mode='hide'],
   .ProseMirror[data-mark-mode='focus'] {
     .md-math-view:not(:has(.show)) {
+      .md-atom-view-lead,
       .md-math-view-content {
         font-size: 0;
         letter-spacing: 0;
