@@ -1,6 +1,6 @@
 import '../testing/index.ts'
 
-import { getEditorConfig } from '@meowdown/core'
+import { getEditorConfig, isNodeOfType } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
 import { noop } from '@ocavue/utils'
 import { pasteText } from '@prosekit/core/test'
@@ -804,4 +804,161 @@ it('queries visual textblock boundaries through the editor handle', async () => 
   const handle = ref.current
   await screen.unmount()
   expect(handle?.isAtTextblockBoundary('up')).toBe(false)
+})
+
+describe('editor layout', () => {
+  it('wraps a long line of words', async () => {
+    await render(<MarkdownEditor initialMarkdown={'wonderful '.repeat(60).trim()} />)
+    const paragraph = pmRoot.locate('p').element()
+    const lineHeight = Number.parseFloat(getComputedStyle(paragraph).lineHeight)
+    expect(paragraph.getBoundingClientRect().height).toBeGreaterThan(lineHeight * 2)
+    expect(pmRoot.element().scrollWidth).toBe(pmRoot.element().clientWidth)
+  })
+
+  it('wraps a long word without spaces', async () => {
+    await render(<MarkdownEditor initialMarkdown={'wonderful'.repeat(60)} />)
+    const paragraph = pmRoot.locate('p').element()
+    const lineHeight = Number.parseFloat(getComputedStyle(paragraph).lineHeight)
+    expect(paragraph.getBoundingClientRect().height).toBeGreaterThan(lineHeight * 2)
+    expect(pmRoot.element().scrollWidth).toBe(pmRoot.element().clientWidth)
+  })
+
+  it('fills a tall host with the editable area', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <div data-testid="host" style={{ display: 'flex', flexDirection: 'column', height: 400 }}>
+        <MarkdownEditor handleRef={ref} initialMarkdown="Hi" />
+      </div>,
+    )
+    const host = page.getByTestId('host').element().getBoundingClientRect()
+    const content = pmRoot.element().getBoundingClientRect()
+    expect(content.top).toBe(host.top)
+    expect(content.bottom).toBe(host.bottom)
+
+    await pmRoot.click({ position: { x: 100, y: 390 } })
+    await userEvent.keyboard('!')
+    expect(ref.current?.getMarkdown()).toBe('Hi!\n')
+  })
+})
+
+describe('isAtTextblockBoundary', () => {
+  const directions = ['up', 'down', 'left', 'right', 'backward', 'forward'] as const
+
+  async function setupBoundaries(markdown: string) {
+    const ref = createRef<EditorHandle>()
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={markdown} />)
+    await expect.element(pmRoot.locate('p').first()).toBeVisible()
+    const handle = ref.current!
+    handle.focus()
+    return {
+      getBoundaries: (pos: number) => {
+        handle.setSelection({ type: 'text', anchor: pos, head: pos })
+        return directions.filter((direction) => handle.isAtTextblockBoundary(direction))
+      },
+    }
+  }
+
+  it('reports every direction in a one-line paragraph', async () => {
+    const { getBoundaries } = await setupBoundaries('before\n\nhello\n\nafter')
+    // "hello" starts at 9 and ends at 14.
+    expect(getBoundaries(9)).toEqual(['up', 'down', 'left', 'backward'])
+    expect(getBoundaries(11)).toEqual(['up', 'down'])
+    expect(getBoundaries(14)).toEqual(['up', 'down', 'right', 'forward'])
+  })
+
+  it('reports every direction in a soft-wrapped paragraph', async () => {
+    const text = 'wonderful '.repeat(60).trim()
+    const { getBoundaries } = await setupBoundaries(`before\n\n${text}\n\nafter`)
+    const start = 9
+    const end = start + text.length
+    expect(getBoundaries(start)).toEqual(['up', 'left', 'backward'])
+    expect(getBoundaries(start + 300)).toEqual([])
+    expect(getBoundaries(end)).toEqual(['down', 'right', 'forward'])
+  })
+})
+
+describe('search through the handle', () => {
+  async function setupSearch() {
+    const ref = createRef<EditorHandle>()
+    const onSearchChange = vi.fn()
+    const renderElement = (searchQuery: string) => (
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown={'cat dog\n\ncat\n\nbird cat'}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchChange}
+      />
+    )
+    const screen = await render(renderElement(''))
+    await screen.rerender(renderElement('cat'))
+    await vi.waitFor(() => {
+      expect(onSearchChange).toHaveBeenLastCalledWith({ active: 1, total: 3 })
+    })
+    return { handle: ref.current!, onSearchChange }
+  }
+
+  it('selects the next match and wraps at the document end', async () => {
+    const { handle, onSearchChange } = await setupSearch()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 1, head: 4 })
+    handle.findNext()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 10, head: 13 })
+    handle.findNext()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 20, head: 23 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 3, total: 3 })
+    handle.findNext()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 1, head: 4 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 1, total: 3 })
+  })
+
+  it('selects the previous match and wraps at the document start', async () => {
+    const { handle, onSearchChange } = await setupSearch()
+    handle.findPrevious()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 20, head: 23 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 3, total: 3 })
+    handle.findPrevious()
+    expect(handle.getSelection()).toMatchObject({ type: 'text', anchor: 10, head: 13 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 2, total: 3 })
+  })
+})
+
+describe('selection hints for cells and the whole document', () => {
+  it('restores an all selection', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown={'One\n\nTwo'} />)
+    ref.current?.focus()
+    ref.current?.setSelection({ type: 'all', anchor: 0, head: 0 })
+    expect(ref.current?.getSelection()).toEqual({ type: 'all' })
+    await userEvent.keyboard('{Backspace}')
+    expect(ref.current?.getMarkdown().trim()).toBe('')
+  })
+
+  it('restores a cell selection', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown={'| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'}
+      />,
+    )
+    const cells: number[] = []
+    ref.current?.getEditor()?.state.doc.descendants((node, pos) => {
+      if (isNodeOfType(node, 'tableCell')) cells.push(pos)
+    })
+    ref.current?.focus()
+    const selection = { type: 'cell', anchor: cells[0], head: cells[2] }
+    ref.current?.setSelection(selection)
+    expect(ref.current?.getSelection()).toEqual(selection)
+    const selectedCells = pmRoot.locate('.selectedCell')
+    await expect.element(selectedCells).toHaveLength(2)
+    await expect.element(selectedCells.first()).toHaveTextContent('1')
+    await expect.element(selectedCells.last()).toHaveTextContent('3')
+
+    const state = ref.current?.getState()
+    ref.current?.setSelection('start')
+    ref.current?.setState(state?.[0], state?.[1])
+    expect(ref.current?.getSelection()).toEqual(selection)
+
+    await userEvent.keyboard('{Backspace}')
+    expect(ref.current?.getMarkdown()).toBe('| a | b |\n| --- | --- |\n|  | 2 |\n|  | 4 |\n')
+  })
 })
