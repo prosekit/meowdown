@@ -1,7 +1,9 @@
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Node } from 'wordgard/doc'
+
+import { getNodeName } from './doc-json.ts'
 
 /**
- * Every ProseMirror node name the editor schema knows about.
+ * Every node name the editor schema knows about.
  */
 export const NODE_NAMES = [
   'doc',
@@ -21,6 +23,6 @@ export const NODE_NAMES = [
 
 export type NodeName = (typeof NODE_NAMES)[number]
 
-export function isNodeOfType(node: ProseMirrorNode, name: NodeName): boolean {
-  return node.type.name === name
+export function isNodeOfType(node: Node, name: NodeName): boolean {
+  return getNodeName(node) === name
 }
