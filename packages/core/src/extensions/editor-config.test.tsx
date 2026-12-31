@@ -252,3 +252,13 @@ describe('editor configuration', () => {
     expect(getEditorConfig(editor.state).markMode).toBeUndefined()
   })
 })
+
+it('enables the wikilink keyboard shortcut on a mounted editor', async () => {
+  using fixture = setupFixture()
+  const { n, editor } = fixture
+  fixture.set(n.doc(n.paragraph('<a>word<b>')))
+  updateEditorConfig(editor, { wikilinkEnabled: true })
+  fixture.view.focus()
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}k{/Shift}{/ControlOrMeta}')
+  expect(fixture.selectionSnapshot).toBe('[[word┃')
+})

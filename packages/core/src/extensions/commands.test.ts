@@ -570,3 +570,15 @@ describe('deleteBlock', () => {
     expect(fixture.doc).toBe(doc)
   })
 })
+
+it('selects text between the outer document edges in reverse', () => {
+  const fixture = setupHeadlessFixture()
+  const { n, editor } = fixture
+  fixture.set(n.doc(n.paragraph('one<a>'), n.paragraph('two')))
+  const { doc } = fixture
+  expect(editor.commands.selectTextBetween(doc.resolve(doc.content.size), doc.resolve(0))).toBe(
+    true,
+  )
+  expect(editor.state.selection.anchor).toBe(doc.content.size - 1)
+  expect(editor.state.selection.head).toBe(1)
+})
