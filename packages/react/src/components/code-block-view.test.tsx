@@ -1,12 +1,12 @@
 import '../testing/index.ts'
 
 import { readClipboard } from '@meowdown/vitest/clipboard'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
@@ -498,12 +498,12 @@ describe('typing over code block selections', () => {
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
     const codeStart = 1
-    const codeEnd = codeStart + view.state.doc.child(0).content.size
+    const codeEnd = view.state.doc.resolve(codeStart).parent.end
     return { ref, view, codeStart, codeEnd }
   }
 
-  function selectCodeRange(view: EditorView, anchor: number, head: number) {
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+  function selectCodeRange(view: Wordgard, anchor: number, head: number) {
+    view.dispatch({ selection: GardSelection.range(anchor, head) })
     view.focus()
   }
 
