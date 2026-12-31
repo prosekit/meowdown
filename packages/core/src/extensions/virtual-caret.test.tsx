@@ -437,6 +437,15 @@ describe('virtual caret under touch input', () => {
     await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
 
+  it('hands off to the native caret at the end of a paragraph', async () => {
+    using fixture = setupMode('hide', 'hello world<a>')
+    void fixture
+    await expect.element(caret).toBeVisible()
+    touchTheScreen()
+    await expect.element(caret).not.toBeVisible()
+    await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+  })
+
   it('falls back to the virtual caret beside hidden syntax', async () => {
     using fixture = setupMode('hide', 'foo **bold**<a> bar')
     void fixture
