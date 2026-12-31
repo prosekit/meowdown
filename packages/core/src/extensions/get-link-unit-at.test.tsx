@@ -13,9 +13,13 @@ describe('getLinkUnitAt', () => {
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'docs') + 1)!
     expect(link.href).toBe('http://example.com')
     expect(link.title).toBe('')
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('[docs](http://example.com)')
-    expect(fixture.doc.textBetween(link.label!.from, link.label!.to)).toBe('docs')
-    expect(fixture.doc.textBetween(link.dest!.from, link.dest!.to)).toBe('http://example.com')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe(
+      '[docs](http://example.com)',
+    )
+    expect(fixture.doc.textContent({ from: link.label!.from, to: link.label!.to })).toBe('docs')
+    expect(fixture.doc.textContent({ from: link.dest!.from, to: link.dest!.to })).toBe(
+      'http://example.com',
+    )
     expect(link.text).toEqual(link.label)
   })
 
@@ -26,7 +30,9 @@ describe('getLinkUnitAt', () => {
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'docs') + 1)!
     expect(link.href).toBe('http://x')
     expect(link.title).toBe('the title')
-    expect(fixture.doc.textBetween(link.dest!.from, link.dest!.to)).toBe('http://x "the title"')
+    expect(fixture.doc.textContent({ from: link.dest!.from, to: link.dest!.to })).toBe(
+      'http://x "the title"',
+    )
   })
 
   it('resolves href when the position is on the url run, not the label', () => {
@@ -35,7 +41,7 @@ describe('getLinkUnitAt', () => {
     fixture.set(n.doc(n.paragraph('[docs](http://example.com)')))
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'example.com') + 1)!
     expect(link.href).toBe('http://example.com')
-    expect(fixture.doc.textBetween(link.label!.from, link.label!.to)).toBe('docs')
+    expect(fixture.doc.textContent({ from: link.label!.from, to: link.label!.to })).toBe('docs')
   })
 
   it('returns the right href when two links touch', () => {
@@ -65,8 +71,12 @@ describe('getLinkUnitAt', () => {
     expect(link.href).toBe('https://example.com')
     expect(link.label).toBeUndefined()
     expect(link.dest).toBeUndefined()
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('<https://example.com>')
-    expect(fixture.doc.textBetween(link.text.from, link.text.to)).toBe('https://example.com')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe(
+      '<https://example.com>',
+    )
+    expect(fixture.doc.textContent({ from: link.text.from, to: link.text.to })).toBe(
+      'https://example.com',
+    )
   })
 
   it('reads the angle autolink href when the position sits on a bracket', () => {
@@ -75,7 +85,9 @@ describe('getLinkUnitAt', () => {
     fixture.set(n.doc(n.paragraph('see <https://example.com> here')))
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, '<'))!
     expect(link.href).toBe('https://example.com')
-    expect(fixture.doc.textBetween(link.text.from, link.text.to)).toBe('https://example.com')
+    expect(fixture.doc.textContent({ from: link.text.from, to: link.text.to })).toBe(
+      'https://example.com',
+    )
   })
 
   it('returns the unit after the boundary where two link units touch', () => {
@@ -84,7 +96,9 @@ describe('getLinkUnitAt', () => {
     fixture.set(n.doc(n.paragraph('[a](http://a.test)<https://b.test>')))
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, '<'))!
     expect(link.href).toBe('https://b.test')
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('<https://b.test>')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe(
+      '<https://b.test>',
+    )
   })
 
   it('handles an empty dest', () => {
@@ -94,7 +108,7 @@ describe('getLinkUnitAt', () => {
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'docs') + 1)!
     expect(link.href).toBe('')
     expect(link.dest!.from).toBe(link.dest!.to)
-    expect(fixture.doc.textBetween(link.label!.from, link.label!.to)).toBe('docs')
+    expect(fixture.doc.textContent({ from: link.label!.from, to: link.label!.to })).toBe('docs')
   })
 
   it('returns undefined in plain text', () => {
@@ -119,9 +133,13 @@ describe('getLinkUnitAt', () => {
     fixture.set(n.doc(n.paragraph('*[a](http://x.test)*')))
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'a'))!
     expect(link.href).toBe('http://x.test')
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('[a](http://x.test)')
-    expect(fixture.doc.textBetween(link.label!.from, link.label!.to)).toBe('a')
-    expect(fixture.doc.textBetween(link.dest!.from, link.dest!.to)).toBe('http://x.test')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe(
+      '[a](http://x.test)',
+    )
+    expect(fixture.doc.textContent({ from: link.label!.from, to: link.label!.to })).toBe('a')
+    expect(fixture.doc.textContent({ from: link.dest!.from, to: link.dest!.to })).toBe(
+      'http://x.test',
+    )
   })
 
   it('returns a reference href without editable inline ranges', () => {
@@ -138,8 +156,10 @@ describe('getLinkUnitAt', () => {
     expect(link.title).toBe('Plan')
     expect(link.label).toBeUndefined()
     expect(link.dest).toBeUndefined()
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('[the plan][doc]')
-    expect(fixture.doc.textBetween(link.text.from, link.text.to)).toBe('the plan')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe(
+      '[the plan][doc]',
+    )
+    expect(fixture.doc.textContent({ from: link.text.from, to: link.text.to })).toBe('the plan')
   })
 
   it('returns the visible range for a collapsed reference', () => {
@@ -150,8 +170,8 @@ describe('getLinkUnitAt', () => {
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'doc') + 1)
     if (link == null) throw new Error('Collapsed reference link not found')
     expect(link.href).toBe('/docs')
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('[doc][]')
-    expect(fixture.doc.textBetween(link.text.from, link.text.to)).toBe('doc')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe('[doc][]')
+    expect(fixture.doc.textContent({ from: link.text.from, to: link.text.to })).toBe('doc')
   })
 
   it('returns the visible range for a shortcut reference', () => {
@@ -162,8 +182,8 @@ describe('getLinkUnitAt', () => {
     const link = getLinkUnitAt(fixture.state, findText(fixture.doc, 'doc') + 1)
     if (link == null) throw new Error('Shortcut reference link not found')
     expect(link.href).toBe('/docs')
-    expect(fixture.doc.textBetween(link.unit.from, link.unit.to)).toBe('[doc]')
-    expect(fixture.doc.textBetween(link.text.from, link.text.to)).toBe('doc')
+    expect(fixture.doc.textContent({ from: link.unit.from, to: link.unit.to })).toBe('[doc]')
+    expect(fixture.doc.textContent({ from: link.text.from, to: link.text.to })).toBe('doc')
   })
 
   it('returns a resolved reference with an empty destination', () => {

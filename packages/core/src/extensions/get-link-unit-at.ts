@@ -1,13 +1,14 @@
-import type { EditorState } from '@prosekit/pm/state'
+import type { GardState } from 'wordgard/state'
 
 import type { PositionRange } from '../utils/range.ts'
 
 import type { MdPackAttrs } from './inline-marks.ts'
+import { forEachChunk } from './inline-query.ts'
 import { isMarkOfType, type MarkName } from './mark-names.ts'
 import { getMarkRangeAt } from './mark-range.ts'
 
 interface LinkUnitBase {
-  state: EditorState
+  state: GardState
 
   /**
    * Whole inline link, reference link, or autolink range.
@@ -62,19 +63,15 @@ export type LinkUnit =
  * image's inner url/title (which comes first) never shadows the link's own.
  */
 function lastMarkRunIn(
-  state: EditorState,
+  state: GardState,
   range: PositionRange,
   markName: MarkName,
 ): PositionRange | undefined {
   let found: PositionRange | undefined
-  state.doc.nodesBetween(range.from, range.to, (node, nodePos) => {
-    if (node.isText && node.marks.some((mark) => isMarkOfType(mark, markName))) {
-      found = {
-        from: Math.max(nodePos, range.from),
-        to: Math.min(nodePos + node.nodeSize, range.to),
-      }
+  forEachChunk(state, range.from, range.to, (from, to, marks) => {
+    if (marks.some((mark) => isMarkOfType(mark, markName))) {
+      found = { from: Math.max(from, range.from), to: Math.min(to, range.to) }
     }
-    return true
   })
   return found
 }
@@ -84,11 +81,11 @@ function lastMarkRunIn(
  * `href`/`title`. The single query the commands and the hover/click handlers
  * share, replacing the old `findLinkAt`.
  *
- * Derived entirely from the marks already on the document (no re-parse): the
+ * Derived entirely from the parsed marks (no re-parse): the
  * `mdPack` unit gives the shape and carries the `href`/`title` in its `data`, and
  * the `mdLinkUri` run locates the `( )` body.
  */
-export function getLinkUnitAt(state: EditorState, pos: number): LinkUnit | undefined {
+export function getLinkUnitAt(state: GardState, pos: number): LinkUnit | undefined {
   // A position inside nested units carries one `mdPack` per level, so select
   // the pack by `key`: a link inside `**bold**` must find its own pack, not
   // the outer unit's.

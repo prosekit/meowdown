@@ -1,10 +1,17 @@
-import type { EditorState } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
+import type { Plot } from 'wordgard/doc'
+import type { GardState } from 'wordgard/state'
 
 import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { getLinkUnitAt } from './get-link-unit-at.ts'
+
+function getBlockText(doc: Plot.Doc, index: number): string {
+  const block = doc.content[index]
+  if (!block.isPlot) throw new Error(`Block ${index} has no text`)
+  return block.textContent()
+}
 
 describe('insertLink', () => {
   it('wraps the selection as a link', () => {
@@ -12,7 +19,7 @@ describe('insertLink', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('see <a>docs<b> here')))
     expect(editor.commands.insertLink({ href: 'http://x' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('see [docs](http://x) here')
+    expect(getBlockText(fixture.doc, 0)).toBe('see [docs](http://x) here')
   })
 
   it('normalizes a bare host and writes a title', () => {
@@ -20,7 +27,7 @@ describe('insertLink', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>docs<b>')))
     editor.commands.insertLink({ href: 'example.com', title: 'T' })
-    expect(fixture.doc.child(0).textContent).toBe('[docs](https://example.com "T")')
+    expect(getBlockText(fixture.doc, 0)).toBe('[docs](https://example.com "T")')
   })
 
   it('refuses on an empty selection', () => {
@@ -35,7 +42,7 @@ describe('insertLink', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('see <a>**bold** docs<b> now')))
     expect(editor.commands.insertLink({ text: 'bold docs', href: 'http://x' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('see [**bold** docs](http://x) now')
+    expect(getBlockText(fixture.doc, 0)).toBe('see [**bold** docs](http://x) now')
   })
 
   it('replaces authored Markdown when the label is edited', () => {
@@ -43,7 +50,7 @@ describe('insertLink', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('see <a>**bold** docs<b> now')))
     expect(editor.commands.insertLink({ text: 'plain docs', href: 'http://x' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('see [plain docs](http://x) now')
+    expect(getBlockText(fixture.doc, 0)).toBe('see [plain docs](http://x) now')
   })
 })
 
@@ -54,7 +61,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('[docs](http://old)')))
     editor.commands.selectText(findText(fixture.doc, 'docs') + 1)
     expect(editor.commands.updateLink({ href: 'http://new' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('[docs](http://new)')
+    expect(getBlockText(fixture.doc, 0)).toBe('[docs](http://new)')
   })
 
   it('adds a title without changing the href', () => {
@@ -63,7 +70,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('[docs](http://x)')))
     editor.commands.selectText(findText(fixture.doc, 'docs') + 1)
     editor.commands.updateLink({ title: 'T' })
-    expect(fixture.doc.child(0).textContent).toBe('[docs](http://x "T")')
+    expect(getBlockText(fixture.doc, 0)).toBe('[docs](http://x "T")')
   })
 
   it('updates the label while preserving the CommonMark title', () => {
@@ -72,7 +79,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('[Old](http://x "Tooltip")')))
     editor.commands.selectText(findText(fixture.doc, 'Old') + 1)
     expect(editor.commands.updateLink({ text: 'New' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('[New](http://x "Tooltip")')
+    expect(getBlockText(fixture.doc, 0)).toBe('[New](http://x "Tooltip")')
   })
 
   it('escapes special characters in a new label', () => {
@@ -81,9 +88,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('[Old](http://x)')))
     editor.commands.selectText(findText(fixture.doc, 'Old') + 1)
     editor.commands.updateLink({ text: String.raw`a[b]\c *d* <e> &copy;` })
-    expect(fixture.doc.child(0).textContent).toBe(
-      String.raw`[a\[b\]\\c \*d\* \<e> \&copy;](http://x)`,
-    )
+    expect(getBlockText(fixture.doc, 0)).toBe(String.raw`[a\[b\]\\c \*d\* \<e> \&copy;](http://x)`)
   })
 
   it('escapes meowdown delimiters in a new label', () => {
@@ -92,7 +97,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('[Old](http://x)')))
     editor.commands.selectText(findText(fixture.doc, 'Old') + 1)
     editor.commands.updateLink({ text: '==hi== $x$ #tag' })
-    expect(fixture.doc.child(0).textContent).toBe(String.raw`[\=\=hi\=\= \$x\$ \#tag](http://x)`)
+    expect(getBlockText(fixture.doc, 0)).toBe(String.raw`[\=\=hi\=\= \$x\$ \#tag](http://x)`)
   })
 
   it('promotes a bare autolink to an inline link', () => {
@@ -101,7 +106,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('see https://example.com now')))
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     expect(editor.commands.updateLink({ text: 'Example', href: 'http://x' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('see [Example](http://x) now')
+    expect(getBlockText(fixture.doc, 0)).toBe('see [Example](http://x) now')
   })
 
   it('promotes an angle autolink to an inline link', () => {
@@ -110,7 +115,7 @@ describe('updateLink', () => {
     fixture.set(n.doc(n.paragraph('<https://example.com>')))
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     expect(editor.commands.updateLink({ text: 'Example' })).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('[Example](https://example.com)')
+    expect(getBlockText(fixture.doc, 0)).toBe('[Example](https://example.com)')
   })
 
   it('updates in one undoable transaction', () => {
@@ -120,7 +125,7 @@ describe('updateLink', () => {
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     editor.commands.updateLink({ text: 'Example' })
     expect(editor.commands.undo()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('https://example.com')
+    expect(getBlockText(fixture.doc, 0)).toBe('https://example.com')
   })
 
   it('does not rewrite a reference', () => {
@@ -130,8 +135,8 @@ describe('updateLink', () => {
     editor.commands.selectText(findText(fixture.doc, 'Docs') + 1)
 
     expect(editor.commands.updateLink({ href: '/new' })).toBe(false)
-    expect(fixture.doc.textContent).toContain('[Docs][doc]')
-    expect(fixture.doc.textContent).toContain('[doc]: /old')
+    expect(fixture.doc.textContent()).toContain('[Docs][doc]')
+    expect(fixture.doc.textContent()).toContain('[doc]: /old')
   })
 })
 
@@ -140,8 +145,8 @@ describe('updateLink', () => {
  * unlinking, because re-autolinked text keeps identical source characters
  * and only the marks change.
  */
-function expectNoLink(state: EditorState): void {
-  for (let pos = 0; pos <= state.doc.content.size; pos++) {
+function expectNoLink(state: GardState): void {
+  for (let pos = 0; pos <= state.doc.contentLength; pos++) {
     expect(getLinkUnitAt(state, pos)).toBeUndefined()
   }
 }
@@ -153,7 +158,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('a [docs](http://x) b')))
     editor.commands.selectText(findText(fixture.doc, 'docs') + 1)
     expect(editor.commands.removeLink()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('a docs b')
+    expect(getBlockText(fixture.doc, 0)).toBe('a docs b')
   })
 
   it('unlinks a bare URL with a magic comment so it does not autolink again', () => {
@@ -162,9 +167,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('see https://example.com now')))
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     expect(editor.commands.removeLink()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe(
-      'see https://example.com<!-- {"noLink":true} --> now',
-    )
+    expect(getBlockText(fixture.doc, 0)).toBe('see https://example.com<!-- {"noLink":true} --> now')
     expectNoLink(fixture.state)
   })
 
@@ -174,7 +177,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('<https://example.com>')))
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     expect(editor.commands.removeLink()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('https://example.com<!-- {"noLink":true} -->')
+    expect(getBlockText(fixture.doc, 0)).toBe('https://example.com<!-- {"noLink":true} -->')
     expectNoLink(fixture.state)
   })
 
@@ -184,7 +187,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('[google.com](https://google.com)')))
     editor.commands.selectText(findText(fixture.doc, 'google.com') + 1)
     editor.commands.removeLink()
-    expect(fixture.doc.child(0).textContent).toBe('google.com<!-- {"noLink":true} -->')
+    expect(getBlockText(fixture.doc, 0)).toBe('google.com<!-- {"noLink":true} -->')
     expectNoLink(fixture.state)
   })
 
@@ -194,7 +197,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('mailto:a@b.com')))
     editor.commands.selectText(findText(fixture.doc, 'b.com') + 1)
     expect(editor.commands.removeLink()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('mailto:a@b.com<!-- {"noLink":true} -->')
+    expect(getBlockText(fixture.doc, 0)).toBe('mailto:a@b.com<!-- {"noLink":true} -->')
     expectNoLink(fixture.state)
   })
 
@@ -204,9 +207,7 @@ describe('removeLink', () => {
     fixture.set(n.doc(n.paragraph('https://user@example.com')))
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     expect(editor.commands.removeLink()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe(
-      'https://user@example.com<!-- {"noLink":true} -->',
-    )
+    expect(getBlockText(fixture.doc, 0)).toBe('https://user@example.com<!-- {"noLink":true} -->')
     expectNoLink(fixture.state)
   })
 
@@ -217,7 +218,7 @@ describe('removeLink', () => {
     editor.commands.selectText(findText(fixture.doc, 'example.com') + 1)
     editor.commands.removeLink()
     expect(editor.commands.undo()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('https://example.com')
+    expect(getBlockText(fixture.doc, 0)).toBe('https://example.com')
   })
 
   it('does not unwrap a reference', () => {
@@ -227,6 +228,6 @@ describe('removeLink', () => {
     editor.commands.selectText(findText(fixture.doc, 'Docs') + 1)
 
     expect(editor.commands.removeLink()).toBe(false)
-    expect(fixture.doc.textContent).toContain('[Docs][doc]')
+    expect(fixture.doc.textContent()).toContain('[Docs][doc]')
   })
 })

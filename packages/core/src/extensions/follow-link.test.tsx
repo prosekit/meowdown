@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { nodeToJSON } from './doc-json.ts'
 import type { FileClickHandler } from './file-click.ts'
 import type { FollowLinkHandlers } from './follow-link.ts'
 import type { ImageClickHandler } from './image-click.ts'
@@ -257,8 +258,8 @@ describe('defineFollowLinkHandler', () => {
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('A')
 
-    expect(fixture.doc.toString()).toMatchInlineSnapshot(
-      `"doc(paragraph("see "), paragraph("A here"))"`,
+    expect(nodeToJSON(fixture.doc)).toEqual(
+      nodeToJSON(n.doc(n.paragraph('see '), n.paragraph('A here'))),
     )
   })
 

@@ -1,6 +1,6 @@
-import { pasteText } from '@prosekit/core/test'
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
+import type { Wordgard } from 'wordgard/editor'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
@@ -14,6 +14,10 @@ const youtubeEmbed = pmRoot.getByTestId('youtube-video-embed')
 
 const LINK = 'https://example.com/page'
 const YT = 'https://youtu.be/aqz-KE-bpKQ'
+
+function pasteText(view: Wordgard, text: string): void {
+  view.paste('', text)
+}
 
 describe('detectLinkUrl', () => {
   it.each([
@@ -46,17 +50,17 @@ describe('detectLinkUrl', () => {
 describe('paste a URL over a selection', () => {
   it('wraps the selected text as a markdown link', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('pick <a>this phrase<b> please')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`pick [this phrase](${LINK}) please`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`pick [this phrase](${LINK}) please`)
   })
 
   it('leaves the caret after the closing paren', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(n.doc(n.paragraph('<a>label<b>')))
-    pasteText(view, LINK)
+    pasteText(fixture.view, LINK)
     const { selection } = fixture.state
     expect(selection.empty).toBe(true)
     expect(selection.from).toBe(1 + `[label](${LINK})`.length)
@@ -64,70 +68,70 @@ describe('paste a URL over a selection', () => {
 
   it('normalizes a www URL to an https href', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>site<b>')))
-    pasteText(view, 'www.example.com')
-    expect(editor.state.doc.textContent).toBe('[site](https://www.example.com)')
+    pasteText(fixture.view, 'www.example.com')
+    expect(editor.state.doc.textContent()).toBe('[site](https://www.example.com)')
   })
 
   it('links a custom scheme URI', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>my note<b>')))
-    pasteText(view, 'x-custom-schema://ABCD-1234')
-    expect(editor.state.doc.textContent).toBe('[my note](x-custom-schema://ABCD-1234)')
+    pasteText(fixture.view, 'x-custom-schema://ABCD-1234')
+    expect(editor.state.doc.textContent()).toBe('[my note](x-custom-schema://ABCD-1234)')
   })
 
   it('wraps only the trimmed selection, keeping edge whitespace as text', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('a<a> mid <b>b')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`a [mid](${LINK}) b`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`a [mid](${LINK}) b`)
   })
 
   it('one undo restores the plain selected text', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('pick <a>this<b> please')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`pick [this](${LINK}) please`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`pick [this](${LINK}) please`)
     editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe('pick this please')
+    expect(editor.state.doc.textContent()).toBe('pick this please')
   })
 })
 
 describe('falls through to a plain paste', () => {
   it('with an empty selection', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('before <a>')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`before ${LINK}`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`before ${LINK}`)
   })
 
   it('when the selection spans two blocks', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('one <a>two'), n.paragraph('three<b> four')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`one ${LINK} four`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`one ${LINK} four`)
   })
 
   it('inside a code block', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.codeBlock({ language: 'js' }, 'const <a>x<b> = 1')))
-    pasteText(view, LINK)
-    expect(editor.state.doc.textContent).toBe(`const ${LINK} = 1`)
+    pasteText(fixture.view, LINK)
+    expect(editor.state.doc.textContent()).toBe(`const ${LINK} = 1`)
   })
 
   it('when the clipboard is not a lone URL', () => {
     using fixture = setupFixture({ extensionOptions: { linkPaste: true } })
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>gone<b>')))
-    pasteText(view, `read ${LINK}`)
-    expect(editor.state.doc.textContent).toBe(`read ${LINK}`)
+    pasteText(fixture.view, `read ${LINK}`)
+    expect(editor.state.doc.textContent()).toBe(`read ${LINK}`)
   })
 })
 
@@ -138,8 +142,8 @@ describe('ordering against embed paste', () => {
       resolveXPost: () => createXPost(),
       resolveYouTubeVideo: () => createYouTubeVideo(),
     }
-    // Embed paste registered first: without `Priority.high` on link paste,
-    // its `handlePaste` would win and the selection would be discarded.
+    // Without high precedence on link paste, the paste handler of embed paste
+    // could win and the selection would be discarded.
     return setupFixture({
       extensionOptions: { linkPaste: true, embedPaste: true, ...imageOptions },
     })
@@ -147,19 +151,19 @@ describe('ordering against embed paste', () => {
 
   it('an embeddable URL pasted over a selection becomes a link, not an embed', async () => {
     using fixture = setupEmbedThenLinkPaste()
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>talk<b>')))
-    pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(`[talk](${YT})`)
+    pasteText(fixture.view, YT)
+    expect(editor.state.doc.textContent()).toBe(`[talk](${YT})`)
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
   })
 
   it('an embeddable URL pasted at a caret still embeds', async () => {
     using fixture = setupEmbedThenLinkPaste()
-    const { editor, n, view } = fixture
+    const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>')))
-    pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(`![](${YT})`)
+    pasteText(fixture.view, YT)
+    expect(editor.state.doc.textContent()).toBe(`![](${YT})`)
     await expect.element(youtubeEmbed).toBeInTheDocument()
   })
 })

@@ -1,12 +1,17 @@
-import type { PlainExtension } from '@prosekit/core'
-import { PluginKey, type EditorState } from '@prosekit/pm/state'
+import type { GardState } from 'wordgard/state'
 
 import { LINK_TEXT_MARK_CLASS } from '../class-names.ts'
 
 import { getLinkUnitAt, type LinkUnit } from './get-link-unit-at.ts'
-import { defineMarkHoverHandler, type HoverTracker, type MarkHoverHit } from './mark-hover.ts'
+import {
+  defineHoverKey,
+  defineMarkHoverHandler,
+  dismissMarkHover,
+  type HoverKey,
+  type MarkHoverHit,
+} from './mark-hover.ts'
 
-const linkHoverKey = new PluginKey<HoverTracker>('meowdown-link-hover')
+const linkHoverKey: HoverKey = /* @__PURE__ */ defineHoverKey('meowdown-link-hover')
 
 /**
  * Delay before a cold hover enters, in ms.
@@ -39,7 +44,7 @@ export interface LinkHoverOptions {
 export function defineLinkHoverHandler(
   onHoverChange: LinkHoverHandler,
   { canLeave }: LinkHoverOptions = {},
-): PlainExtension {
+): GardState.Extension {
   return defineMarkHoverHandler<LinkUnit>({
     key: linkHoverKey,
     selector: `.${LINK_TEXT_MARK_CLASS}`,
@@ -62,6 +67,6 @@ export function defineLinkHoverHandler(
  * link under the pointer stays silent until the pointer leaves it, so a
  * pending hover cannot reopen the UI.
  */
-export function dismissLinkHover(state: EditorState): void {
-  linkHoverKey.getState(state)?.dismiss()
+export function dismissLinkHover(state: GardState): void {
+  dismissMarkHover(state, linkHoverKey)
 }

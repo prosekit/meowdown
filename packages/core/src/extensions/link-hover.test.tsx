@@ -1,11 +1,13 @@
-import { definePlugin, Priority, withPriority } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { Wordgard } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
 
 import { LINK_TEXT_MARK_CLASS } from '../class-names.ts'
 import { setupFixture } from '../testing/index.ts'
+import { replaceText } from '../testing/replace-text.ts'
 
+import { textToLeaves } from './builders.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import { defineLinkHoverHandler, dismissLinkHover, type LinkHoverHandler } from './link-hover.ts'
 
@@ -13,29 +15,28 @@ const markdownLink = page.locate(`.ProseMirror .${LINK_TEXT_MARK_CLASS}`)
 
 function applyHoverable(markdown: string, onHoverChange: LinkHoverHandler) {
   const fixture = setupFixture()
-  fixture.editor.use(defineLinkHoverHandler(onHoverChange))
   fixture.set(fixture.n.doc(fixture.n.paragraph(markdown)))
+  fixture.editor.use(defineLinkHoverHandler(onHoverChange))
   updateEditorConfig(fixture.editor, { markMode: 'hide' })
+  fixture.view.flush()
   return fixture
 }
 
 /**
  * Records the `defaultPrevented` state of each `mousedown` that reaches a
- * lowest-priority handler, after every other `handleDOMEvents.mousedown`.
+ * lowest-precedence handler, after every other `mousedown` handler.
  */
 function recordPassedMouseDowns(fixture: ReturnType<typeof setupFixture>): boolean[] {
   const passed: boolean[] = []
-  const plugin = new Plugin({
-    props: {
-      handleDOMEvents: {
-        mousedown: (_view, event) => {
-          passed.push(event.defaultPrevented)
-          return false
-        },
-      },
-    },
-  })
-  fixture.editor.use(withPriority(definePlugin(plugin), Priority.lowest))
+  fixture.editor.use(
+    GardState.prec.lowest(
+      Wordgard.domEventHandler('mousedown', (event) => {
+        passed.push(event.defaultPrevented)
+        return false
+      }),
+    ),
+  )
+  fixture.view.flush()
   return passed
 }
 
@@ -77,7 +78,8 @@ describe('Markdown-link hover callback', () => {
 
     await markdownLink.hover()
     await vi.waitFor(() => expect(onHoverChange).toHaveBeenCalled())
-    fixture.view.dispatch(fixture.state.tr.insertText('new ', 1))
+    fixture.view.dispatch({ changes: { from: 1, insert: textToLeaves('new ') } })
+    fixture.view.flush()
 
     expect(onHoverChange.mock.calls.map(([hit]) => hit?.payload.href)).toEqual([
       'https://example.com',
@@ -90,7 +92,8 @@ describe('Markdown-link hover callback', () => {
 
     await markdownLink.hover()
     await vi.waitFor(() => expect(onHoverChange).toHaveBeenCalled())
-    fixture.set(fixture.n.doc(fixture.n.paragraph('before Docs')))
+    replaceText(fixture.view, '[Docs](https://example.com)', 'Docs')
+    fixture.view.flush()
 
     expect(onHoverChange.mock.calls.map(([hit]) => hit?.payload.href)).toEqual([
       'https://example.com',
@@ -104,7 +107,8 @@ describe('Markdown-link hover callback', () => {
 
     await markdownLink.hover()
     await vi.waitFor(() => expect(onHoverChange).toHaveBeenCalled())
-    fixture.set(fixture.n.doc(fixture.n.paragraph('[Docs](https://example.org)')))
+    replaceText(fixture.view, 'https://example.com', 'https://example.org')
+    fixture.view.flush()
 
     expect(onHoverChange.mock.calls.map(([hit]) => hit?.payload.href)).toEqual([
       'https://example.com',
@@ -195,7 +199,7 @@ describe('Markdown-link tap callback', () => {
   it('enters immediately from a touch tap and consumes its events', () => {
     const onHoverChange = vi.fn<LinkHoverHandler>()
     using fixture = applyHoverable('[Docs](https://example.com)', onHoverChange)
-    const link = fixture.view.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
+    const link = fixture.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
     if (!link) throw new Error('missing link')
 
     const { mousedown, click } = dispatchTap(link)
@@ -209,8 +213,8 @@ describe('Markdown-link tap callback', () => {
   it('leaves immediately when a tap lands outside links', () => {
     const onHoverChange = vi.fn<LinkHoverHandler>()
     using fixture = applyHoverable('before [Docs](https://example.com)', onHoverChange)
-    const link = fixture.view.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
-    const paragraph = fixture.view.dom.querySelector('p')
+    const link = fixture.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
+    const paragraph = fixture.dom.querySelector('p')
     if (!link || !paragraph) throw new Error('missing target')
     const passed = recordPassedMouseDowns(fixture)
 
@@ -228,7 +232,7 @@ describe('Markdown-link tap callback', () => {
   it('leaves mouse and pen input alone', () => {
     const onHoverChange = vi.fn<LinkHoverHandler>()
     using fixture = applyHoverable('[Docs](https://example.com)', onHoverChange)
-    const link = fixture.view.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
+    const link = fixture.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
     if (!link) throw new Error('missing link')
     const passed = recordPassedMouseDowns(fixture)
 
@@ -243,7 +247,7 @@ describe('Markdown-link tap callback', () => {
   it('does nothing for a gesture the browser does not turn into a tap', () => {
     const onHoverChange = vi.fn<LinkHoverHandler>()
     using fixture = applyHoverable('[Docs](https://example.com)', onHoverChange)
-    const link = fixture.view.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
+    const link = fixture.dom.querySelector(`.${LINK_TEXT_MARK_CLASS}`)
     if (!link) throw new Error('missing link')
     const rect = link.getBoundingClientRect()
     const base = {

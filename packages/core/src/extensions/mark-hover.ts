@@ -1,7 +1,6 @@
 import { isElementLike } from '@ocavue/utils'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { Plugin, type EditorState, type PluginKey } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
 
 export interface MarkHoverHit<Payload, Element = HTMLElement> {
   payload: Payload
@@ -9,15 +8,15 @@ export interface MarkHoverHit<Payload, Element = HTMLElement> {
 }
 
 /**
- * The hover state machine of one editor, stored as the plugin state.
+ * The hover state machine of one editor, stored in the editor state.
  */
 export interface HoverTracker {
-  readonly handleOver: (view: EditorView, event: MouseEvent) => void
+  readonly handleOver: (view: Wordgard, event: MouseEvent) => void
   readonly handleOut: (event: MouseEvent) => void
   readonly handlePointerDown: (event: PointerEvent) => void
   readonly handleMouseDown: (event: MouseEvent) => boolean
-  readonly handleClick: (view: EditorView, event: MouseEvent) => boolean
-  readonly update: (view: EditorView) => void
+  readonly handleClick: (view: Wordgard, event: MouseEvent) => boolean
+  readonly update: (view: Wordgard) => void
   /**
    * The UI opened by this hover was dismissed by the user. The mark under the
    * pointer stays silent until the pointer leaves it. A tap still enters.
@@ -33,8 +32,28 @@ export interface HoverTracker {
   readonly destroy: () => void
 }
 
+/**
+ * Collects the state fields that hold the trackers of one kind of mark, so
+ * that {@link dismissMarkHover} finds them in the editor state.
+ */
+export type HoverKey = GardState.Facet<GardState.Field<HoverTracker>>
+
+export function defineHoverKey(name: string): HoverKey {
+  return GardState.Facet.define<GardState.Field<HoverTracker>>({ name })
+}
+
+/**
+ * Call {@link HoverTracker.dismiss} on every tracker registered for `key`.
+ */
+export function dismissMarkHover(state: GardState, key: HoverKey): void {
+  for (const field of state.facet(key)) state.field(field, false)?.dismiss()
+}
+
 export interface MarkHoverConfig<Payload> {
-  key: PluginKey<HoverTracker>
+  /**
+   * Needed only for {@link dismissMarkHover}.
+   */
+  key?: HoverKey | undefined
   /**
    * The hovered target must sit inside this selector, tested via `closest`.
    */
@@ -42,13 +61,13 @@ export interface MarkHoverConfig<Payload> {
   /**
    * The payload for the mark covering `pos`, or `undefined` on a miss.
    */
-  findPayloadAt: (state: EditorState, pos: number) => Payload | undefined
+  findPayloadAt: (state: GardState, pos: number) => Payload | undefined
   /**
-   * Resolve a hit from its rendered element. Atom mark views should use their
-   * hidden content holder rather than the event coordinates, which can land on
-   * an adjacent mark's document boundary.
+   * Resolve a hit from its rendered element. Atom previews should use their
+   * source position rather than the start of the element, which can land on an
+   * adjacent mark's document boundary.
    */
-  findPayloadForElement?: (view: EditorView, element: HTMLElement) => Payload | undefined
+  findPayloadForElement?: (view: Wordgard, element: HTMLElement) => Payload | undefined
   /**
    * Whether a transaction left the hovered mark semantically unchanged.
    */
@@ -275,7 +294,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     return isElementLike(target) ? target.closest<HTMLElement>(config.selector) : null
   }
 
-  const findPayloadForElement = (view: EditorView, element: HTMLElement): Payload | undefined => {
+  const findPayloadForElement = (view: Wordgard, element: HTMLElement): Payload | undefined => {
     return config.findPayloadForElement
       ? config.findPayloadForElement(view, element)
       : config.findPayloadAt(view.state, view.posAtDOM(element, 0))
@@ -285,7 +304,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
    * The only way to change the phase. It restarts the timer the next phase
    * needs and reports a change of the hit element.
    */
-  const send = (input: HoverInput<Payload, HTMLElement>, view?: EditorView): void => {
+  const send = (input: HoverInput<Payload, HTMLElement>, view?: Wordgard): void => {
     const next = transitionHover(phase, input)
     if (!next) return
     clearTimeout(timer)
@@ -297,7 +316,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     if (hit?.element !== previousHit?.element) config.onHoverChange(hit)
   }
 
-  const finishOpen = (view: EditorView): void => {
+  const finishOpen = (view: Wordgard): void => {
     send({
       type: 'open-elapsed',
       // The mark may be gone or rewritten by the time the open delay elapses.
@@ -320,7 +339,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     isAwaitingPointerMove = false
   }
 
-  const handleOver = (view: EditorView, event: MouseEvent): void => {
+  const handleOver = (view: Wordgard, event: MouseEvent): void => {
     if (isAwaitingPointerMove) return
     const element = findClosestMark(event.target)
     if (!element || !view.dom.contains(element)) return
@@ -342,8 +361,8 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
 
   // Cancelling a tap's compatibility `mousedown` suppresses focus,
   // caret placement, and the software keyboard, and returning
-  // `true` keeps ProseMirror's own mousedown handling (and with it
-  // `handleClick`) away from the tap.
+  // `true` keeps Wordgard's own mousedown handling (and with it the
+  // click handlers) away from the tap.
   const handleMouseDown = (event: MouseEvent): boolean => {
     if (lastPointerType !== 'touch' || !findClosestMark(event.target)) return false
     event.preventDefault()
@@ -353,7 +372,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
   // The tap's activation event. On the mark, consume it either
   // way: the caret was already suppressed, and a native `<a>` must
   // not navigate. Elsewhere in the editor, a tap dismisses.
-  const handleClick = (view: EditorView, event: MouseEvent): boolean => {
+  const handleClick = (view: Wordgard, event: MouseEvent): boolean => {
     if (lastPointerType !== 'touch') return false
     const element = findClosestMark(event.target)
     if (!element || !view.dom.contains(element)) {
@@ -365,7 +384,7 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
     return true
   }
 
-  const update = (view: EditorView): void => {
+  const update = (view: Wordgard): void => {
     send({
       type: 'update',
       isAttached: (element) => view.dom.contains(element),
@@ -405,65 +424,67 @@ function createHoverTracker<Payload>(config: MarkHoverConfig<Payload>): HoverTra
  * compatibility mouse events and the trailing `click`; scrolls, drags,
  * long-presses, and multi-finger gestures never produce them.
  *
- * The tracker lives in the plugin state, so `key.getState(state)?.dismiss()`
+ * The tracker lives in the editor state, so `dismissMarkHover(state, key)`
  * reaches the one tracking that editor.
  */
-export function defineMarkHoverHandler<Payload>(config: MarkHoverConfig<Payload>): PlainExtension {
-  const { key } = config
+export function defineMarkHoverHandler<Payload>(
+  config: MarkHoverConfig<Payload>,
+): GardState.Extension {
+  const trackerField = GardState.Field.define<HoverTracker>({
+    name: 'meowdown-hover-tracker',
+    create: () => createHoverTracker(config),
+    update: (tracker) => tracker,
+  })
 
-  return definePlugin(
-    new Plugin<HoverTracker>({
-      key,
-      state: {
-        init: () => createHoverTracker(config),
-        apply: (_tr, tracker) => tracker,
-      },
-      props: {
-        handleDOMEvents: {
-          mouseover: (view, event) => {
-            key.getState(view.state)?.handleOver(view, event)
-            return false
-          },
-          mouseout: (view, event) => {
-            key.getState(view.state)?.handleOut(event)
-            return false
-          },
-          ...(config.tap && {
-            pointerdown: (view, event) => {
-              key.getState(view.state)?.handlePointerDown(event)
-              return false
-            },
-            mousedown: (view, event) => {
-              return key.getState(view.state)?.handleMouseDown(event) ?? false
-            },
-            click: (view, event) => {
-              return key.getState(view.state)?.handleClick(view, event) ?? false
-            },
-          }),
-        },
-      },
-      view: (view) => {
-        // `reconfigure` keeps this tracker but rebuilds plugin views, and
-        // `EditorState.create` makes a new one: each view owns the tracker
-        // it was created with.
-        const tracker = key.getState(view.state)
-        const controller = new AbortController()
+  const plugin = Wordgard.Plugin.define((view) => {
+    const tracker = view.state.field(trackerField)
+    let controller: AbortController | undefined
+    return {
+      connect: (view) => {
+        controller = new AbortController()
         const { signal } = controller
         const ownerWindow = view.dom.ownerDocument.defaultView
         // An inactive window may receive no `mouseout` (WebKit on macOS).
-        ownerWindow?.addEventListener('blur', () => tracker?.handleWindowBlur(), { signal })
-        ownerWindow?.addEventListener('pointermove', () => tracker?.handlePointerMove(), {
+        ownerWindow?.addEventListener('blur', () => tracker.handleWindowBlur(), { signal })
+        ownerWindow?.addEventListener('pointermove', () => tracker.handlePointerMove(), {
           capture: true,
           signal,
         })
-        return {
-          update: (view) => tracker?.update(view),
-          destroy: () => {
-            controller.abort()
-            tracker?.destroy()
-          },
-        }
       },
+      disconnect: () => {
+        controller?.abort()
+        tracker.destroy()
+      },
+    }
+  })
+
+  const extension: GardState.Extension[] = [
+    trackerField,
+    plugin.extension,
+    // `posAtDOM` works again only after the flush: `docUpdate` is too early.
+    Wordgard.updateListener.of(({ editor }) => {
+      editor.state.field(trackerField, false)?.update(editor)
     }),
-  )
+    Wordgard.domEventObserver('mouseover', (event, view) => {
+      view.state.field(trackerField, false)?.handleOver(view, event)
+    }),
+    Wordgard.domEventObserver('mouseout', (event, view) => {
+      view.state.field(trackerField, false)?.handleOut(event)
+    }),
+  ]
+  if (config.key) extension.push(config.key.of(trackerField))
+  if (config.tap) {
+    extension.push(
+      Wordgard.domEventObserver('pointerdown', (event, view) => {
+        view.state.field(trackerField, false)?.handlePointerDown(event)
+      }),
+      Wordgard.domEventHandler('mousedown', (event, view) => {
+        return view.state.field(trackerField, false)?.handleMouseDown(event) ?? false
+      }),
+      Wordgard.domEventHandler('click', (event, view) => {
+        return view.state.field(trackerField, false)?.handleClick(view, event) ?? false
+      }),
+    )
+  }
+  return extension
 }

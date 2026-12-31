@@ -1,9 +1,78 @@
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { Plugin, type EditorState, type PluginKey } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { isElementLike } from '@ocavue/utils'
+import type { Plot } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
+
+const MAX_CLICK_DISTANCE_PX = 4
+
+/**
+ * Handle a single click of the main mouse button that moves no selection.
+ * `pos` is the document position under the pointer. Return `true` to stop the
+ * later handlers.
+ */
+export type ClickHandler = (view: Wordgard, pos: number, event: MouseEvent) => boolean
+
+interface PressedClick {
+  readonly x: number
+  readonly y: number
+  readonly pos: number
+  readonly doc: Plot.Doc
+}
+
+const pressedClicks = new WeakMap<Wordgard, PressedClick>()
+
+function getEventPos(view: Wordgard, event: MouseEvent): number {
+  return view.posAtCoords({ x: event.clientX, y: event.clientY }).pos
+}
+
+// The mark under the pointer can render again between `mousedown` and
+// `mouseup`, and then the browser sends `click` to a common ancestor. So the
+// click is recognized from `mouseup`, whose target is the current element.
+const clickRecognizer: GardState.Extension = [
+  /* @__PURE__ */ Wordgard.domEventObserver('mousedown', (_event, view) => {
+    pressedClicks.delete(view)
+  }),
+  // The lowest precedence sees only a `mousedown` that no other handler consumed.
+  /* @__PURE__ */ GardState.prec.lowest(
+    /* @__PURE__ */ Wordgard.domEventHandler('mousedown', (event, view) => {
+      if (event.button === 0 && event.detail <= 1) {
+        pressedClicks.set(view, {
+          x: event.clientX,
+          y: event.clientY,
+          pos: getEventPos(view, event),
+          doc: view.state.doc,
+        })
+      }
+      return false
+    }),
+  ),
+  /* @__PURE__ */ Wordgard.domEventHandler('mouseup', (event, view) => {
+    const pressed = pressedClicks.get(view)
+    pressedClicks.delete(view)
+    if (
+      !pressed ||
+      event.button !== 0 ||
+      Math.abs(event.clientX - pressed.x) > MAX_CLICK_DISTANCE_PX ||
+      Math.abs(event.clientY - pressed.y) > MAX_CLICK_DISTANCE_PX
+    ) {
+      return false
+    }
+    const pos = view.state.doc === pressed.doc ? pressed.pos : getEventPos(view, event)
+    return view.state.facet(clickHandlers).some((handler) => handler(view, pos, event))
+  }),
+]
+
+const clickHandlers: GardState.Facet<ClickHandler> =
+  /* @__PURE__ */ GardState.Facet.define<ClickHandler>({ name: 'meowdown-click' })
+
+/**
+ * Call `handler` for every single click in the editor content.
+ */
+export function defineClickHandler(handler: ClickHandler): GardState.Extension {
+  return [clickRecognizer, clickHandlers.of(handler)]
+}
 
 export interface MarkClickConfig<Payload> {
-  key: PluginKey
   /**
    * The click target must sit inside this selector, tested via `closest`.
    */
@@ -11,46 +80,41 @@ export interface MarkClickConfig<Payload> {
   /**
    * The payload for the mark covering `pos`, or `undefined` when the click misses it.
    */
-  findPayloadAt: (state: EditorState, pos: number) => Payload | undefined
+  findPayloadAt: (state: GardState, pos: number) => Payload | undefined
   /**
-   * Resolve atom mark views from their hidden content holder instead of click coordinates.
+   * Resolve atom previews from their source position instead of click coordinates.
    */
-  findPayloadForElement?: (view: EditorView, element: HTMLElement) => Payload | undefined
+  findPayloadForElement?: (view: Wordgard, element: HTMLElement) => Payload | undefined
   /**
    * Fired when a click lands on the mark.
    */
-  onClick: (payload: Payload, event: MouseEvent, state: EditorState) => void
+  onClick: (payload: Payload, event: MouseEvent, state: GardState) => void
   /**
-   * Stops native handling (e.g. `<a>` navigation) before firing.
+   * Stops native handling before firing.
    */
   preventDefault: boolean
 
-  enabled?: (state: EditorState) => boolean
+  enabled?: (state: GardState) => boolean
 }
 
 /**
  * Shared click plumbing for text-backed marks (wikilinks, Markdown links, tags):
  * a click anywhere on the rendered mark fires `onClick`.
  */
-export function defineMarkClickHandler<Payload>(config: MarkClickConfig<Payload>): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      key: config.key,
-      props: {
-        handleClick: (view, pos, event) => {
-          if (config.enabled && !config.enabled(view.state)) return false
-          const target = event.target as HTMLElement | null
-          const element = target?.closest?.<HTMLElement>(config.selector)
-          if (!element) return false
-          const payload = config.findPayloadForElement
-            ? config.findPayloadForElement(view, element)
-            : config.findPayloadAt(view.state, pos)
-          if (payload == null) return false
-          if (config.preventDefault) event.preventDefault()
-          config.onClick(payload, event, view.state)
-          return true
-        },
-      },
-    }),
-  )
+export function defineMarkClickHandler<Payload>(
+  config: MarkClickConfig<Payload>,
+): GardState.Extension {
+  return defineClickHandler((view, pos, event) => {
+    if (config.enabled && !config.enabled(view.state)) return false
+    const { target } = event
+    const element = isElementLike(target) ? target.closest<HTMLElement>(config.selector) : null
+    if (!element) return false
+    const payload = config.findPayloadForElement
+      ? config.findPayloadForElement(view, element)
+      : config.findPayloadAt(view.state, pos)
+    if (payload == null) return false
+    if (config.preventDefault) event.preventDefault()
+    config.onClick(payload, event, view.state)
+    return true
+  })
 }

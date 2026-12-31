@@ -1,7 +1,10 @@
-import { defineCommands, defineKeymap, union } from '@prosekit/core'
-import type { Command, EditorState, Transaction } from '@prosekit/pm/state'
-import { TextSelection } from '@prosekit/pm/state'
+import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
 
+import type { EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
+import { textToLeaves } from './builders.ts'
+import { isInlineMarkTextblock } from './inline-mark-plugin.ts'
 import type { TextEdit, ToggleSpec } from './inline-toggle.ts'
 import {
   caretPlan,
@@ -22,16 +25,18 @@ interface Segment {
   active: boolean
 }
 
-function toggleInline(spec: ToggleSpec): Command {
-  return (state, dispatch) => {
-    if (state.selection.empty) return caretToggle(spec, state, dispatch)
-
-    const { from, to, anchor, head } = state.selection
-    const segments: Segment[] = []
-    state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.type.spec.code) return false
+/**
+ * Collect the trimmed part of every textblock in the selection. Code blocks
+ * hold no inline syntax.
+ */
+function collectSegments(state: GardState, spec: ToggleSpec): Segment[] {
+  const segments: Segment[] = []
+  for (const { from, to } of state.selection.ranges) {
+    state.doc.iterate(from, to, (node, pos) => {
+      if (!node.isPlot) return false
       if (!node.isTextblock) return true
-      const text = node.textContent
+      if (!isInlineMarkTextblock(node)) return false
+      const text = node.textContent()
       const base = pos + 1
       const [textFrom, textTo] = trimRange(
         text,
@@ -49,7 +54,30 @@ function toggleInline(spec: ToggleSpec): Command {
       }
       return false
     })
+  }
+  return segments
+}
 
+/**
+ * Map a selection end through `edits`, which are in document order. An edit
+ * either deletes or inserts. At an insertion, a positive `assoc` moves the
+ * position after the new text.
+ */
+function mapThroughEdits(edits: readonly TextEdit[], pos: number, assoc: -1 | 1): number {
+  let shift = 0
+  for (const edit of edits) {
+    if (edit.from > pos) break
+    if (edit.to > edit.from) shift -= Math.min(edit.to, pos) - edit.from
+    else if (edit.from < pos || assoc > 0) shift += edit.insert.length
+  }
+  return pos + shift
+}
+
+function toggleInline(spec: ToggleSpec): EditorCommand {
+  return (state, dispatch) => {
+    if (state.selection.empty) return toggleAtCaret(spec, state, dispatch)
+
+    const segments = collectSegments(state, spec)
     const remove = segments.length > 0 && segments.every((segment) => segment.active)
     const edits: TextEdit[] = segments
       .filter((segment) => remove || !segment.active)
@@ -65,71 +93,72 @@ function toggleInline(spec: ToggleSpec): Command {
     if (edits.length === 0) return false
 
     if (dispatch) {
-      const tr = state.tr
-      // Right-to-left keeps every edit position valid without remapping;
-      // on a position tie the deletion must run before the insertion.
-      edits.sort((left, right) => right.from - left.from || right.to - left.to)
-      for (const edit of edits) {
-        if (edit.insert) tr.insertText(edit.insert, edit.from, edit.to)
-        else tr.delete(edit.from, edit.to)
-      }
-      tr.setSelection(
-        TextSelection.create(
-          tr.doc,
-          tr.mapping.map(anchor, anchor <= head ? 1 : -1),
-          tr.mapping.map(head, head < anchor ? 1 : -1),
-        ),
-      )
-      dispatch(tr.scrollIntoView())
+      // On a position tie the insertion comes before the deletion.
+      edits.sort((left, right) => left.from - right.from || left.to - right.to)
+      const { selection } = state
+      const { anchor, head } = selection
+      dispatch({
+        changes: edits.map(({ from, to, insert }) => ({ from, to, insert: textToLeaves(insert) })),
+        selection:
+          selection instanceof GardSelection.Text
+            ? GardSelection.range(
+                mapThroughEdits(edits, anchor, anchor <= head ? 1 : -1),
+                mapThroughEdits(edits, head, head < anchor ? 1 : -1),
+              )
+            : undefined,
+        scrollIntoView: true,
+      })
     }
     return true
   }
 }
 
-function caretToggle(
+function toggleAtCaret(
   spec: ToggleSpec,
-  state: EditorState,
-  dispatch?: (tr: Transaction) => void,
+  state: GardState,
+  dispatch?: (transaction: Transaction.Spec) => void,
 ): boolean {
-  const { $from } = state.selection
-  const block = $from.parent
-  if (!block.isTextblock || block.type.spec.code) return false
-  const plan = caretPlan(block.textContent, $from.parentOffset, spec)
+  const { head } = state.selection
+  const block = state.sel.head.textblockParent
+  if (!block || !isInlineMarkTextblock(block.node)) return false
+  const base = block.start
+  const plan = caretPlan(block.node.textContent(), head - base, spec)
   if (!plan) return false
   if (dispatch) {
-    const base = $from.start()
-    const tr = state.tr
-    if (plan.kind === 'unwrap') tr.delete(base + plan.from, base + plan.to)
-    if (plan.kind === 'move') tr.setSelection(TextSelection.create(tr.doc, base + plan.pos))
-    if (plan.kind === 'insert') {
-      tr.insertText(spec.delim + spec.delim, base + plan.pos)
-      tr.setSelection(TextSelection.create(tr.doc, base + plan.pos + spec.delim.length))
+    switch (plan.kind) {
+      case 'unwrap':
+        dispatch({
+          changes: { from: base + plan.from, to: base + plan.to },
+          scrollIntoView: true,
+        })
+        break
+      case 'move':
+        dispatch({ selection: GardSelection.cursor(base + plan.pos), scrollIntoView: true })
+        break
+      case 'insert':
+        dispatch({
+          changes: { from: base + plan.pos, insert: textToLeaves(spec.delim + spec.delim) },
+          selection: GardSelection.cursor(base + plan.pos + spec.delim.length),
+          scrollIntoView: true,
+        })
+        break
     }
-    dispatch(tr.scrollIntoView())
   }
   return true
 }
 
-function defineInlineToggleCommands() {
-  return defineCommands({
-    toggleEm: () => toggleInline(TOGGLE_SPECS.em),
-    toggleStrong: () => toggleInline(TOGGLE_SPECS.strong),
-    toggleCode: () => toggleInline(TOGGLE_SPECS.code),
-    toggleDel: () => toggleInline(TOGGLE_SPECS.del),
-    toggleHighlight: () => toggleInline(TOGGLE_SPECS.highlight),
-  })
-}
+export const toggleEm = (): EditorCommand => toggleInline(TOGGLE_SPECS.em)
+export const toggleStrong = (): EditorCommand => toggleInline(TOGGLE_SPECS.strong)
+export const toggleCode = (): EditorCommand => toggleInline(TOGGLE_SPECS.code)
+export const toggleDel = (): EditorCommand => toggleInline(TOGGLE_SPECS.del)
+export const toggleHighlight = (): EditorCommand => toggleInline(TOGGLE_SPECS.highlight)
 
-function defineInlineToggleKeymap() {
+export function defineInlineToggleKeymap(): GardState.Extension {
   return defineKeymap({
-    'Mod-b': toggleInline(TOGGLE_SPECS.strong),
-    'Mod-i': toggleInline(TOGGLE_SPECS.em),
-    'Mod-e': toggleInline(TOGGLE_SPECS.code),
-    'Mod-Shift-x': toggleInline(TOGGLE_SPECS.del),
-    'Mod-Shift-h': toggleInline(TOGGLE_SPECS.highlight),
+    'Mod-b': toggleStrong(),
+    'Mod-i': toggleEm(),
+    'Mod-e': toggleCode(),
+    'Mod-Shift-x': toggleDel(),
+    'Mod-Shift-h': toggleHighlight(),
   })
-}
-
-export function defineInlineToggle() {
-  return union(defineInlineToggleCommands(), defineInlineToggleKeymap())
 }

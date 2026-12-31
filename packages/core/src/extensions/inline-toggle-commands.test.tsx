@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
+
+function getBlockText(doc: Plot.Doc, index: number): string {
+  const block = doc.content[index]
+  if (!block.isPlot) throw new Error(`Block ${index} has no text`)
+  return block.textContent()
+}
 
 describe('toggleStrong command', () => {
   it('wraps the selection and re-derives marks', () => {
@@ -12,8 +20,8 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('say <a>hello<b> end')))
     expect(editor.commands.toggleStrong()).toBe(true)
-    expect(fixture.doc.child(0).textContent).toBe('say **hello** end')
-    expect(marksAt(fixture.doc, findText(fixture.doc, 'hello') + 1)).toContain('mdStrong')
+    expect(getBlockText(fixture.doc, 0)).toBe('say **hello** end')
+    expect(marksAt(fixture.state, findText(fixture.doc, 'hello') + 1)).toContain('mdStrong')
   })
 
   it('selects the content, not the delimiters, after wrapping', () => {
@@ -22,7 +30,7 @@ describe('toggleStrong command', () => {
     fixture.set(n.doc(n.paragraph('<a>hello<b>')))
     editor.commands.toggleStrong()
     const { from, to } = fixture.state.selection
-    expect(fixture.doc.textBetween(from, to)).toBe('hello')
+    expect(fixture.doc.textContent({ from: from, to: to })).toBe('hello')
   })
 
   it('round-trips: toggling twice restores the text', () => {
@@ -31,7 +39,7 @@ describe('toggleStrong command', () => {
     fixture.set(n.doc(n.paragraph('say <a>hello<b> end')))
     editor.commands.toggleStrong()
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('say hello end')
+    expect(getBlockText(fixture.doc, 0)).toBe('say hello end')
   })
 
   it('one undo restores the original text', () => {
@@ -40,7 +48,7 @@ describe('toggleStrong command', () => {
     fixture.set(n.doc(n.paragraph('say <a>hello<b> end')))
     editor.commands.toggleStrong()
     editor.commands.undo()
-    expect(fixture.doc.child(0).textContent).toBe('say hello end')
+    expect(getBlockText(fixture.doc, 0)).toBe('say hello end')
   })
 
   it('applies per block across a multi-paragraph selection', () => {
@@ -48,8 +56,8 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>aa'), n.paragraph('bb<b>')))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('**aa**')
-    expect(fixture.doc.child(1).textContent).toBe('**bb**')
+    expect(getBlockText(fixture.doc, 0)).toBe('**aa**')
+    expect(getBlockText(fixture.doc, 1)).toBe('**bb**')
   })
 
   it('mixed state bolds the plain block and leaves the bold one alone', () => {
@@ -57,8 +65,8 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>**aa**'), n.paragraph('bb<b>')))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('**aa**')
-    expect(fixture.doc.child(1).textContent).toBe('**bb**')
+    expect(getBlockText(fixture.doc, 0)).toBe('**aa**')
+    expect(getBlockText(fixture.doc, 1)).toBe('**bb**')
   })
 
   it('removes across blocks when everything is bold', () => {
@@ -66,8 +74,8 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>**aa**'), n.paragraph('**bb**<b>')))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('aa')
-    expect(fixture.doc.child(1).textContent).toBe('bb')
+    expect(getBlockText(fixture.doc, 0)).toBe('aa')
+    expect(getBlockText(fixture.doc, 1)).toBe('bb')
   })
 
   it('works inside headings and blockquotes', () => {
@@ -75,16 +83,16 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.heading({ level: 1 }, '<a>title'), n.blockquote(n.paragraph('quote<b>'))))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('**title**')
-    expect(fixture.doc.child(1).textContent).toBe('**quote**')
+    expect(getBlockText(fixture.doc, 0)).toBe('**title**')
+    expect(getBlockText(fixture.doc, 1)).toBe('**quote**')
   })
 
   it('works inside a table cell', () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
-    fixture.set(n.doc(n.table(n.tableRow(n.tableCell(n.paragraph('cell <a>text<b>'))))))
+    fixture.set(n.doc(n.table(n.tableRow(n.tableCell('cell <a>text<b>')))))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).child(0).child(0).child(0).textContent).toBe('cell **text**')
+    expect(fixture.doc.textContent()).toBe('cell **text**')
   })
 
   it('refuses inside code blocks', () => {
@@ -92,7 +100,7 @@ describe('toggleStrong command', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.codeBlock({ language: '' }, 'const <a>a<b> = 1')))
     expect(editor.commands.toggleStrong()).toBe(false)
-    expect(fixture.doc.child(0).textContent).toBe('const a = 1')
+    expect(getBlockText(fixture.doc, 0)).toBe('const a = 1')
   })
 
   it('skips the code block inside a wider selection', () => {
@@ -102,15 +110,16 @@ describe('toggleStrong command', () => {
       n.doc(n.paragraph('<a>aa'), n.codeBlock({ language: '' }, 'code'), n.paragraph('bb<b>')),
     )
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('**aa**')
-    expect(fixture.doc.child(1).textContent).toBe('code')
-    expect(fixture.doc.child(2).textContent).toBe('**bb**')
+    expect(getBlockText(fixture.doc, 0)).toBe('**aa**')
+    expect(getBlockText(fixture.doc, 1)).toBe('code')
+    expect(getBlockText(fixture.doc, 2)).toBe('**bb**')
   })
 
   it('refuses on a node selection', () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
-    fixture.set(n.doc(n.paragraph('a'), '<a>', n.horizontalRule()))
+    fixture.set(n.doc(n.paragraph('a'), n.horizontalRule()))
+    editor.dispatch({ selection: GardSelection.node(3, fixture.doc.content[1]) })
     expect(editor.commands.toggleStrong()).toBe(false)
   })
 })
@@ -121,10 +130,10 @@ describe('toggleStrong caret', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>')))
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('****')
+    expect(getBlockText(fixture.doc, 0)).toBe('****')
     editor.commands.insertText({ text: 'x' })
-    expect(fixture.doc.child(0).textContent).toBe('**x**')
-    expect(marksAt(fixture.doc, findText(fixture.doc, 'x') + 1)).toContain('mdStrong')
+    expect(getBlockText(fixture.doc, 0)).toBe('**x**')
+    expect(marksAt(fixture.state, findText(fixture.doc, 'x') + 1)).toContain('mdStrong')
   })
 
   it('toggling right back removes the planted pair', () => {
@@ -133,7 +142,7 @@ describe('toggleStrong caret', () => {
     fixture.set(n.doc(n.paragraph('<a>')))
     editor.commands.toggleStrong()
     editor.commands.toggleStrong()
-    expect(fixture.doc.child(0).textContent).toBe('')
+    expect(getBlockText(fixture.doc, 0)).toBe('')
   })
 
   it('hops out of a span, so typing continues unformatted', () => {
@@ -142,7 +151,7 @@ describe('toggleStrong caret', () => {
     fixture.set(n.doc(n.paragraph('**bo<a>ld**')))
     editor.commands.toggleStrong()
     editor.commands.insertText({ text: 'x' })
-    expect(fixture.doc.child(0).textContent).toBe('**bold**x')
+    expect(getBlockText(fixture.doc, 0)).toBe('**bold**x')
   })
 
   it('hops into a span from its outer edge, so typing extends it', () => {
@@ -151,7 +160,7 @@ describe('toggleStrong caret', () => {
     fixture.set(n.doc(n.paragraph('**bold**<a> x')))
     editor.commands.toggleStrong()
     editor.commands.insertText({ text: 'y' })
-    expect(fixture.doc.child(0).textContent).toBe('**boldy** x')
+    expect(getBlockText(fixture.doc, 0)).toBe('**boldy** x')
   })
 
   it('refuses inside a code span', () => {
@@ -169,7 +178,7 @@ describe('keymap', () => {
     fixture.set(n.doc(n.paragraph('<a>hello<b>')))
     fixture.view.focus()
     await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}')
-    expect(fixture.doc.child(0).textContent).toBe('**hello**')
+    expect(getBlockText(fixture.doc, 0)).toBe('**hello**')
   })
 
   it.each([
@@ -225,7 +234,7 @@ describe('other constructs', () => {
       const { editor, n } = fixture
       fixture.set(n.doc(n.paragraph('<a>hello<b>')))
       editor.commands[command]()
-      expect(fixture.doc.child(0).textContent).toBe(expected)
+      expect(getBlockText(fixture.doc, 0)).toBe(expected)
     }
   })
 })

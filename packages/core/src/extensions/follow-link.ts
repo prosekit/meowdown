@@ -1,14 +1,9 @@
-import {
-  definePlugin,
-  Priority,
-  withPriority,
-  type MarkRange,
-  type PlainExtension,
-} from '@prosekit/core'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
+import { Wordgard } from 'wordgard/editor'
+import { GardState } from 'wordgard/state'
 
 import { getIsComposing } from '../utils/composition.ts'
 import { isModEvent } from '../utils/is-mod-event.ts'
+import type { PositionRange } from '../utils/range.ts'
 
 import { getSelectedAtomRange } from './atom-mark-navigation.ts'
 import type { FileClickHandler } from './file-click.ts'
@@ -22,8 +17,6 @@ import { findTagAt } from './tag-click.ts'
 import type { WikilinkClickHandler } from './wikilink-click.ts'
 import { findWikilinkAt } from './wikilink-click.ts'
 
-const followLinkKey = new PluginKey('meowdown-follow-link')
-
 export interface FollowLinkHandlers {
   onWikilinkClick?: WikilinkClickHandler | undefined
   onTagClick?: TagClickHandler | undefined
@@ -32,48 +25,32 @@ export interface FollowLinkHandlers {
   onImageClick?: ImageClickHandler | undefined
 }
 
-function createFollowLinkPlugin(getHandlers?: (state: EditorState) => FollowLinkHandlers) {
-  return new Plugin({
-    key: followLinkKey,
-    props: {
-      handleKeyDown: (view, event) => {
-        if (getIsComposing() || event.key !== 'Enter' || event.shiftKey) {
-          return false
-        }
+function followLink(
+  state: GardState,
+  event: KeyboardEvent,
+  getHandlers?: (state: GardState) => FollowLinkHandlers,
+): boolean {
+  if (getIsComposing() || event.key !== 'Enter' || event.shiftKey) return false
 
-        const { state } = view
-        const currentHandlers = getHandlers?.(state) ?? {}
-        const selectedAtom = getSelectedAtomRange(state)
-        const mod = isModEvent(event)
+  const currentHandlers = getHandlers?.(state) ?? {}
+  const selectedAtom = getSelectedAtomRange(state)
+  const mod = isModEvent(event)
 
-        if (!selectedAtom && !mod) {
-          return
-        }
+  if (!selectedAtom && !mod) return false
 
-        if (
-          selectedAtom &&
-          handlerAtomMarkTrigger(state, event, currentHandlers, mod, selectedAtom)
-        ) {
-          return true
-        }
-
-        if (handlerTextMarkTrigger(state, event, currentHandlers, mod)) {
-          return true
-        }
-
-        return false
-      },
-    },
-  })
+  return (
+    (!!selectedAtom && followSelectedAtom(state, event, currentHandlers, mod, selectedAtom)) ||
+    followTextMark(state, event, currentHandlers, mod)
+  )
 }
 
-function handlerAtomMarkTrigger(
-  state: EditorState,
+function followSelectedAtom(
+  state: GardState,
   event: KeyboardEvent,
   handlers: FollowLinkHandlers,
   mod: boolean,
-  selectedAtom: MarkRange,
-) {
+  selectedAtom: PositionRange,
+): boolean {
   // Resolve inside the selected unit, not at its edge: either edge may
   // also touch an adjacent unit, and edge positions prefer the
   // neighbour to the right.
@@ -100,14 +77,16 @@ function handlerAtomMarkTrigger(
     onImageClick({ src: image.src, alt: image.alt, event, mod })
     return true
   }
+
+  return false
 }
 
-function handlerTextMarkTrigger(
-  state: EditorState,
+function followTextMark(
+  state: GardState,
   event: KeyboardEvent,
   handlers: FollowLinkHandlers,
   mod: boolean,
-): boolean | undefined {
+): boolean {
   const pos = state.selection.head
 
   const { onTagClick, onLinkClick } = handlers
@@ -123,6 +102,8 @@ function handlerTextMarkTrigger(
     onLinkClick({ href: link.href, event, mod })
     return true
   }
+
+  return false
 }
 
 /**
@@ -133,15 +114,19 @@ function handlerTextMarkTrigger(
  * a unit's edge is next to it, not on it.
  * Off a link, `Mod-Enter` falls through so the list keymap keeps cycling
  * checkbox tasks; off a selected unit, `Enter` falls through to the regular
- * split. High priority puts this ahead of every keymap binding.
+ * split. A `keydown` handler runs before every keymap binding.
  *
  * A selected-unit follow reports `mod: true` when the platform's mod key
  * (`⌘` on Apple, `Ctrl` elsewhere) was held beyond its plain-`Enter` trigger;
- * a caret follow always reports `mod: false`, its mod key being the trigger
+ * a caret follow always reports `mod: true`, its mod key being the trigger
  * itself.
  */
 export function defineFollowLinkHandler(
-  getHandlers?: (state: EditorState) => FollowLinkHandlers,
-): PlainExtension {
-  return withPriority(definePlugin(createFollowLinkPlugin(getHandlers)), Priority.high)
+  getHandlers?: (state: GardState) => FollowLinkHandlers,
+): GardState.Extension {
+  return GardState.prec.high(
+    Wordgard.domEventHandler('keydown', (event, view) => {
+      return followLink(view.state, event, getHandlers)
+    }),
+  )
 }

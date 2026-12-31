@@ -11,7 +11,7 @@ import {
 
 /**
  * Split a fixture like `**<a>hello<b>** world` into text plus selection
- * offsets, using the same `<a>` / `<b>` tokens as the prosekit test
+ * offsets, using the same `<a>` / `<b>` tokens as the test
  * builders. `<a>` alone marks a caret; `<a>` must come before `<b>`.
  */
 function parseSelection(input: string): { text: string; from: number; to: number } {
