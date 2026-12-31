@@ -221,6 +221,15 @@
     caret-color: var(--meowdown-caret);
   }
 
+  wg-scroller {
+    display: block;
+  }
+
+  /* `@meowdown/react` stretches the editable element to the height of its root. */
+  .meowdown-mount wg-scroller {
+    display: flex;
+  }
+
   /* Wordgard hides the native caret and draws its own (`.wg-cursor-v` in text,
    * `.wg-cursor-h` between two blocks) from an unlayered stylesheet, which only
    * `!important` overrides from here. */
@@ -242,9 +251,10 @@
       caret-color: var(--meowdown-caret) !important;
     }
 
-    /* The virtual caret (`.md-virtual-caret`) replaces the native caret. */
+    /* The virtual caret (`.md-virtual-caret`) or Wordgard's `.wg-cursor-h`
+     * replaces the native caret. */
     .ProseMirror[data-meowdown-virtual-caret],
-    &:has(.wg-cursor-h) .ProseMirror {
+    .ProseMirror[data-meowdown-block-caret] {
       caret-color: transparent !important;
     }
   }

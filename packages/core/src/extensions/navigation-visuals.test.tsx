@@ -41,6 +41,7 @@ describe('the caret at a block position', () => {
     const cursor = document.querySelector('.wg-cursor-h')!
     await expect.poll(() => getComputedStyle(cursor).display).toBe('block')
     expect(cursor.getBoundingClientRect().width).toBeGreaterThan(0)
+    expect(getComputedStyle(view.contentDOM).caretColor).toBe('rgba(0, 0, 0, 0)')
   })
 })
 

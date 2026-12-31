@@ -20,12 +20,18 @@ import { getEditorConfig } from './editor-config.ts'
 import { getCaretTail, isHiddenChar, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { getRevealToken } from './mark-mode.ts'
+import { defineViewAttributes, type ViewAttributes } from './view-attributes.ts'
 
 const DATA_ATTRIBUTE = 'data-meowdown-virtual-caret'
 
 // Marks the editor element while a virtual caret is installed. `style.css` hides
 // Wordgard's own caret under it.
 const HOST_ATTRIBUTE = 'data-meowdown-virtual-caret-host'
+
+// Marks the content element while Wordgard draws its horizontal caret between
+// two blocks. `:has(.wg-cursor-h)` in `style.css` would say the same, but the
+// browser then restyles the whole document each time Wordgard moves its caret.
+const BLOCK_CARET_ATTRIBUTE = 'data-meowdown-block-caret'
 
 // The measured rect is the glyph box, which reads short against the airy
 // line-height; stand the caret taller around its center.
@@ -52,6 +58,10 @@ function canUseNativeCaret(wg: Wordgard): boolean {
   if (findNativeCaretRect(wg) != null) return true
   if (state.sel.head.parent.node.contentLength === 0) return false
   return (tryCoordsAtPos(wg, head, -1) ?? tryCoordsAtPos(wg, head, 1)) != null
+}
+
+function isBlockCaret(state: GardState): boolean {
+  return state.selection.isCursor && !state.sel.head.parent.node.inlineContent
 }
 
 interface DOMPoint {
@@ -296,6 +306,9 @@ class VirtualCaretView implements Wordgard.Plugin.Value {
 export function defineVirtualCaret(layer: HTMLElement): GardState.Extension {
   return [
     Wordgard.editorAttributes.of({ [HOST_ATTRIBUTE]: '' }),
+    defineViewAttributes((state): ViewAttributes => {
+      return isBlockCaret(state) ? { [BLOCK_CARET_ATTRIBUTE]: '' } : {}
+    }),
     Wordgard.Plugin.define((wg) => new VirtualCaretView(wg, layer)).extension,
   ]
 }

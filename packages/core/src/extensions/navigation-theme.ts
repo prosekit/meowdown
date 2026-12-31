@@ -14,8 +14,14 @@ export function defineThemeReset(): GardState.Extension {
     '&.wg-focused': { outline: REVERT },
     // A scroll container here would clip overflowing block controls and catch
     // sticky ones. The host scrolls the editor.
-    'wg-scroller': { overflowX: REVERT },
+    // TODO: remove both `display` overrides when Wordgard's scroller is no longer
+    // a flex container. A flex container lays out its content twice for each
+    // change, and the content is the whole document.
+    'wg-scroller': { overflowX: REVERT, display: REVERT },
     'wg-content': {
+      // Keeps the block margins inside, as a flex item does. Wordgard places its
+      // caret relative to the content, from the corner of the scroller.
+      display: 'flow-root',
       padding: REVERT,
       whiteSpace: REVERT,
       overflowWrap: REVERT,
