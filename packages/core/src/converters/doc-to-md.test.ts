@@ -1,13 +1,14 @@
 import dedent from 'dedent'
 import { describe, expect, it } from 'vitest'
 
+import { docFromJSON, nodeToJSON } from '../extensions/doc-json.ts'
 import { setupHeadlessFixture } from '../testing/headless.ts'
 
-import { markdownToDoc } from './md-to-doc.ts'
 import { docToMarkdown } from './doc-to-md.ts'
+import { markdownToDoc } from './md-to-doc.ts'
 import { sampleContent, sampleContentMarkdown } from './sample-content.ts'
 
-const { n, schema } = setupHeadlessFixture()
+const { n } = setupHeadlessFixture()
 
 describe('docToMarkdown', () => {
   it('keeps a paragraph', () => {
@@ -401,15 +402,15 @@ describe('docToMarkdown', () => {
   })
 
   it('keeps the sample document (doc → md → doc)', () => {
-    const doc = schema.nodeFromJSON(sampleContent)
+    const doc = docFromJSON(sampleContent)
     const markdown = docToMarkdown(doc)
-    expect(markdownToDoc(markdown).toJSON()).toEqual(sampleContent)
+    expect(nodeToJSON(markdownToDoc(markdown))).toEqual(sampleContent)
   })
 
   it('keeps the sample markdown stable (md → doc → md → doc)', () => {
     const doc = markdownToDoc(sampleContentMarkdown)
     const markdown = docToMarkdown(doc)
-    expect(markdownToDoc(markdown).toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(markdownToDoc(markdown))).toEqual(nodeToJSON(doc))
   })
 
   it('keeps a list in a quote clean', () => {

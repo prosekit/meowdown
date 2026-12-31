@@ -1,7 +1,7 @@
-import { createEditor, type NodeJSON } from '@prosekit/core'
-import { test } from 'vitest'
+import { noop } from '@ocavue/utils'
+import { test, vi } from 'vitest'
 
-import { defineEditorExtension } from '../extensions/extension.ts'
+import { docFromJSON, type NodeJSON } from '../extensions/doc-json.ts'
 
 import { docToMarkdown } from './doc-to-md.ts'
 import { sampleContent } from './sample-content.ts'
@@ -12,17 +12,17 @@ import { sampleContent } from './sample-content.ts'
 //   sampleNode  201,026 hz    0.0050 ms mean
 //   largeNode     1,016 hz    0.9843 ms mean
 
-const editor = createEditor({ extension: defineEditorExtension() })
-
 const largeContent: NodeJSON = {
   type: 'doc',
   content: Array.from({ length: 200 }, () => sampleContent.content ?? []).flat(),
 }
 
-const sampleNode = editor.schema.nodeFromJSON(sampleContent)
-const largeNode = editor.schema.nodeFromJSON(largeContent)
+const sampleNode = docFromJSON(sampleContent)
+const largeNode = docFromJSON(largeContent)
 
 test('docToMarkdown', async ({ bench }) => {
+  // Vitest warns that the module runner adds overhead to each constant import.
+  vi.spyOn(console, 'warn').mockImplementation(noop)
   await bench.compare(
     bench('sampleNode', () => {
       docToMarkdown(sampleNode)

@@ -1,8 +1,8 @@
 import { checkRoundTrip } from '@meowdown/markdown'
-import { createEditor, type NodeJSON } from '@prosekit/core'
-import { test } from 'vitest'
+import { noop } from '@ocavue/utils'
+import { test, vi } from 'vitest'
 
-import { defineEditorExtension } from '../extensions/extension.ts'
+import { docFromJSON, type NodeJSON } from '../extensions/doc-json.ts'
 
 import { docToMarkdown } from './doc-to-md.ts'
 import { sampleContent } from './sample-content.ts'
@@ -16,8 +16,6 @@ import { sampleContent } from './sample-content.ts'
 // Two markdown parses and one serialization are nearly all of that time, so
 // the line comparison is the only part worth tuning here.
 
-const editor = createEditor({ extension: defineEditorExtension() })
-
 const largeContent: NodeJSON = {
   type: 'doc',
   content: Array.from({ length: 200 }, () => sampleContent.content ?? []).flat(),
@@ -27,10 +25,12 @@ const largeContent: NodeJSON = {
 // whole text goes through the line comparison instead of the early return.
 const PERTURBATION = '- a\n\n- b\n\n'
 
-const sampleMarkdown = PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(sampleContent))
-const largeMarkdown = PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(largeContent))
+const sampleMarkdown = PERTURBATION + docToMarkdown(docFromJSON(sampleContent))
+const largeMarkdown = PERTURBATION + docToMarkdown(docFromJSON(largeContent))
 
 test('checkRoundTrip', async ({ bench }) => {
+  // Vitest warns that the module runner adds overhead to each constant import.
+  vi.spyOn(console, 'warn').mockImplementation(noop)
   await bench.compare(
     bench('sampleMarkdown', () => {
       checkRoundTrip(sampleMarkdown)

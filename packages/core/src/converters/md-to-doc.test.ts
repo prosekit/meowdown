@@ -1,44 +1,41 @@
 import dedent from 'dedent'
 import { describe, expect, it } from 'vitest'
+import type { Node, Plot } from 'wordgard/doc'
 
+import {
+  getNodeAttrs,
+  getNodeName,
+  nodeToJSON,
+  type NodeJSONAttrs,
+} from '../extensions/doc-json.ts'
 import { isNodeOfType } from '../extensions/node-names.ts'
-import type { MeowdownTableCellAttrs, TableColumnAlign } from '../extensions/table-column-align.ts'
 
 import { markdownToDoc } from './md-to-doc.ts'
 import { sampleContent, sampleContentMarkdown } from './sample-content.ts'
 
-function tableAligns(markdown: string): Array<Array<TableColumnAlign | null | undefined>> {
-  const table = markdownToDoc(markdown).child(0)
-  const rows: Array<Array<TableColumnAlign | null | undefined>> = []
-  for (let r = 0; r < table.childCount; r++) {
-    const row = table.child(r)
-    const cells: Array<TableColumnAlign | null | undefined> = []
-    for (let c = 0; c < row.childCount; c++) {
-      cells.push((row.child(c).attrs as MeowdownTableCellAttrs).align)
-    }
-    rows.push(cells)
-  }
-  return rows
+function getTableCells(markdown: string): Node[][] {
+  const table = markdownToDoc(markdown).content[0] as Plot
+  return table.content.map((row) => [...(row as Plot).content])
 }
 
-function tableShape(markdown: string): Array<Array<{ type: string; text: string }>> {
-  const table = markdownToDoc(markdown).child(0)
-  const rows: Array<Array<{ type: string; text: string }>> = []
-  for (let r = 0; r < table.childCount; r++) {
-    const row = table.child(r)
-    const cells: Array<{ type: string; text: string }> = []
-    for (let c = 0; c < row.childCount; c++) {
-      const cell = row.child(c)
-      cells.push({ type: cell.type.name, text: cell.textContent })
-    }
-    rows.push(cells)
-  }
-  return rows
+function tableAligns(markdown: string): Array<Array<NodeJSONAttrs[string]>> {
+  return getTableCells(markdown).map((cells) => cells.map((cell) => getNodeAttrs(cell).align))
+}
+
+function tableShape(
+  markdown: string,
+): Array<Array<{ type: string | undefined; text: string | undefined }>> {
+  return getTableCells(markdown).map((cells) => {
+    return cells.map((cell) => ({
+      type: getNodeName(cell),
+      text: cell.isPlot ? cell.textContent() : undefined,
+    }))
+  })
 }
 
 describe('markdownToDoc', () => {
   it('materializes empty paragraphs from a blank-line run', () => {
-    expect(markdownToDoc('a\n\n\n\nb').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('a\n\n\n\nb'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -51,7 +48,7 @@ describe('markdownToDoc', () => {
   })
 
   it('materializes empty paragraphs from leading and trailing blank lines', () => {
-    expect(markdownToDoc('\n\na\n\n\n').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('\n\na\n\n\n'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -70,9 +67,9 @@ describe('markdownToDoc', () => {
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph' }],
     }
-    expect(markdownToDoc('').toJSON()).toEqual(empty)
-    expect(markdownToDoc('\n').toJSON()).toEqual(empty)
-    expect(markdownToDoc('\n\n').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(''))).toEqual(empty)
+    expect(nodeToJSON(markdownToDoc('\n'))).toEqual(empty)
+    expect(nodeToJSON(markdownToDoc('\n\n'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph' }, { type: 'paragraph' }],
@@ -81,12 +78,12 @@ describe('markdownToDoc', () => {
 
   it('reads the blank line after frontmatter as a separator', () => {
     const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'a' }] }
-    expect(markdownToDoc('---\nt: x\n---\n\na', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---\nt: x\n---\n\na', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: 't: x', frontmatterTight: false },
       content: [paragraph],
     })
-    expect(markdownToDoc('---\nt: x\n---\n\n\n\na', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---\nt: x\n---\n\n\n\na', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: 't: x', frontmatterTight: false },
       content: [{ type: 'paragraph' }, { type: 'paragraph' }, paragraph],
@@ -94,7 +91,7 @@ describe('markdownToDoc', () => {
   })
 
   it('reads a block right under frontmatter as tight', () => {
-    expect(markdownToDoc('---\nt: x\n---\na', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---\nt: x\n---\na', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: 't: x', frontmatterTight: true },
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }],
@@ -103,8 +100,8 @@ describe('markdownToDoc', () => {
 
   it('materializes empty paragraphs from a blank-line run inside a list item', () => {
     const doc = markdownToDoc('- a\n\n\n\n  b')
-    expect(doc.childCount).toBe(1)
-    expect(doc.child(0).toJSON()).toMatchObject({
+    expect(doc.content.length).toBe(1)
+    expect(nodeToJSON(doc.content[0])).toMatchObject({
       type: 'list',
       content: [
         { type: 'paragraph', content: [{ type: 'text', text: 'a' }] },
@@ -117,21 +114,21 @@ describe('markdownToDoc', () => {
 
   it('splits a list at a blank-line run between items', () => {
     const doc = markdownToDoc('- a\n\n\n- b')
-    expect(doc.childCount).toBe(3)
-    expect(doc.child(0).type.name).toBe('list')
-    expect(doc.child(1).toJSON()).toEqual({ type: 'paragraph' })
-    expect(doc.child(2).type.name).toBe('list')
+    expect(doc.content.length).toBe(3)
+    expect(getNodeName(doc.content[0])).toBe('list')
+    expect(nodeToJSON(doc.content[1])).toEqual({ type: 'paragraph' })
+    expect(getNodeName(doc.content[2])).toBe('list')
   })
 
   it('keeps a loose list together', () => {
     const doc = markdownToDoc('- a\n\n- b')
-    expect(doc.childCount).toBe(2)
-    expect(doc.child(0).type.name).toBe('list')
-    expect(doc.child(1).type.name).toBe('list')
+    expect(doc.content.length).toBe(2)
+    expect(getNodeName(doc.content[0])).toBe('list')
+    expect(getNodeName(doc.content[1])).toBe('list')
   })
 
   it('materializes empty paragraphs from blank quote lines at the edges', () => {
-    expect(markdownToDoc('>\n>\n> a\n>').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('>\n>\n> a\n>'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -149,7 +146,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a heading', () => {
-    expect(markdownToDoc('# Hello').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('# Hello'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -163,7 +160,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a paragraph', () => {
-    expect(markdownToDoc('hello world').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('hello world'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -176,7 +173,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a blockquote', () => {
-    expect(markdownToDoc('> quoted text').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('> quoted text'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -198,7 +195,7 @@ describe('markdownToDoc', () => {
       - one
       - two
     `
-    expect(markdownToDoc(md).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -237,7 +234,7 @@ describe('markdownToDoc', () => {
       + parent
         - child
     `
-    expect(markdownToDoc(md).child(0).attrs).toMatchObject({
+    expect(getNodeAttrs(markdownToDoc(md).content[0])).toMatchObject({
       kind: 'bullet',
       collapsed: true,
       marker: null,
@@ -245,12 +242,18 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps `-` and `*` bullets expanded', () => {
-    expect(markdownToDoc('- a').child(0).attrs).toMatchObject({ collapsed: false, marker: '-' })
-    expect(markdownToDoc('* a').child(0).attrs).toMatchObject({ collapsed: false, marker: '*' })
+    expect(getNodeAttrs(markdownToDoc('- a').content[0])).toMatchObject({
+      collapsed: false,
+      marker: '-',
+    })
+    expect(getNodeAttrs(markdownToDoc('* a').content[0])).toMatchObject({
+      collapsed: false,
+      marker: '*',
+    })
   })
 
   it('keeps `+ [ ]` as an expanded circle task', () => {
-    expect(markdownToDoc('+ [ ] a').child(0).attrs).toMatchObject({
+    expect(getNodeAttrs(markdownToDoc('+ [ ] a').content[0])).toMatchObject({
       kind: 'task',
       marker: '+',
       collapsed: false,
@@ -262,7 +265,7 @@ describe('markdownToDoc', () => {
       5. five
       6. six
     `
-    expect(markdownToDoc(md).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -297,7 +300,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a task item', () => {
-    expect(markdownToDoc('- [ ] todo').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('- [ ] todo'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -319,7 +322,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a checked task', () => {
-    expect(markdownToDoc('- [x] done').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('- [x] done'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -342,7 +345,7 @@ describe('markdownToDoc', () => {
 
   it('keeps different markers for tasks', () => {
     // `-` parses as a square checkbox task, `+` as a circle checkbox task.
-    expect(markdownToDoc('- [x] Square Task\n\n+ [ ] Circle Task').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('- [x] Square Task\n\n+ [ ] Circle Task'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -381,17 +384,15 @@ describe('markdownToDoc', () => {
       - [x] done
       - plain
     `
-    const doc = markdownToDoc(md).toJSON() as {
-      content: Array<{ attrs: { kind: string; checked: boolean } }>
-    }
-    expect(doc.content.map((item) => item.attrs.kind)).toEqual(['task', 'bullet'])
-    expect(doc.content.map((item) => item.attrs.checked)).toEqual([true, false])
+    const doc = nodeToJSON(markdownToDoc(md))
+    expect(doc.content?.map((item) => item.attrs?.kind)).toEqual(['task', 'bullet'])
+    expect(doc.content?.map((item) => item.attrs?.checked)).toEqual([true, false])
   })
 
   it('keeps a literal task marker in an ordered item', () => {
     // The flat-list schema has a single `kind`, so an ordered item cannot
     // also be a task; the marker stays in the text and round-trips verbatim.
-    expect(markdownToDoc('1. [x] done').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('1. [x] done'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -420,7 +421,7 @@ describe('markdownToDoc', () => {
       '```',
     ].join('\n')
 
-    expect(markdownToDoc(md).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -444,7 +445,7 @@ describe('markdownToDoc', () => {
       '  line3',
       '  ```',
     ].join('\n')
-    expect(markdownToDoc(md).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -473,26 +474,26 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a horizontal rule', () => {
-    expect(markdownToDoc('---').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'horizontalRule', attrs: { marker: null } }],
     })
   })
 
-  it('wraps each table cell text in a single paragraph', () => {
+  it('puts each table cell text directly in the cell', () => {
     const md = dedent`
       | a | b |
       |---|---|
       | 1 | 2 |
     `
-    const table = markdownToDoc(md).child(0)
-    table.descendants((node) => {
-      if (!isNodeOfType(node, 'tableCell') && !isNodeOfType(node, 'tableHeaderCell')) return true
-      expect(node.childCount).toBe(1)
-      expect(node.child(0).type.name).toBe('paragraph')
-      return false
-    })
+    const cells = getTableCells(md).flat()
+    expect(cells).toHaveLength(4)
+    for (const cell of cells) {
+      expect(isNodeOfType(cell, 'tableCell') || isNodeOfType(cell, 'tableHeaderCell')).toBe(true)
+      const { content } = cell as Plot
+      expect(content.map(getNodeName)).toEqual(['text'])
+    }
   })
 
   it('keeps a table with a header', () => {
@@ -501,7 +502,7 @@ describe('markdownToDoc', () => {
       |---|---|
       | 1 | 2 |
     `
-    expect(markdownToDoc(md).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -667,11 +668,11 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps the sample document', () => {
-    expect(markdownToDoc(sampleContentMarkdown).toJSON()).toEqual(sampleContent)
+    expect(nodeToJSON(markdownToDoc(sampleContentMarkdown))).toEqual(sampleContent)
   })
 
   it('keeps an asterisk bullet', () => {
-    expect(markdownToDoc('* star').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('* star'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -693,7 +694,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a paren ordered delimiter', () => {
-    expect(markdownToDoc('1) paren').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('1) paren'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -715,7 +716,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a zero start', () => {
-    expect(markdownToDoc('0. zero').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('0. zero'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -737,7 +738,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps an uppercase task marker', () => {
-    expect(markdownToDoc('- [X] upper').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('- [X] upper'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -759,7 +760,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps an indented code block', () => {
-    expect(markdownToDoc('    indented').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('    indented'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -773,7 +774,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a dollar math block', () => {
-    expect(markdownToDoc('$$\nE=mc^2\n$$').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('$$\nE=mc^2\n$$'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -787,7 +788,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a math fence as a plain code block', () => {
-    expect(markdownToDoc('```math\nE=mc^2\n```').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('```math\nE=mc^2\n```'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -801,7 +802,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps an unclosed dollar math block', () => {
-    expect(markdownToDoc('$$\nE=mc^2').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('$$\nE=mc^2'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -815,7 +816,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a tilde fence', () => {
-    expect(markdownToDoc('~~~\ntilde\n~~~').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('~~~\ntilde\n~~~'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -829,7 +830,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a four-character fence length', () => {
-    expect(markdownToDoc('````\ncode\n````').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('````\ncode\n````'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -843,7 +844,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a spaceless hash as text', () => {
-    expect(markdownToDoc('#nospace').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('#nospace'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph', content: [{ type: 'text', text: '#nospace' }] }],
@@ -851,7 +852,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps seven hashes as text', () => {
-    expect(markdownToDoc('####### seven').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('####### seven'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph', content: [{ type: 'text', text: '####### seven' }] }],
@@ -859,7 +860,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps an empty heading', () => {
-    expect(markdownToDoc('# ').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('# '))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -869,7 +870,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a nested quote', () => {
-    expect(markdownToDoc('> a\n>> b').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('> a\n>> b'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -888,7 +889,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps setext text', () => {
-    expect(markdownToDoc('Setext1\n===').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('Setext1\n==='))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -902,7 +903,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps setext text (level 2)', () => {
-    expect(markdownToDoc('Setext2\n---').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('Setext2\n---'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -916,7 +917,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a raw HTML block', () => {
-    expect(markdownToDoc('<div>html</div>').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('<div>html</div>'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph', content: [{ type: 'text', text: '<div>html</div>' }] }],
@@ -924,7 +925,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a processing instruction', () => {
-    expect(markdownToDoc('<?php echo 1; ?>').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('<?php echo 1; ?>'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'paragraph', content: [{ type: 'text', text: '<?php echo 1; ?>' }] }],
@@ -932,7 +933,7 @@ describe('markdownToDoc', () => {
   })
 
   it('maps an HTML comment onto an invisible htmlComment node', () => {
-    expect(markdownToDoc('<!-- a comment -->').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('<!-- a comment -->'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'htmlComment', attrs: { content: '<!-- a comment -->' } }],
@@ -940,7 +941,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a multi-line HTML comment verbatim on the node', () => {
-    expect(markdownToDoc('<!-- line one\nline two -->').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('<!-- line one\nline two -->'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'htmlComment', attrs: { content: '<!-- line one\nline two -->' } }],
@@ -950,7 +951,7 @@ describe('markdownToDoc', () => {
   it('separates a comment from adjacent paragraph text', () => {
     // The shape tools rely on: a sentinel comment, body text, and a closing
     // sentinel, with no blank lines between them.
-    expect(markdownToDoc('<!-- start -->\nbody text\n<!-- end -->').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('<!-- start -->\nbody text\n<!-- end -->'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -962,7 +963,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a two-line quote clean', () => {
-    expect(markdownToDoc('> l1\n> l2').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('> l1\n> l2'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -975,7 +976,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a list item soft break as a dedented single text node', () => {
-    expect(markdownToDoc('- x\n\n  line one\n  line two').toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('- x\n\n  line one\n  line two'))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [
@@ -1002,7 +1003,7 @@ describe('markdownToDoc', () => {
   it('keeps YAML frontmatter as a doc attribute', () => {
     // The whole input is the frontmatter block, so the only content is the
     // empty paragraph the schema fills in (it serializes back to nothing).
-    expect(markdownToDoc('---\ntitle: x\n---', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---\ntitle: x\n---', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: 'title: x', frontmatterTight: false },
       content: [{ type: 'paragraph' }],
@@ -1011,7 +1012,7 @@ describe('markdownToDoc', () => {
 
   it('keeps a multi-line frontmatter body literal before content', () => {
     const md = '---\ntitle: x\ntags: [a, b]\n---\n\n# heading'
-    expect(markdownToDoc(md, { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc(md, { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: 'title: x\ntags: [a, b]', frontmatterTight: false },
       content: [
@@ -1025,7 +1026,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps an empty frontmatter block as an empty string', () => {
-    expect(markdownToDoc('---\n---', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---\n---', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: '', frontmatterTight: false },
       content: [{ type: 'paragraph' }],
@@ -1033,7 +1034,7 @@ describe('markdownToDoc', () => {
   })
 
   it('keeps a lone dashes line as a thematic break, not frontmatter', () => {
-    expect(markdownToDoc('---', { frontmatter: true }).toJSON()).toEqual({
+    expect(nodeToJSON(markdownToDoc('---', { frontmatter: true }))).toEqual({
       type: 'doc',
       attrs: { frontmatter: null, frontmatterTight: false },
       content: [{ type: 'horizontalRule', attrs: { marker: null } }],
@@ -1041,6 +1042,6 @@ describe('markdownToDoc', () => {
   })
 
   it('leaves a frontmatter block as content when frontmatter is off (default)', () => {
-    expect(markdownToDoc('---\ntitle: x\n---').attrs.frontmatter).toBe(null)
+    expect(getNodeAttrs(markdownToDoc('---\ntitle: x\n---')).frontmatter).toBe(null)
   })
 })

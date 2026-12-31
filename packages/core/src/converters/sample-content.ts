@@ -1,4 +1,4 @@
-import type { NodeJSON } from '@prosekit/core'
+import type { NodeJSON } from '../extensions/doc-json.ts'
 
 export const sampleContent: NodeJSON = {
   type: 'doc',

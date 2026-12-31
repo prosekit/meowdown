@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { getNodeName, nodeToJSON } from '../extensions/doc-json.ts'
 import { setupHeadlessFixture } from '../testing/headless.ts'
 
-import { markdownToDoc } from './md-to-doc.ts'
 import { docToMarkdown } from './doc-to-md.ts'
+import { markdownToDoc } from './md-to-doc.ts'
 
 const { n } = setupHeadlessFixture()
 
@@ -900,7 +901,7 @@ describe('escapes and whitespace', () => {
       n.paragraph('Bar'),
     )
     const reparsed = markdownToDoc(docToMarkdown(doc))
-    expect(reparsed.toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(reparsed)).toEqual(nodeToJSON(doc))
   })
 
   it('keeps leading blank lines', () => {
@@ -924,13 +925,13 @@ describe('escapes and whitespace', () => {
       n.paragraph(),
     )
     const reparsed = markdownToDoc(docToMarkdown(doc))
-    expect(reparsed.toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(reparsed)).toEqual(nodeToJSON(doc))
   })
 
   it('keeps typed empty paragraphs at the edges of a blockquote', () => {
     const doc = n.doc(n.blockquote(n.paragraph(), n.paragraph('Foo'), n.paragraph()))
     const reparsed = markdownToDoc(docToMarkdown(doc))
-    expect(reparsed.toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(reparsed)).toEqual(nodeToJSON(doc))
   })
 
   it('keeps a blank-line run between the blocks of a list item', () => {
@@ -965,7 +966,7 @@ describe('escapes and whitespace', () => {
       n.list({ kind: 'bullet', marker: '-' }, n.paragraph('y')),
     )
     const reparsed = markdownToDoc(docToMarkdown(doc))
-    expect(reparsed.toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(reparsed)).toEqual(nodeToJSON(doc))
   })
 
   it('keeps typed empty paragraphs inside a list item', () => {
@@ -973,7 +974,7 @@ describe('escapes and whitespace', () => {
       n.list({ kind: 'bullet', marker: '-' }, n.paragraph('x'), n.paragraph(), n.paragraph('y')),
     )
     const reparsed = markdownToDoc(docToMarkdown(doc))
-    expect(reparsed.toJSON()).toEqual(doc.toJSON())
+    expect(nodeToJSON(reparsed)).toEqual(nodeToJSON(doc))
   })
 
   // A blank line after an item's last line belongs to no item, so the empty
@@ -983,9 +984,9 @@ describe('escapes and whitespace', () => {
     const markdown = docToMarkdown(doc)
     expect(markdown).toBe('- x\n\n')
     const reparsed = markdownToDoc(markdown)
-    expect(reparsed.childCount).toBe(2)
-    expect(reparsed.child(0).type.name).toBe('list')
-    expect(reparsed.child(1).toJSON()).toEqual({ type: 'paragraph' })
+    expect(reparsed.content.length).toBe(2)
+    expect(getNodeName(reparsed.content[0])).toBe('list')
+    expect(nodeToJSON(reparsed.content[1])).toEqual({ type: 'paragraph' })
     expect(docToMarkdown(reparsed)).toBe(markdown)
   })
 
