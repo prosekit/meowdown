@@ -646,6 +646,13 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.getSelection()).toEqual(before)
   })
 
+  it('inserts Markdown blocks at the selection through the handle', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hello" initialSelection="end" />)
+    ref.current?.insertMarkdown('# Title\n\n- item')
+    expect(ref.current?.getMarkdown()).toBe('Hello\n\n# Title\n\n- item\n')
+  })
+
   it('refreshes creation-time resolver output without changing Markdown or selection', async () => {
     const ref = createRef<EditorHandle>()
     let resolved = false
@@ -804,4 +811,56 @@ it('queries visual textblock boundaries through the editor handle', async () => 
   const handle = ref.current
   await screen.unmount()
   expect(handle?.isAtTextblockBoundary('up')).toBe(false)
+})
+
+describe('search', () => {
+  async function setupSearch() {
+    const ref = createRef<EditorHandle>()
+    const onSearchChange = vi.fn()
+    const renderEditor = (searchQuery: string) => (
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown={'cat dog\n\ncat\n\nbird cat'}
+        searchQuery={searchQuery}
+        onSearchChange={onSearchChange}
+      />
+    )
+    const screen = await render(renderEditor(''))
+    await screen.rerender(renderEditor('cat'))
+    await vi.waitFor(() => {
+      expect(onSearchChange).toHaveBeenLastCalledWith({ active: 1, total: 3 })
+    })
+    return { ref, onSearchChange, screen, renderEditor }
+  }
+
+  it('highlights the matches of searchQuery and selects the first one', async () => {
+    const { ref } = await setupSearch()
+    await expect.element(pmRoot.locate('.ProseMirror-active-search-match')).toHaveTextContent('cat')
+    expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 1, head: 4 })
+  })
+
+  it('selects the next match with findNext and wraps at the document end', async () => {
+    const { ref, onSearchChange } = await setupSearch()
+    ref.current?.findNext()
+    expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 10, head: 13 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 2, total: 3 })
+    ref.current?.findNext()
+    ref.current?.findNext()
+    expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 1, head: 4 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 1, total: 3 })
+  })
+
+  it('selects the previous match with findPrevious and wraps at the document start', async () => {
+    const { ref, onSearchChange } = await setupSearch()
+    ref.current?.findPrevious()
+    expect(ref.current?.getSelection()).toMatchObject({ type: 'text', anchor: 20, head: 23 })
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 3, total: 3 })
+  })
+
+  it('clears the matches when searchQuery becomes empty', async () => {
+    const { onSearchChange, screen, renderEditor } = await setupSearch()
+    await screen.rerender(renderEditor(''))
+    await expect.element(pmRoot.locate('.ProseMirror-search-match')).not.toBeInTheDocument()
+    expect(onSearchChange).toHaveBeenLastCalledWith({ active: 0, total: 0 })
+  })
 })
