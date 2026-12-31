@@ -15,6 +15,7 @@ import {
 } from '../testing/index.ts'
 
 import type { ImageClickHandler } from './image-click.ts'
+import { parseMagicComment } from './magic-comment.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
@@ -340,6 +341,27 @@ describe('image resize', () => {
     })
   })
 
+  it('resizes with a drag of the corner handle and keeps the aspect ratio', async () => {
+    using fixture = setupResize(
+      '![cat](u)<!-- {"width":200,"height":100} -->',
+      getSVGImageURL(20, 10),
+    )
+    await expect.element(resizable).not.toHaveAttribute('data-loading')
+    await userEvent.hover(resizable)
+    const handle = resizable.locate('prosekit-resizable-handle')
+    await userEvent.dragAndDrop(handle, resizable, { targetPosition: { x: 120, y: 60 } })
+    await vi.waitFor(() => {
+      expect(fixture.doc.textContent).not.toContain('"width":200,')
+    })
+    const saved = parseMagicComment(fixture.doc.textContent.replace('![cat](u)', ''))
+    const { width = 0, height = 0 } = saved ?? {}
+    expect(width).toBeLessThan(200)
+    expect(width / height).toBeCloseTo(2, 1)
+
+    fixture.editor.commands.undo()
+    expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":200,"height":100} -->')
+  })
+
   it('keeps the same preview DOM when resized', async () => {
     using fixture = setupResize('![cat](u)<!-- {"width":100} -->')
     void fixture
@@ -531,6 +553,24 @@ describe('async resolveImageUrl', () => {
     await expect.element(resizable).toBeInTheDocument()
 
     resolve(undefined)
+    await expect.element(preview).not.toBeInTheDocument()
+    expect(fixture.doc.textContent).toBe('![img](photo.png)<!-- {"width":120,"height":80} -->')
+  })
+})
+
+describe('rejected resolveImageUrl', () => {
+  const resizable = pmRoot.getByTestId('image-resizable')
+
+  it('drops the reserved box and keeps the source', async () => {
+    const pending = Promise.withResolvers<string | undefined>()
+    using fixture = setupFixture({
+      extensionOptions: { markMode: 'hide', resolveImageUrl: () => pending.promise },
+    })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('![img](photo.png)<!-- {"width":120,"height":80} -->')))
+    await expect.element(resizable).toBeInTheDocument()
+
+    pending.reject(new Error('offline'))
     await expect.element(preview).not.toBeInTheDocument()
     expect(fixture.doc.textContent).toBe('![img](photo.png)<!-- {"width":120,"height":80} -->')
   })
