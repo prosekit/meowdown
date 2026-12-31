@@ -195,6 +195,66 @@ describe('SlashMenu', () => {
     `)
   })
 
+  it('turns the current block into a level 2 heading', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /h2')
+    await menu.getByText('Heading 2', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('## Buy milk \n')
+  })
+
+  it('turns the current block into a level 4 heading', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /h4')
+    await menu.getByText('Heading 4', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('#### Buy milk \n')
+  })
+
+  it('wraps the current block in a blockquote', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /quote')
+    await menu.getByText('Blockquote', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('> Buy milk \n')
+  })
+
+  it('wraps the current block in a bullet list', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /bullet')
+    await menu.getByText('Bullet list', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('- Buy milk \n')
+  })
+
+  it('wraps the current block in an ordered list', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /ordered')
+    await menu.getByText('Ordered list', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('1. Buy milk \n')
+  })
+
+  it('turns the current block into a code block', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<ProseKitEditor ref={ref} />)
+    await pmRoot.click()
+    await userEvent.keyboard('Buy milk /code')
+    await menu.getByText('Code block', { exact: true }).click()
+
+    expect(ref.current?.getMarkdown()).toBe('```\nBuy milk \n```\n')
+  })
+
   it('wraps the current block in a circle checkbox task', async () => {
     const ref = createRef<EditorHandle>()
     await render(<ProseKitEditor ref={ref} />)
@@ -268,6 +328,39 @@ describe('SlashMenu', () => {
       )
       expect(ref.current?.getMarkdown()).toBe('Hello [report.pdf](assets/report.pdf)\n')
     })
+  })
+
+  it('reports a file that fails to save and inserts only the saved one', async () => {
+    const ref = createRef<EditorHandle>()
+    const error = new Error('disk full')
+    const onFilePaste = vi.fn((file: File) => {
+      if (file.name === 'broken.pdf') throw error
+      return `assets/${file.name}`
+    })
+    const onFileSaveError = vi.fn()
+    await render(
+      <ProseKitEditor ref={ref} onFilePaste={onFilePaste} onFileSaveError={onFileSaveError} />,
+    )
+
+    const input = page.getByTestId('slash-menu-file-input').element() as HTMLInputElement
+    vi.spyOn(input, 'click').mockImplementation(noop)
+    await pmRoot.click()
+    await userEvent.keyboard('/attach')
+    await menu.getByText('Attach file', { exact: true }).click()
+
+    const files = new DataTransfer()
+    files.items.add(new File(['%PDF'], 'broken.pdf', { type: 'application/pdf' }))
+    files.items.add(new File(['%PDF'], 'report.pdf', { type: 'application/pdf' }))
+    Object.defineProperty(input, 'files', { value: files.files, configurable: true })
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await vi.waitFor(() => {
+      expect(ref.current?.getMarkdown()).toBe('[report.pdf](assets/report.pdf)\n')
+    })
+    expect(onFileSaveError).toHaveBeenCalledExactlyOnceWith(
+      error,
+      expect.objectContaining({ name: 'broken.pdf' }),
+    )
   })
 
   it('shows host items after the built-in ones', async () => {
