@@ -366,13 +366,20 @@ function updateInlineState(value: InlineState, transaction: Transaction): Inline
     })
     addUpdateRange(updateRanges, from, to)
   })
-  const replace: Array<{ from: number; to: number; add: (add: AddRange) => void }> = []
+  // `RangeSet.map` in wordgard 0.8.0 calls the `add` of a replacement once per
+  // layer of the set, so nested ranges come out duplicated. Clear the ranges
+  // with `map`, then add the new decorations with `modify`.
+  // TODO: Pass `add` in the replacement when Wordgard fixes this.
+  const replace: Array<{ from: number; to: number }> = []
   for (let i = 0; i < updateRanges.length; i += 2) {
-    const from = updateRanges[i]
-    const to = updateRanges[i + 1]
-    replace.push({ from, to, add: (add) => buildDecorations(next, doc, from, to, add) })
+    replace.push({ from: updateRanges[i], to: updateRanges[i + 1] })
   }
-  return { ...next, decorations: value.decorations.map(transaction.changes, replace) }
+  const decorations = value.decorations.map(transaction.changes, replace).modify({
+    add: (add) => {
+      for (const { from, to } of replace) buildDecorations(next, doc, from, to, add)
+    },
+  })
+  return { ...next, decorations }
 }
 
 const inlineField: GardState.Field<InlineState> = /* @__PURE__ */ GardState.Field.define({

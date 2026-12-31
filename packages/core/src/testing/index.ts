@@ -2,25 +2,16 @@ import '../style.css'
 
 import './locator.ts'
 
-import type { EditorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
 import { formatHTML } from 'diffable-html-snapshot'
 
 import type { EditorExtensionOptions } from '../extensions/extension.ts'
-import { defineVirtualCaret } from '../extensions/virtual-caret.ts'
 import { resetInputModalityForTest } from '../utils/input-modality.ts'
 
 import { setupHeadlessFixture } from './headless.ts'
 
 export { resolveWikilinkAlias } from './resolve-wikilink-alias.ts'
 export { getSelectionSnapshot } from './selection-snapshot.ts'
-export {
-  formatSelectionSteps,
-  traceKeyAt,
-  traceKeySelection,
-  traceShiftKeySelection,
-  traceShiftWordKeySelection,
-  traceWordKeySelection,
-} from './caret.ts'
 
 export interface SetupFixtureOptions {
   /**
@@ -56,7 +47,6 @@ export function setupFixture({
     caretLayer = document.createElement('div')
     editor.mount(container)
     container.insertAdjacentElement('beforebegin', caretLayer)
-    editor.use(defineVirtualCaret(caretLayer))
   }
 
   const dispose = () => {
@@ -88,8 +78,11 @@ export function setupFixture({
       return headless.doc
     },
 
+    /**
+     * The editable content element.
+     */
     get dom() {
-      return editor.view.dom
+      return editor.view.contentDOM
     },
 
     get selectionSnapshot() {
@@ -97,11 +90,11 @@ export function setupFixture({
     },
 
     get htmlSnapshot() {
-      return formatHTML(editor.view.dom.innerHTML)
+      return formatHTML(editor.view.contentDOM.innerHTML)
     },
 
-    set(doc: EditorNode) {
-      editor.set(doc)
+    set(doc: Plot.Doc) {
+      headless.set(doc)
     },
 
     [Symbol.dispose]() {
