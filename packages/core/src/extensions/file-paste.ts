@@ -1,3 +1,5 @@
+import { buildFileMarkdown } from '../utils/file-markdown.ts'
+export { buildFileMarkdown } from '../utils/file-markdown.ts'
 import { definePlugin, Priority, withPriority, type PlainExtension } from '@prosekit/core'
 import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
@@ -6,8 +8,6 @@ export type FilePasteHandler = (file: File) => string | undefined | Promise<stri
 export type FileSaveErrorHandler = (error: unknown, file: File) => void
 
 const filePasteKey = new PluginKey('file-paste')
-
-const IMAGE_FILE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp'])
 
 /**
  * Options for {@link defineFilePaste}.
@@ -26,32 +26,6 @@ export interface FilePasteOptions {
   onFileSaveError?: FileSaveErrorHandler | undefined
 }
 
-function isImageFile(file: { name: string; type?: string }): boolean {
-  if (file.type?.startsWith('image/')) return true
-
-  const extensionSeparator = file.name.lastIndexOf('.')
-  if (extensionSeparator === -1) return false
-
-  const extension = file.name.slice(extensionSeparator + 1).toLowerCase()
-  return IMAGE_FILE_EXTENSIONS.has(extension)
-}
-
-/**
- * The markdown a saved file becomes: `![](destination)` for an image (a
- * `type` starting with `image/` or a recognized image filename extension), a
- * `[name](destination)` link otherwise, with `\`, `[`, and `]` escaped in the
- * name. Exported so a host command that inserts file links itself (e.g. an
- * attach-file picker) produces markdown byte-identical to a paste/drop.
- */
-export function buildFileMarkdown(
-  file: { name: string; type?: string | undefined },
-  destination: string,
-): string {
-  return isImageFile(file)
-    ? `![](${destination})`
-    : `[${escapeLinkText(file.name)}](${destination})`
-}
-
 /**
  * The files a configured `onFilePaste` can take, in DataTransfer order.
  * Without a handler no file is taken, so the event is not consumed and the
@@ -64,13 +38,6 @@ function takePastedFiles(data: DataTransfer | null, options: FilePasteOptions): 
 
 const defaultOnFileSaveError: FileSaveErrorHandler = (error) => {
   console.error('[meowdown] failed to save pasted file:', error)
-}
-
-/**
- * Escape `\`, `[`, and `]` so a filename stays inside its `[text]` label.
- */
-function escapeLinkText(name: string): string {
-  return name.replaceAll(/[\\[\]]/g, String.raw`\$&`)
 }
 
 async function insertSavedFiles(
