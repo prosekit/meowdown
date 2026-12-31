@@ -413,6 +413,17 @@ export * from './wordgard/files.ts'
 export * from './wordgard/links.ts'
 export * from './wordgard/table-ui.ts'
 export {
+  getMarkBuilders,
+  type TypedMarkBuilders,
+  type InlineMarkContext,
+  type InlineMarkOptions,
+  type MarkChunk,
+  type MdLinkTextAttrs,
+  type MdImageAttrs,
+  type MdFileAttrs,
+  type MdWikilinkAttrs,
+  type MdMathAttrs,
+  type MdPackAttrs,
   parseInlineRuns,
   parseReferenceDefinition,
   MARK_NAMES,
@@ -421,6 +432,7 @@ export {
 } from './wordgard/inline-parser.ts'
 export { type Node as GardNode, type Plot, Slice } from 'wordgard/doc'
 export {
+  type ListItemAttrs,
   CodeBlockLanguage,
   Blockquote,
   Table,

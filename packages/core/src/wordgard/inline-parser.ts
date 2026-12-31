@@ -274,13 +274,13 @@ type Mark = InlineMark
 export type MarkChunk = readonly [from: number, to: number, marks: readonly Mark[]]
 
 function simpleMark<Name extends MarkName>(name: Name) {
-  const mark = { name }
-  return { create: () => mark }
+  const mark = Object.freeze({ name })
+  return Object.freeze({ create: () => mark })
 }
 function attributedMark<Name extends keyof InlineAttrs>(name: Name) {
-  return { create: (attrs: InlineAttrs[Name]) => ({ name, attrs }) }
+  return Object.freeze({ create: (attrs: InlineAttrs[Name]) => ({ name, attrs }) })
 }
-const builders = {
+const builders = Object.freeze({
   mdWikilink: attributedMark('mdWikilink'),
   mdImage: attributedMark('mdImage'),
   mdFile: attributedMark('mdFile'),
@@ -296,8 +296,13 @@ const builders = {
   mdHighlight: simpleMark('mdHighlight'),
   mdTag: simpleMark('mdTag'),
   mdPack: attributedMark('mdPack'),
+})
+export type TypedMarkBuilders = typeof builders
+
+export function getMarkBuilders() {
+  return builders
 }
-type TypedMarkBuilders = typeof builders
+
 const MARK_NAME_BY_TYPE_ID: ReadonlyMap<number, Exclude<MarkName, keyof InlineAttrs>> = new Map([
   [LEZER_NODE_IDS.Emphasis, 'mdEm'],
   [LEZER_NODE_IDS.StrongEmphasis, 'mdStrong'],

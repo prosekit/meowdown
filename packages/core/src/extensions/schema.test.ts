@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Leaf } from 'wordgard/doc'
 
+import { getMarkBuilders, type MarkChunk } from '../index.ts'
 import { getInlineRuns } from '../wordgard/inline-runs.ts'
 import { Paragraph, documentSchema } from '../wordgard/schema.ts'
 describe('Wordgard node types', () => {
@@ -25,4 +26,11 @@ describe('Markdown marks', () => {
     const paragraph = Paragraph.create([Leaf.text('**bold**')])
     expect(getInlineRuns(paragraph)).toBe(getInlineRuns(paragraph))
   })
+})
+
+it('builds named marks for a text range using the public builders', () => {
+  const marks = getMarkBuilders()
+  const chunk: MarkChunk = [0, 4, [marks.mdStrong.create(), marks.mdEm.create()]]
+  expect(chunk[2].map((mark) => mark.name)).toEqual(['mdStrong', 'mdEm'])
+  expect(getMarkBuilders()).toBe(marks)
 })
