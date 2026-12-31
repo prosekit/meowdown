@@ -10,6 +10,7 @@ export {
   type EditorCommand,
 } from './editor/command.ts'
 export { defineKeymap } from './editor/keymap.ts'
+export { Priority, withPriority } from './editor/priority.ts'
 export { getCaretCodeBlock, setCodeBlockAttrs } from './extensions/code-block-commands.ts'
 export type { MeowdownCodeBlockAttrs as CodeBlockAttrs } from './extensions/code-block.ts'
 export { definePlaceholder, type PlaceholderOptions } from './extensions/placeholder.ts'

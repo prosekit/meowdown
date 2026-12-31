@@ -1,4 +1,10 @@
-import { defineKeymap, type EditorCommand, type TypedEditor } from '@meowdown/core'
+import {
+  defineKeymap,
+  withPriority,
+  type EditorCommand,
+  type Priority,
+  type TypedEditor,
+} from '@meowdown/core'
 import {
   createContext,
   useContext,
@@ -66,6 +72,11 @@ export interface EditorHookOptions {
    * The editor to use. Defaults to the editor of the nearest `EditorProvider`.
    */
   editor?: TypedEditor
+
+  /**
+   * The precedence level of the extension.
+   */
+  priority?: Priority
 }
 
 function useEditorFrom(options: EditorHookOptions | undefined): TypedEditor {
@@ -86,10 +97,11 @@ export function useExtension(
   options?: EditorHookOptions,
 ): void {
   const editor = useEditorFrom(options)
+  const priority = options?.priority
   useEffect(() => {
     if (extension == null) return
-    return editor.use(extension)
-  }, [editor, extension])
+    return editor.use(priority == null ? extension : withPriority(extension, priority))
+  }, [editor, extension, priority])
 }
 
 /**
