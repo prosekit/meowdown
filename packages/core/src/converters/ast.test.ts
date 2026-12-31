@@ -55,9 +55,7 @@ describe('Markdown AST adapters', () => {
     })
   })
 
-  // TODO: `docToAst` reads a textblock as one string, because the editor schema has
-  // no text marks and no inline atoms. Delete this test if that stays true.
-  it.fails('retains text boundaries across marks without adding delimiters', () => {
+  it('retains text boundaries across marks without adding delimiters', () => {
     const schema = Schema.define([...SCHEMA_ELEMENTS, Strong])
     const doc = schema.doc([n.blockquote(n.paragraph(Leaf.text('<di', [Strong]), 'v>\n---'))])
     expect(docToMarkdown(doc)).toBe('> <div>\n---\n')
@@ -65,9 +63,7 @@ describe('Markdown AST adapters', () => {
     expect(serializeMarkdownAst(ast)).toBe('> <div>\n---\n')
   })
 
-  // TODO: `docToAst` reads a textblock as one string, because the editor schema has
-  // no text marks and no inline atoms. Delete this test if that stays true.
-  it.fails('ignores inline atoms in paragraphs', () => {
+  it('ignores inline atoms in paragraphs', () => {
     const Mention = Plot.define('mention', {
       inline: true,
       group: Node.Group.Inline,
@@ -106,9 +102,7 @@ describe('Markdown AST adapters', () => {
     expect(docToMarkdown(n.table(n.tableRow()))).toBe('\n')
   })
 
-  // TODO: `docToAst` reads a textblock as one string, because the editor schema has
-  // no text marks and no inline atoms. Delete this test if that stays true.
-  it.fails('keeps the heading prefix when an inline atom emits no text', () => {
+  it('keeps the heading prefix when an inline atom emits no text', () => {
     const Mention = Leaf.define('mention', {
       inline: true,
       group: Node.Group.Inline,

@@ -1,12 +1,13 @@
 import type {
   MarkdownBlock,
   MarkdownDocument,
+  MarkdownInline,
   MarkdownNode,
   MarkdownTable,
   MarkdownTableCell,
   MarkdownTableRow,
 } from '@meowdown/markdown'
-import type { Node, Plot } from 'wordgard/doc'
+import type { Mark, Node, Plot } from 'wordgard/doc'
 
 import { getDocFrontmatter } from '../extensions/frontmatter.ts'
 import {
@@ -18,6 +19,7 @@ import {
   Heading,
   HorizontalRule,
   HTMLComment,
+  LineBreak,
   List,
   Paragraph,
   Table,
@@ -59,17 +61,19 @@ function readBlock(node: Node): MarkdownBlock {
   }
   const tag = node.tag
   if (tag.is(Paragraph.type)) {
-    return { type: 'paragraph', value: node.textContent(), segments: undefined }
+    const inline = readInline(node)
+    return { type: 'paragraph', value: inline.value, segments: inline.segments }
   }
   if (tag.is(Heading)) {
     const attrs = tag.param
+    const inline = readInline(node)
     return {
       type: 'heading',
       level: attrs.level,
       setextUnderline: attrs.setextUnderline ?? undefined,
       closingHashes: attrs.closingHashes ?? undefined,
-      value: node.textContent(),
-      segments: undefined,
+      value: inline.value,
+      segments: inline.segments,
     }
   }
   if (tag.is(List)) {
@@ -122,4 +126,41 @@ function readTableCell(node: Plot): MarkdownTableCell {
     align: node.tag.mark(CellAlign) ?? undefined,
     children: [{ type: 'paragraph', value: node.textContent(), segments: undefined }],
   }
+}
+
+function isSameMarkSet(left: Mark.Set, right: Mark.Set): boolean {
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    if (!left[i].eq(right[i])) return false
+  }
+  return true
+}
+
+function readInline(node: Plot): Pick<MarkdownInline, 'value' | 'segments'> {
+  const chunks: Array<string | undefined> = []
+  let value = ''
+  let previousMarks: Mark.Set | undefined
+  for (const child of node.content) {
+    const text = child.isText
+      ? (child.param as string)
+      : child.is(LineBreak.type)
+        ? '\n'
+        : undefined
+    if (text == null) {
+      previousMarks = undefined
+      chunks.push(undefined)
+      continue
+    }
+    value += text
+    if (previousMarks && isSameMarkSet(previousMarks, child.marks)) {
+      chunks[chunks.length - 1] += text
+    } else {
+      chunks.push(text)
+    }
+    previousMarks = child.marks
+  }
+  if (chunks.length === 0 || (chunks.length === 1 && chunks[0] != null)) {
+    return { value, segments: undefined }
+  }
+  return { value, segments: { value, chunks, textContent: node.textContent() } }
 }
