@@ -3,6 +3,7 @@ import { Decoration, decoratePlots, Wordgard } from 'wordgard/editor'
 import { GardState, Transaction } from 'wordgard/state'
 
 import type { ThemedToken } from '../import-chunks/pierre-highlights-chunk.ts'
+import { guardPlotRanges } from '../utils/guard-extension.ts'
 
 import { resolveCodeBlockLanguage } from './code-block-languages.ts'
 import { getCodeBlockAttrs } from './code-block-tag.ts'
@@ -85,19 +86,14 @@ function highlightCodeBlock(codeBlock: Plot): readonly DecoratedRange[] {
   }
 
   if (!highlighter.languages.has(language)) return emptyRanges
-  try {
-    return highlighter
-      .tokenize(codeBlock.textContent(), language)
-      .filter((token) => token.content.length > 0)
-      .map((token) => ({
-        from: token.offset,
-        to: token.offset + token.content.length,
-        decoration: getTokenDecoration(token),
-      }))
-  } catch (error) {
-    console.error('[meowdown] Failed to highlight a code block:', error)
-    return emptyRanges
-  }
+  return highlighter
+    .tokenize(codeBlock.textContent(), language)
+    .filter((token) => token.content.length > 0)
+    .map((token) => ({
+      from: token.offset,
+      to: token.offset + token.content.length,
+      decoration: getTokenDecoration(token),
+    }))
 }
 
 const refreshEffect = /* @__PURE__ */ Transaction.Effect.define<null>()
@@ -143,11 +139,11 @@ export function defineCodeBlockSyntaxHighlight(): GardState.Extension {
     settledField,
     decoratePlots({
       type: CodeBlock,
-      ranges: (codeBlock, add) => {
+      ranges: guardPlotRanges('highlight a code block', (codeBlock, add) => {
         for (const { from, to, decoration } of highlightCodeBlock(codeBlock)) {
           add(decoration, from, to)
         }
-      },
+      }),
       refresh: hasRefreshEffect,
     }),
     refreshPlugin.extension,

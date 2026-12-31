@@ -3,6 +3,7 @@ import { Transaction, type GardState } from 'wordgard/state'
 import type { TableMap } from 'wordgard/table'
 
 import type { EditorCommand } from '../editor/command.ts'
+import { guardExtender } from '../utils/guard-extension.ts'
 
 import type { TableColumnAlign } from './node-attrs.ts'
 import { CellAlign, HeaderCell, Table } from './schema.ts'
@@ -75,6 +76,15 @@ function findChangedTables(transaction: Transaction): Map<number, Plot> {
   return tables
 }
 
+function syncTableAlign(transaction: Transaction): Transaction.Spec | null {
+  if (!transaction.docChanged || transaction.annotation(Transaction.remote)) return null
+  const changes: ChangeSet.Change[] = []
+  for (const [tablePos, table] of findChangedTables(transaction)) {
+    changes.push(...getAlignSyncChanges(table, tablePos))
+  }
+  return changes.length > 0 ? { changes, sequential: true } : null
+}
+
 /**
  * Rendering needs the alignment on every cell, but the alignment row is the
  * semantic source (GFM alignment is a column property). Copy it to the data
@@ -82,14 +92,7 @@ function findChangedTables(transaction: Transaction): Map<number, Plot> {
  * cells inherit their column's alignment.
  */
 export function defineTableAlignSync(): GardState.Extension {
-  return Transaction.extender.of((transaction) => {
-    if (!transaction.docChanged || transaction.annotation(Transaction.remote)) return null
-    const changes: ChangeSet.Change[] = []
-    for (const [tablePos, table] of findChangedTables(transaction)) {
-      changes.push(...getAlignSyncChanges(table, tablePos))
-    }
-    return changes.length > 0 ? { changes, sequential: true } : null
-  })
+  return Transaction.extender.of(guardExtender('sync the table column alignment', syncTableAlign))
 }
 
 function getAlignmentCell(map: TableMap, column: number): number | undefined {

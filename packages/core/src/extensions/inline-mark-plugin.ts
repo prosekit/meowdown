@@ -4,6 +4,7 @@ import { Decoration, Wordgard } from 'wordgard/editor'
 import { PointSet } from 'wordgard/set'
 import { GardState, Transaction } from 'wordgard/state'
 
+import { guardFieldCreate, guardFieldUpdate } from '../utils/guard-extension.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import type { EditorConfig } from './editor-config-types.ts'
@@ -486,10 +487,39 @@ function updateInlineState(value: InlineState, transaction: Transaction): Inline
   }
 }
 
+const INLINE_FEATURE = 'parse the inline marks'
+
+function createEmptyInlineState(state: GardState): InlineState {
+  const config = getEditorConfig(state)
+  const localReferences = config.singleParagraph
+    ? emptyReferences
+    : collectReferenceDefinitions(state.doc)
+  const definitions = mergeDefinitions(localReferences, config)
+  return {
+    config,
+    localReferences,
+    definitions,
+    styledDefinitions: definitions,
+    pendingReferenceKeys: emptyReferenceKeys,
+    contents: PointSet.create<InlineContent>([]),
+    parsedRanges: [],
+    decorations: Decoration.Range.none,
+  }
+}
+
+// Every textblock keeps the marks from before the transaction.
+function mapInlineState(value: InlineState, { state, changes }: Transaction): InlineState {
+  return {
+    ...createEmptyInlineState(state),
+    contents: value.contents.map(changes),
+    decorations: value.decorations.map(changes),
+  }
+}
+
 const inlineField: GardState.Field<InlineState> = /* @__PURE__ */ GardState.Field.define({
   name: 'meowdown-inline-marks',
-  create: createInlineState,
-  update: updateInlineState,
+  create: guardFieldCreate(INLINE_FEATURE, createInlineState, createEmptyInlineState),
+  update: guardFieldUpdate(INLINE_FEATURE, updateInlineState, mapInlineState),
   provide: (field) => Decoration.Range.source.of((state) => state.field(field).decorations),
 })
 

@@ -2,6 +2,7 @@ import { Decoration, Wordgard } from 'wordgard/editor'
 import { GardState, type Transaction } from 'wordgard/state'
 
 import { SHOW_CLASS } from '../class-names.ts'
+import { guardFieldCreate, guardFieldUpdate } from '../utils/guard-extension.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import type { InlineMark } from './inline-mark.ts'
@@ -34,6 +35,12 @@ const showDecoration = /* @__PURE__ */ Decoration.Range.wrapper('span', {
   rank: 100,
   scope: 'all',
 })
+
+const REVEAL_FEATURE = 'reveal the syntax at the selection'
+
+function createEmptyRevealState(mode: MarkMode): RevealState {
+  return { mode, ranges: [], token: Symbol('mark-reveal'), decorations: Decoration.Range.none }
+}
 
 function createRevealState(state: GardState, mode: MarkMode): RevealState {
   const ranges = mode === 'show' ? [] : getRevealedPackRanges(state, mode)
@@ -79,8 +86,14 @@ function updateRevealState(prev: RevealState, transaction: Transaction): RevealS
 
 const revealField: GardState.Field<RevealState> = /* @__PURE__ */ GardState.Field.define({
   name: 'meowdown-mark-reveal',
-  create: (state) => createRevealState(state, getMarkMode(state)),
-  update: updateRevealState,
+  create: guardFieldCreate(
+    REVEAL_FEATURE,
+    (state) => createRevealState(state, getMarkMode(state)),
+    (state) => createEmptyRevealState(getMarkMode(state)),
+  ),
+  update: guardFieldUpdate(REVEAL_FEATURE, updateRevealState, ({ mode }) => {
+    return createEmptyRevealState(mode)
+  }),
   provide: (field) => Decoration.Range.source.of((state) => state.field(field).decorations),
 })
 

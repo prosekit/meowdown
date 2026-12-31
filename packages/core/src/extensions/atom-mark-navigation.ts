@@ -4,6 +4,7 @@ import { Decoration } from 'wordgard/editor'
 import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
 import { ATOM_SELECTED_CLASS } from '../class-names.ts'
+import { guardDecorations } from '../utils/guard-extension.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import { getMarkTextblockRange } from './hidden-run.ts'
@@ -242,6 +243,8 @@ export function defineAtomMarkNavigation(): GardState.Extension {
       Command.handler(deleteUnit, deleteAtom),
       Command.handler(deleteWord, deleteWordOverAtom),
     ]),
-    Decoration.Range.source.of(createSelectionDecorations),
+    Decoration.Range.source.of(
+      guardDecorations('decorate the selected units', createSelectionDecorations),
+    ),
   ]
 }

@@ -6,6 +6,7 @@ import { PENDING_REPLACEMENT_CLASS } from '../class-names.ts'
 import { markdownToDoc } from '../converters/md-to-doc.ts'
 import type { EditorCommand } from '../editor/command.ts'
 import { defineKeymap } from '../editor/keymap.ts'
+import { guardDecorations } from '../utils/guard-extension.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import { isNodeOfType } from './node-names.ts'
@@ -123,11 +124,13 @@ const pendingReplacementField: GardState.Field<PendingReplacementState> =
       return transaction.docChanged ? mapPending(value, transaction.changes) : value
     },
     provide: (field) => {
-      return Decoration.Range.source.of((state) => {
-        const { pending } = state.field(field)
-        if (!pending || pending.from >= pending.to) return Decoration.Range.none
-        return Decoration.Range.set([[pendingDecoration, pending.from, pending.to]])
-      })
+      return Decoration.Range.source.of(
+        guardDecorations('decorate the pending replacement', (state) => {
+          const { pending } = state.field(field)
+          if (!pending || pending.from >= pending.to) return Decoration.Range.none
+          return Decoration.Range.set([[pendingDecoration, pending.from, pending.to]])
+        }),
+      )
     },
   })
 

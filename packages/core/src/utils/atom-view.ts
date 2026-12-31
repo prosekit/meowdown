@@ -1,6 +1,6 @@
 import { isElementLike } from '@ocavue/utils'
 import { Decoration, Widget, Wordgard } from 'wordgard/editor'
-import { GardState } from 'wordgard/state'
+import { GardState, type Transaction } from 'wordgard/state'
 
 import { ATOM_VIEW_CLASS, ATOM_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 import { forEachTextblockChunks, getParsedRanges } from '../extensions/inline-mark-plugin.ts'
@@ -9,6 +9,7 @@ import { getChunksAround } from '../extensions/inline-query.ts'
 import type { MarkChunk } from '../extensions/mark-chunk.ts'
 import { isMarkOfType, type MarkName } from '../extensions/mark-names.ts'
 
+import { guardFieldUpdate } from './guard-extension.ts'
 import type { PositionRange } from './range.ts'
 
 /**
@@ -356,6 +357,15 @@ export function defineAtomView<Attrs extends object>(
     }
   }
 
+  const mapState = (
+    value: AtomViewState<Attrs>,
+    { changes }: Transaction,
+  ): AtomViewState<Attrs> => ({
+    previews: value.previews.map(changes),
+    wrappers: value.wrappers.map(changes),
+    updated: [],
+  })
+
   const field: GardState.Field<AtomViewState<Attrs>> = GardState.Field.define({
     name: `meowdown-atom-view-${spec.name}`,
     create: (state) => {
@@ -371,17 +381,15 @@ export function defineAtomView<Attrs extends object>(
       })
       return rebuild(empty, [{ from: 0, to, add }])
     },
-    update: (value, transaction) => {
-      const { docChanged, changes } = transaction
-      const ranges = getParsedRanges(transaction)
-      if (!docChanged && ranges.length === 0) return value
-      const mapped = {
-        previews: value.previews.map(changes),
-        wrappers: value.wrappers.map(changes),
-        updated: [],
-      }
-      return rebuild(mapped, ranges)
-    },
+    update: guardFieldUpdate(
+      `update the ${spec.name} previews`,
+      (value, transaction) => {
+        const ranges = getParsedRanges(transaction)
+        if (!transaction.docChanged && ranges.length === 0) return value
+        return rebuild(mapState(value, transaction), ranges)
+      },
+      mapState,
+    ),
     provide: (self) => [
       Decoration.Point.source.of((state) => state.field(self).previews),
       Decoration.Range.source.of((state) => state.field(self).wrappers),

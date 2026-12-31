@@ -1,6 +1,7 @@
 import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
 import { getIsComposing } from '../utils/composition.ts'
+import { guardExtender } from '../utils/guard-extension.ts'
 import { isAfterLineBreak, isBeforeLineBreak } from '../utils/line-break.ts'
 import type { PositionRange } from '../utils/range.ts'
 import { hasPointerSelectionTransaction } from '../utils/transaction.ts'
@@ -162,12 +163,5 @@ function normalizeSelection(transaction: Transaction): Transaction.Spec | null {
  * - The side of the head points at a visible character.
  */
 export function defineCaretNormalization(): GardState.Extension {
-  return Transaction.extender.of((transaction) => {
-    try {
-      return normalizeSelection(transaction)
-    } catch (error) {
-      console.error('[meowdown] failed to normalize the selection:', error)
-      return null
-    }
-  })
+  return Transaction.extender.of(guardExtender('normalize the selection', normalizeSelection))
 }

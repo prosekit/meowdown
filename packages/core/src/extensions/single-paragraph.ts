@@ -2,6 +2,7 @@ import type { Plot } from 'wordgard/doc'
 import { GardState, Transaction } from 'wordgard/state'
 
 import { docToParagraphMarkdown, paragraphMarkdownToDoc } from '../converters/paragraph.ts'
+import { guardExtender } from '../utils/guard-extension.ts'
 
 import { getEditorConfig } from './editor-config.ts'
 import { isNodeOfType } from './node-names.ts'
@@ -42,15 +43,6 @@ function flattenDocument(transaction: Transaction): Transaction.Spec | null {
  */
 export function defineSingleParagraph(): GardState.Extension {
   return GardState.prec.highest(
-    Transaction.extender.of((transaction) => {
-      // A throw here would fail the whole dispatch, and text the browser
-      // already inserted would never reach the editor state.
-      try {
-        return flattenDocument(transaction)
-      } catch (error) {
-        reportError(error)
-        return null
-      }
-    }),
+    Transaction.extender.of(guardExtender('flatten the document', flattenDocument)),
   )
 }

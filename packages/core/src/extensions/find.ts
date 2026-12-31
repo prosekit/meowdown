@@ -3,6 +3,7 @@ import { GardState, Transaction } from 'wordgard/state'
 
 import { SHOW_CLASS } from '../class-names.ts'
 import type { EditorCommand } from '../editor/command.ts'
+import { guardFieldUpdate } from '../utils/guard-extension.ts'
 import type { PositionRange } from '../utils/range.ts'
 
 import { textToLeaves } from './builders.ts'
@@ -103,7 +104,9 @@ function updateSearchState(search: SearchState, transaction: Transaction): Searc
 const searchField: GardState.Field<SearchState> = /* @__PURE__ */ GardState.Field.define({
   name: 'meowdown-search',
   create: (state) => createSearchState(new SearchQuery({ search: '' }), [], state.selection),
-  update: updateSearchState,
+  update: guardFieldUpdate('find the search matches', updateSearchState, ({ query }) => {
+    return { query, matches: [], activeIndex: -1, decorations: Decoration.Range.none }
+  }),
   provide: (field) => Decoration.Range.source.of((state) => state.field(field).decorations),
 })
 
