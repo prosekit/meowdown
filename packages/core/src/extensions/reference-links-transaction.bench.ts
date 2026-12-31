@@ -8,9 +8,9 @@
  * The scenarios reuse a warmed editor and toggle one character per sample.
  * "definition keystroke" measures the immediate source transaction without the
  * deferred dependent restyle. "definition edit and flush" also dispatches the
- * restyle meta transaction, without waiting for the 200 ms UI debounce.
+ * restyle transaction, without waiting for the 200 ms UI debounce.
  *
- * Baseline recorded 2026-07-23 with Vitest 4.1.10, Chromium, and commit
+ * Baseline of the ProseMirror engine, recorded 2026-07-23 with Vitest 4.1.10, Chromium, and commit
  * 71d05a3. Values are mean milliseconds per sample:
  *
  *   ordinary edit
@@ -39,41 +39,24 @@
  * Benchmark timings depend on hardware and system load. Compare repeated runs
  * on the same machine rather than treating these values as universal limits.
  */
-import { createTestEditor, type TestEditor } from '@prosekit/core/test'
-import type { EditorNode } from '@prosekit/pm/model'
-import type { Transaction } from '@prosekit/pm/state'
 import { test, type Bench, type BenchRegistration } from 'vitest'
+import type { Plot } from 'wordgard/doc'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
+import { findText } from '../testing/find-text.ts'
+
+import { getNodeBuilders, textToLeaves } from './builders.ts'
+import { createMeowdownEditor, type TypedEditor } from './extension.ts'
+import { flushPendingRestyle } from './inline-mark-plugin.ts'
 import { collectReferenceDefinitions } from './reference-links.ts'
 
 interface Scenario {
-  editor: TestEditor<EditorExtension>
+  editor: TypedEditor
   position: number
   next: string
 }
 
-function dispatch(editor: TestEditor<EditorExtension>, transaction: Transaction): void {
-  editor.updateState(editor.state.apply(transaction))
-}
-
-function findText(doc: EditorNode, search: string): number {
-  let found = -1
-  doc.descendants((node, position) => {
-    if (found >= 0 || !node.isText) return
-    const index = node.text?.indexOf(search) ?? -1
-    if (index >= 0) found = position + index
-  })
-  if (found < 0) throw new Error(`Text not found: ${search}`)
-  return found
-}
-
-function wakeEditor(editor: TestEditor<EditorExtension>): void {
-  dispatch(editor, editor.state.tr.setMeta('inline-marks-trigger', true))
-}
-
 function createOrdinaryEditScenario(blockCount: number, definitionCount: number): Scenario {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
+  const editor = createMeowdownEditor()
   const n = editor.nodes
   const paragraphs = Array.from({ length: blockCount }, (_, index) => {
     return n.paragraph(index === 0 ? 'plain target x' : `plain paragraph ${index}`)
@@ -81,9 +64,8 @@ function createOrdinaryEditScenario(blockCount: number, definitionCount: number)
   const definitions = Array.from({ length: definitionCount }, (_, index) => {
     return n.paragraph(`[definition-${index}]: /destination/${index}`)
   })
-  editor.set(n.doc(...paragraphs, ...definitions))
-  wakeEditor(editor)
-  return { editor, position: findText(editor.state.doc, 'x'), next: 'y' }
+  editor.setDoc(n.doc(...paragraphs, ...definitions))
+  return { editor, position: findText(editor.doc, 'x'), next: 'y' }
 }
 
 function createDefinitionEditScenario(
@@ -91,7 +73,7 @@ function createDefinitionEditScenario(
   dependentCount: number,
   definitionCount: number,
 ): Scenario {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
+  const editor = createMeowdownEditor()
   const n = editor.nodes
   const dependents = Array.from({ length: dependentCount }, (_, index) => {
     return n.paragraph(`dependent ${index} [target][definition-0]`)
@@ -102,9 +84,8 @@ function createDefinitionEditScenario(
   const definitions = Array.from({ length: definitionCount }, (_, index) => {
     return n.paragraph(`[definition-${index}]: /destination/${index}/x`)
   })
-  editor.set(n.doc(...dependents, ...ordinary, ...definitions))
-  wakeEditor(editor)
-  return { editor, position: findText(editor.state.doc, '/destination/0/x') + 15, next: 'y' }
+  editor.setDoc(n.doc(...dependents, ...ordinary, ...definitions))
+  return { editor, position: findText(editor.doc, '/destination/0/x') + 15, next: 'y' }
 }
 
 function registerScenario(
@@ -115,15 +96,11 @@ function registerScenario(
 ): BenchRegistration<string> {
   const scenario = createScenario()
   return bench(name, () => {
-    const transaction = scenario.editor.state.tr.insertText(
-      scenario.next,
-      scenario.position,
-      scenario.position + 1,
-    )
-    dispatch(scenario.editor, transaction)
-    if (flushRestyle) {
-      dispatch(scenario.editor, scenario.editor.state.tr.setMeta('inline-marks-restyle', true))
-    }
+    const { editor, position, next } = scenario
+    editor.dispatch({
+      changes: { from: position, to: position + 1, insert: textToLeaves(next) },
+    })
+    if (flushRestyle) flushPendingRestyle(editor)
     scenario.next = scenario.next === 'x' ? 'y' : 'x'
   })
 }
@@ -188,9 +165,8 @@ test('definition edit and flush', async ({ bench }) => {
   )
 })
 
-function createIndexDocument(blockCount: number, definitionCount: number): EditorNode {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
-  const n = editor.nodes
+function createIndexDocument(blockCount: number, definitionCount: number): Plot.Doc {
+  const n = getNodeBuilders()
   const paragraphs = Array.from({ length: blockCount }, (_, index) => {
     return n.paragraph(`plain paragraph ${index}`)
   })

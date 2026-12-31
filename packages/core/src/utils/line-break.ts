@@ -1,6 +1,11 @@
-import type { ResolvedPos } from '@prosekit/pm/model'
+import type { Pos } from 'wordgard/doc'
 
-export function isAfterLineBreak($pos: ResolvedPos): boolean {
-  const { parentOffset, parent } = $pos
-  return parentOffset > 0 && parent.textBetween(parentOffset - 1, parentOffset) === '\n'
+import { LineBreak } from '../extensions/schema.ts'
+
+export function isAfterLineBreak(pos: Pos): boolean {
+  return !!pos.nodeBefore?.is(LineBreak.type)
+}
+
+export function isBeforeLineBreak(pos: Pos): boolean {
+  return !!pos.nodeAfter?.is(LineBreak.type)
 }

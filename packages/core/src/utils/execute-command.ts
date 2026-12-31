@@ -1,6 +1,7 @@
-import type { Command } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
 
-export function executeCommand(view: EditorView, command: Command): boolean {
+import type { EditorCommand } from '../editor/command.ts'
+
+export function executeCommand(view: Wordgard, command: EditorCommand): boolean {
   return command(view.state, view.dispatch, view)
 }

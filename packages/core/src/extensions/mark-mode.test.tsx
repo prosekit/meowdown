@@ -1,11 +1,14 @@
 import { isFirefox } from '@meowdown/vitest/helpers'
-import { TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { undo } from 'wordgard/history'
 
+import { fromWordgardCommand } from '../editor/command.ts'
+import { traceKeySelection, traceShiftKeySelection } from '../testing/caret.ts'
 import { findText } from '../testing/find-text.ts'
-import { setupFixture, traceKeySelection, traceShiftKeySelection } from '../testing/index.ts'
+import { setupFixture } from '../testing/index.ts'
 
+import { textToLeaves } from './builders.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import type { MarkMode } from './mark-mode.ts'
 
@@ -185,9 +188,10 @@ describe('focus mode', () => {
     // left-to-right typist: the bold pack lands first and the italic pack is
     // added by a later reparse. The reveal must not depend on that history.
     fixture.set(n.doc(n.paragraph('***bold_and_italic**')))
-    fixture.view.dispatch(fixture.state.tr.insertText('*', 21))
+    fixture.view.dispatch({ changes: { from: 21, insert: textToLeaves('*') } })
     const caret = findText(fixture.doc, 'bold_and_italic') + 'bold_and_italic'.length
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, caret)))
+    fixture.view.dispatch({ selection: { anchor: caret } })
+    fixture.view.flush()
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
       <p>
@@ -516,6 +520,7 @@ describe('focus mode', () => {
         <span
           class="md-pack"
           data-key="link-inline"
+          data-slot="1"
         >
           <a
             class="md-link"
@@ -587,6 +592,7 @@ describe('focus mode', () => {
         <span
           class="md-pack"
           data-key="link-angle"
+          data-slot="1"
         >
           <span class="md-mark">
             <span class="show">
@@ -700,21 +706,29 @@ describe('focus mode', () => {
           class="md-pack"
           data-key="wikilink"
         >
-          <span class="md-wikilink-view md-atom-view">
-            <span
-              class="md-wikilink-view-preview md-atom-view-preview"
-              contenteditable="false"
-              data-testid="wikilink"
-            >
-              <span
-                class="md-wikilink-view-label"
-                contenteditable="false"
-              >
-                note
+          <span
+            class="md-wikilink-view md-atom-view"
+            data-slot="0"
+          >
+            <span class="md-wikilink">
+              <span class="md-atom-view-lead">
+                [
               </span>
-            </span>
-            <span class="md-wikilink-view-content md-atom-view-content">
-              [[note]]
+              <span
+                class="md-wikilink-view-preview md-atom-view-preview"
+                contenteditable="false"
+                data-testid="wikilink"
+              >
+                <span
+                  class="md-wikilink-view-label"
+                  contenteditable="false"
+                >
+                  note
+                </span>
+              </span>
+              <span class="md-wikilink-view-content md-atom-view-content">
+                [note]]
+              </span>
             </span>
           </span>
         </span>
@@ -761,21 +775,29 @@ describe('focus mode', () => {
           class="md-pack"
           data-key="wikilink"
         >
-          <span class="md-wikilink-view md-atom-view">
-            <span
-              class="md-wikilink-view-preview md-atom-view-preview"
-              contenteditable="false"
-              data-testid="wikilink"
-            >
-              <span
-                class="md-wikilink-view-label"
-                contenteditable="false"
-              >
-                note
+          <span
+            class="md-wikilink-view md-atom-view"
+            data-slot="0"
+          >
+            <span class="md-wikilink">
+              <span class="md-atom-view-lead">
+                [
               </span>
-            </span>
-            <span class="md-wikilink-view-content md-atom-view-content">
-              [[note]]
+              <span
+                class="md-wikilink-view-preview md-atom-view-preview"
+                contenteditable="false"
+                data-testid="wikilink"
+              >
+                <span
+                  class="md-wikilink-view-label"
+                  contenteditable="false"
+                >
+                  note
+                </span>
+              </span>
+              <span class="md-wikilink-view-content md-atom-view-content">
+                [note]]
+              </span>
             </span>
           </span>
         </span>
@@ -812,21 +834,29 @@ describe('focus mode', () => {
           class="md-pack"
           data-key="wikilink"
         >
-          <span class="md-wikilink-view md-atom-view">
-            <span
-              class="md-wikilink-view-preview md-atom-view-preview"
-              contenteditable="false"
-              data-testid="wikilink"
-            >
-              <span
-                class="md-wikilink-view-label"
-                contenteditable="false"
-              >
-                n
+          <span
+            class="md-wikilink-view md-atom-view"
+            data-slot="0"
+          >
+            <span class="md-wikilink">
+              <span class="md-atom-view-lead">
+                [
               </span>
-            </span>
-            <span class="md-wikilink-view-content md-atom-view-content">
-              [[n]]
+              <span
+                class="md-wikilink-view-preview md-atom-view-preview"
+                contenteditable="false"
+                data-testid="wikilink"
+              >
+                <span
+                  class="md-wikilink-view-label"
+                  contenteditable="false"
+                >
+                  n
+                </span>
+              </span>
+              <span class="md-wikilink-view-content md-atom-view-content">
+                [n]]
+              </span>
             </span>
           </span>
         </span>
@@ -881,6 +911,7 @@ describe('focus mode', () => {
         <span
           class="md-pack"
           data-key="link-inline"
+          data-slot="1"
         >
           <a
             class="md-link"
@@ -1112,6 +1143,7 @@ describe('focus mode', () => {
         <span
           class="md-pack"
           data-key="link-inline"
+          data-slot="1"
         >
           <a
             class="md-link"
@@ -1265,7 +1297,8 @@ describe('focus mode', () => {
     `)
 
     const twoPos = findText(fixture.doc, 'two')
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, twoPos)))
+    fixture.view.dispatch({ selection: { anchor: twoPos } })
+    fixture.view.flush()
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
       <p>
@@ -1407,21 +1440,29 @@ describe('hide mode', () => {
           class="md-pack"
           data-key="wikilink"
         >
-          <span class="md-wikilink-view md-atom-view">
-            <span
-              class="md-wikilink-view-preview md-atom-view-preview"
-              contenteditable="false"
-              data-testid="wikilink"
-            >
-              <span
-                class="md-wikilink-view-label"
-                contenteditable="false"
-              >
-                note
+          <span
+            class="md-wikilink-view md-atom-view"
+            data-slot="0"
+          >
+            <span class="md-wikilink">
+              <span class="md-atom-view-lead">
+                [
               </span>
-            </span>
-            <span class="md-wikilink-view-content md-atom-view-content">
-              [[note]]
+              <span
+                class="md-wikilink-view-preview md-atom-view-preview"
+                contenteditable="false"
+                data-testid="wikilink"
+              >
+                <span
+                  class="md-wikilink-view-label"
+                  contenteditable="false"
+                >
+                  note
+                </span>
+              </span>
+              <span class="md-wikilink-view-content md-atom-view-content">
+                [note]]
+              </span>
             </span>
           </span>
         </span>
@@ -1508,10 +1549,11 @@ describe('mark mode lifecycle', () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('hello')))
-    fixture.view.dispatch(fixture.state.tr.insertText(' world', 6))
+    fixture.view.dispatch({ changes: { from: 6, insert: textToLeaves(' world') } })
     updateEditorConfig(editor, { markMode: 'hide' })
-    expect(editor.commands.undo()).toBe(true)
-    expect(fixture.doc.textContent).toBe('hello')
+    fixture.view.flush()
+    expect(editor.exec(fromWordgardCommand(undo))).toBe(true)
+    expect(fixture.doc.textContent()).toBe('hello')
     expect(fixture.dom.getAttribute('data-mark-mode')).toBe('hide')
   })
 
@@ -1520,7 +1562,8 @@ describe('mark mode lifecycle', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('hello')))
     updateEditorConfig(editor, { markMode: 'hide' })
-    expect(editor.commands.undo()).toBe(false)
+    fixture.view.flush()
+    expect(editor.exec(fromWordgardCommand(undo))).toBe(false)
     expect(fixture.dom.getAttribute('data-mark-mode')).toBe('hide')
   })
 })

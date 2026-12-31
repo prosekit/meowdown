@@ -1,27 +1,20 @@
-import { returnNull } from '@ocavue/utils'
-import {
-  canUseRegexLookbehind,
-  defineKeymap,
-  definePlugin,
-  getMarkType,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import { defineEnterRule } from '@prosekit/extensions/enter-rule'
-import { defineInputRule } from '@prosekit/extensions/input-rule'
-import { InputRule } from '@prosekit/pm/inputrules'
-import { Plugin, PluginKey, type EditorState, type Transaction } from '@prosekit/pm/state'
+import { supportsRegexLookbehind } from '@ocavue/utils'
+import { Command, deleteUnit, enter } from 'wordgard/command'
+import { Leaf, Node } from 'wordgard/doc'
+import { InputRule } from 'wordgard/editor'
+import { GardState, Transaction } from 'wordgard/state'
 
-import type { MarkName } from './mark-names.ts'
+import { toWordgardCommand, type EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
+import { findMark, forEachChunk } from './inline-query.ts'
 
 type SubstitutionRule = [regexp: RegExp, replacement: string]
 
 const SUBSTITUTION_RULES: SubstitutionRule[] = [
   [/<-/, '←'],
   // `-->` is Markdown's HTML comment closing delimiter.
-  [new RegExp((canUseRegexLookbehind() ? '(?<!-)' : '') + '->'), '→'],
+  [new RegExp((supportsRegexLookbehind() ? '(?<!-)' : '') + '->'), '→'],
   [/\(c\)/, '©'],
   [/\(r\)/, '®'],
   [/1\/2/, '½'],
@@ -30,8 +23,13 @@ const SUBSTITUTION_RULES: SubstitutionRule[] = [
   [/<</, '«'],
   [/>>/, '»'],
   // Keep HTML comment openers and thematic-break markers literal.
-  [new RegExp((canUseRegexLookbehind() ? String.raw`(?<!<!)(?<!^(?:-[ \t]*)+)` : '') + '--'), '—'],
+  [
+    new RegExp((supportsRegexLookbehind() ? String.raw`(?<!<!)(?<!^(?:-[ \t]*)+)` : '') + '--'),
+    '—',
+  ],
 ]
+
+type SubstitutionPredicate = (state: GardState) => boolean
 
 interface SubstitutionUndoState {
   from: number
@@ -40,124 +38,147 @@ interface SubstitutionUndoState {
   after: string
 }
 
-const substitutionUndoKey = new PluginKey<SubstitutionUndoState | null>(
-  'meowdown-substitution-undo',
-)
+/**
+ * Starts tracking a fresh substitution, or stops tracking after a Backspace restore.
+ */
+const trackSubstitution = /* @__PURE__ */ Transaction.Effect.define<
+  SubstitutionUndoState | undefined
+>()
 
-function isInlineCode(state: EditorState, from: number, to: number): boolean {
-  const type = getMarkType(state.schema, 'mdCode' satisfies MarkName)
-  return state.doc.rangeHasMark(from, to, type)
+const substitutionUndoField = /* @__PURE__ */ GardState.Field.define<
+  SubstitutionUndoState | undefined
+>({
+  name: 'meowdown-substitution-undo',
+  create: () => undefined,
+  update: (previous, transaction) => {
+    for (const effect of transaction.effects) {
+      if (effect.is(trackSubstitution)) return effect.value
+    }
+    if (!previous) return undefined
+
+    // Unrelated transaction: re-map the recorded range so it still
+    // covers the replacement text in the changed document.
+    const from = transaction.changes.mapPos(previous.from, 1)
+    const to = transaction.changes.mapPos(previous.to, 1)
+    // Keep tracking only while the caret sits right after the untouched
+    // replacement; otherwise drop the state so Backspace behaves normally.
+    const selection = transaction.newSelection
+    const stillImmediatelyAfterReplacement =
+      selection.isCursor &&
+      selection.head === to &&
+      transaction.newDoc.textContent({ from, to }) === previous.after
+    if (!stillImmediatelyAfterReplacement) return undefined
+    return from === previous.from && to === previous.to ? previous : { ...previous, from, to }
+  },
+})
+
+function isInlineCode(state: GardState, from: number, to: number): boolean {
+  let found = false
+  forEachChunk(state, from, to, (_from, _to, marks) => {
+    found ||= findMark(marks, 'mdCode') != null
+  })
+  return found
 }
 
-function applySubstitution(
-  state: EditorState,
+function createSubstitution(
+  state: GardState,
   from: number,
   to: number,
   rule: SubstitutionRule,
   undoText?: string,
-): Transaction | null {
-  if (isInlineCode(state, from, to)) return null
+): Transaction.Spec | undefined {
+  if (isInlineCode(state, from, to)) return undefined
 
   const [, replacement] = rule
   const text = undoText == null ? replacement : `${replacement} `
-  const tr = state.tr.replaceWith(from, to, state.schema.text(text))
-  if (undoText != null) {
-    tr.setMeta(substitutionUndoKey, {
-      from,
-      to: from + text.length,
-      before: undoText,
-      after: text,
-    } satisfies SubstitutionUndoState)
+  return {
+    changes: { from, to, insert: [Leaf.text(text)] },
+    effects:
+      undoText == null
+        ? undefined
+        : trackSubstitution.of({ from, to: from + text.length, before: undoText, after: text }),
   }
-  return tr
 }
 
-function defineSubstitutionInputRules(enabled?: (state: EditorState) => boolean): PlainExtension {
-  return union(
-    SUBSTITUTION_RULES.map((rule) => {
-      const inputRegexp = new RegExp(String.raw`(?:${rule[0].source})\s$`)
-      return defineInputRule(
-        new InputRule(inputRegexp, (state, match, start, end) => {
-          if (enabled && !enabled(state)) return null
-          return applySubstitution(state, start, end, rule, match[0])
-        }),
-      )
-    }),
-  )
-}
-
-function defineSubstitutionUndoPlugin(): PlainExtension {
-  return definePlugin(
-    new Plugin<SubstitutionUndoState | null>({
-      key: substitutionUndoKey,
-      state: {
-        init: returnNull,
-        apply: (tr, previous) => {
-          // A meta from this extension starts tracking a fresh substitution
-          // (a state object) or stops tracking after a Backspace restore (null).
-          const meta = tr.getMeta(substitutionUndoKey) as SubstitutionUndoState | null | undefined
-          if (meta !== undefined) return meta
-          if (!previous) return null
-
-          // Unrelated transaction: re-map the recorded range so it still
-          // covers the replacement text in the changed document.
-          const from = tr.mapping.map(previous.from)
-          const to = tr.mapping.map(previous.to)
-          // Keep tracking only while the caret sits right after the untouched
-          // replacement; otherwise drop the state so Backspace behaves normally.
-          const stillImmediatelyAfterReplacement =
-            tr.selection.empty &&
-            tr.selection.from === to &&
-            tr.doc.textBetween(from, to) === previous.after
-          return stillImmediatelyAfterReplacement ? { ...previous, from, to } : null
-        },
+function defineSubstitutionInputRules(enabled?: SubstitutionPredicate): GardState.Extension {
+  return SUBSTITUTION_RULES.map((rule) => {
+    return InputRule.define({
+      expr: new RegExp(String.raw`(?:${rule[0].source})\s$`),
+      apply: (state, [match]) => {
+        if (enabled && !enabled(state)) return null
+        return createSubstitution(state, match.from.pos, match.to.pos, rule, match.text) ?? null
       },
-    }),
-  )
+    })
+  })
 }
 
-function defineSubstitutionUndoKeymap(): PlainExtension {
-  return withPriority(
-    defineKeymap({
-      Backspace: (state, dispatch) => {
-        const undo = substitutionUndoKey.getState(state)
-        if (!undo) return false
-        dispatch?.(
-          state.tr
-            .replaceWith(undo.from, undo.to, state.schema.text(undo.before))
-            .setMeta(substitutionUndoKey, null),
-        )
-        return true
-      },
-    }),
-    Priority.highest,
-  )
+const restoreSubstitution: EditorCommand = (state, dispatch) => {
+  const undo = state.field(substitutionUndoField, false)
+  if (!undo || state.readOnly) return false
+  dispatch?.({
+    changes: { from: undo.from, to: undo.to, insert: [Leaf.text(undo.before)] },
+    effects: trackSubstitution.of(undefined),
+    userEvent: 'delete.backward',
+  })
+  return true
 }
 
-function defineSubstitutionUndo(): PlainExtension {
-  return union(defineSubstitutionUndoPlugin(), defineSubstitutionUndoKeymap())
+function defineSubstitutionUndo(): GardState.Extension {
+  const restore = toWordgardCommand(restoreSubstitution)
+  return [
+    substitutionUndoField,
+    GardState.prec.highest([
+      defineKeymap({ Backspace: restoreSubstitution }),
+      // A software keyboard deletes without a Backspace key event.
+      Command.handler(deleteUnit, (view, direction) => {
+        return direction === 'backward' && restore(view, null)
+      }),
+    ]),
+  ]
 }
 
-function defineSubstitutionEnterRules(enabled?: (state: EditorState) => boolean): PlainExtension {
-  return union(
-    SUBSTITUTION_RULES.map((rule) => {
-      return defineEnterRule({
-        regex: new RegExp(`(?:${rule[0].source})$`),
-        handler: ({ state, from, to }) => {
-          return enabled && !enabled(state) ? null : applySubstitution(state, from, to, rule)
-        },
-      })
-    }),
-  )
+const ENTER_RULES: SubstitutionRule[] = SUBSTITUTION_RULES.map(([regexp, replacement]) => {
+  return [new RegExp(`(?:${regexp.source})$`), replacement]
+})
+
+// Replace the text in front of the caret, then let the next handler split the block.
+function createEnterCommand(enabled?: SubstitutionPredicate): EditorCommand {
+  return (state, dispatch, view) => {
+    if (!dispatch || !view || view.composing || state.readOnly) return false
+    if (enabled && !enabled(state)) return false
+    const { isCursor, head } = state.selection
+    const textblock = state.sel.head.textblockParent
+    if (!isCursor || !textblock || textblock.type.hasRole(Node.Role.Code)) return false
+
+    const textBefore = state.doc.textContent({ from: textblock.start, to: head })
+    for (const rule of ENTER_RULES) {
+      const match = rule[0].exec(textBefore)
+      const spec = match && createSubstitution(state, head - match[0].length, head, rule)
+      if (spec) {
+        dispatch(spec)
+        return false
+      }
+    }
+    return false
+  }
+}
+
+function defineSubstitutionEnterRules(enabled?: SubstitutionPredicate): GardState.Extension {
+  const command = createEnterCommand(enabled)
+  return [
+    defineKeymap({ Enter: command }),
+    // A software keyboard splits without an Enter key event.
+    GardState.prec.high(Command.handler(enter, toWordgardCommand(command))),
+  ]
 }
 
 /**
  * Apply the editor's automatic plain-text substitutions.
  */
-export function defineSubstitution(enabled?: (state: EditorState) => boolean): PlainExtension {
-  return union(
+export function defineSubstitution(enabled?: SubstitutionPredicate): GardState.Extension {
+  return [
     defineSubstitutionInputRules(enabled),
     defineSubstitutionUndo(),
     defineSubstitutionEnterRules(enabled),
-  )
+  ]
 }

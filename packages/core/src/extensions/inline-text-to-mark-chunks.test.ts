@@ -1,8 +1,7 @@
-import { once, noop, returnFalse, returnTrue } from '@ocavue/utils'
-import { createMarkBuilders } from '@prosekit/core'
+import { noop, returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
+import { getMarkBuilders } from './inline-mark.ts'
 import {
   inlineTextToMarkChunks,
   inlineTextToMarkChunksWithContext,
@@ -17,7 +16,6 @@ import {
   type ReferenceDefinition,
   type ReferenceDefinitions,
 } from './reference-links.ts'
-import type { TypedMarkBuilders } from './schema.ts'
 
 function formatMarkChunk([from, to, marks]: MarkChunk): [string, string] {
   const body = marks
@@ -40,11 +38,6 @@ function formatMarkChunk([from, to, marks]: MarkChunk): [string, string] {
   const head = `[${from}, ${to}]`
   return [head, body]
 }
-
-const getMarkBuilders = once((): TypedMarkBuilders => {
-  const schema = defineEditorExtension().schema!
-  return createMarkBuilders<EditorExtension>(schema)
-})
 
 function parse(
   text: string,

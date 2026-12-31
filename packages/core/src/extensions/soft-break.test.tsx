@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { undo } from 'wordgard/history'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { fromWordgardCommand } from '../editor/command.ts'
 import { findText } from '../testing/find-text.ts'
 import { setupFixture, type SetupFixtureOptions } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
@@ -60,7 +62,7 @@ describe('one press inserts a soft break', () => {
     await pressShiftEnter()
     expect(docToMarkdown(fixture.doc)).toBe('foo **ba\nr** qux\n')
     const breakPos = findText(fixture.doc, '\n')
-    expect(marksAt(fixture.doc, breakPos + 1)).toContain('mdStrong')
+    expect(marksAt(fixture.state, breakPos + 1)).toContain('mdStrong')
   })
 
   it('replaces a non-empty selection', async () => {
@@ -228,7 +230,7 @@ describe('a second press splits the block', () => {
     fixture.set(n.doc(n.paragraph('foo<a>bar')))
     await pressShiftEnter()
     await pressShiftEnter()
-    editor.commands.undo()
+    editor.exec(fromWordgardCommand(undo))
     expect(fixture.doc.eq(n.doc(n.paragraph('foobar')))).toBe(true)
   })
 })
@@ -260,13 +262,10 @@ describe('declines where markdown cannot hold a break', () => {
       n.doc(
         n.table(
           n.tableRow(
-            n.tableHeaderCell(n.paragraph(caret === 'header' ? 'a<a>b' : 'ab')),
-            n.tableHeaderCell(n.paragraph('c')),
+            n.tableHeaderCell(caret === 'header' ? 'a<a>b' : 'ab'),
+            n.tableHeaderCell('c'),
           ),
-          n.tableRow(
-            n.tableCell(n.paragraph(caret === 'body' ? 'x<a>y' : 'xy')),
-            n.tableCell(n.paragraph('2')),
-          ),
+          n.tableRow(n.tableCell(caret === 'body' ? 'x<a>y' : 'xy'), n.tableCell('2')),
         ),
       ),
     )

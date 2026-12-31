@@ -3,22 +3,23 @@ import { page } from 'vitest/browser'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
-import { defineEditorExtension } from './extension.ts'
+import { getMarkBuilders } from './inline-mark.ts'
+import { getMarkWrapper } from './inline-marks.ts'
 import { MARK_NAMES } from './mark-names.ts'
 
 describe('inline-marks', () => {
-  it('editor schema mark names match MARK_NAMES exactly', () => {
-    const schema = defineEditorExtension().schema!
-    const schemaMarkNames = Object.keys(schema.marks).sort()
-    expect(schemaMarkNames).toEqual([...MARK_NAMES].sort())
+  it('mark builder names match MARK_NAMES exactly', () => {
+    const builderNames = Object.keys(getMarkBuilders()).sort()
+    expect(builderNames).toEqual([...MARK_NAMES].sort())
   })
 
   it('ranks the pack mark outermost of all, so it wraps the whole unit', () => {
-    // mdPack must be the outer DOM wrapper, including outside an image mark view,
+    // mdPack must be the outer DOM wrapper, including outside an image unit,
     // so a reveal range can cover the entire unit.
-    const schema = defineEditorExtension().schema!
-    const order = Object.keys(schema.marks)
-    expect(order.indexOf('mdPack')).toBeLessThan(order.indexOf('mdImage'))
+    const { mdPack, mdImage } = getMarkBuilders()
+    const packRank = getMarkWrapper(mdPack.create({ key: 'image' }), 0).rank
+    const imageRank = getMarkWrapper(mdImage.create(), 0).rank
+    expect(packRank).toBeLessThan(imageRank)
   })
 })
 

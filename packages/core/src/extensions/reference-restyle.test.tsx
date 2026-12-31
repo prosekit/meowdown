@@ -1,24 +1,21 @@
-import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it, vi } from 'vitest'
+import type { GardState } from 'wordgard/state'
 
 import { findText } from '../testing/find-text.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
+import { textToLeaves } from './builders.ts'
 import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
-import { isMarkOfType } from './mark-names.ts'
+import { findMark, getMarksAfter } from './inline-query.ts'
 
-function getLinkHref(doc: EditorNode, label: string): string | undefined {
-  const position = findText(doc, label)
-  const link = doc
-    .resolve(position + 1)
-    .marks()
-    .find((mark) => isMarkOfType(mark, 'mdLinkText'))
+function getLinkHref(state: GardState, label: string): string | undefined {
+  const position = findText(state.doc, label)
+  const link = findMark(getMarksAfter(state, position), 'mdLinkText')
   return typeof link?.attrs.href === 'string' ? link.attrs.href : undefined
 }
 
 function insertText(fixture: Fixture, position: number, text: string): void {
-  const { editor } = fixture
-  editor.view.dispatch(editor.state.tr.insertText(text, position))
+  fixture.view.dispatch({ changes: { from: position, insert: textToLeaves(text) } })
 }
 
 function setupCitingDoc(citingCount: number): Fixture {
@@ -34,7 +31,7 @@ function setupCitingDoc(citingCount: number): Fixture {
 describe('deferred reference restyle', () => {
   it('resolves references synchronously on mount', () => {
     using fixture = setupCitingDoc(1)
-    expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://a.test')
+    expect(getLinkHref(fixture.state, 'alpha')).toBe('https://a.test')
   })
 
   it('keeps the previous href until the debounce flushes', async () => {
@@ -42,9 +39,9 @@ describe('deferred reference restyle', () => {
     const urlEnd = findText(fixture.doc, 'https://a.test') + 'https://a.test'.length
     insertText(fixture, urlEnd, 'x')
 
-    expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://a.test')
+    expect(getLinkHref(fixture.state, 'alpha')).toBe('https://a.test')
     await vi.waitFor(() => {
-      expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://a.testx')
+      expect(getLinkHref(fixture.state, 'alpha')).toBe('https://a.testx')
     })
   })
 
@@ -58,7 +55,7 @@ describe('deferred reference restyle', () => {
     }
 
     await vi.waitFor(() => {
-      expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://a.test' + 'x'.repeat(10))
+      expect(getLinkHref(fixture.state, 'alpha')).toBe('https://a.test' + 'x'.repeat(10))
     })
     expect(getCacheStats().parses).toBeLessThanOrEqual(17)
   })
@@ -68,7 +65,7 @@ describe('deferred reference restyle', () => {
     const urlEnd = findText(fixture.doc, 'https://a.test') + 'https://a.test'.length
     insertText(fixture, urlEnd, 'x')
     flushPendingRestyle(fixture.editor.view)
-    expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://a.testx')
+    expect(getLinkHref(fixture.state, 'alpha')).toBe('https://a.testx')
   })
 
   it('coalesces changed keys from multiple definitions', () => {
@@ -84,12 +81,12 @@ describe('deferred reference restyle', () => {
 
     insertText(fixture, findText(fixture.doc, '/alpha') + '/alpha'.length, '-new')
     insertText(fixture, findText(fixture.doc, '/beta') + '/beta'.length, '-new')
-    expect(getLinkHref(fixture.doc, 'Alpha')).toBe('/alpha')
-    expect(getLinkHref(fixture.doc, 'Beta')).toBe('/beta')
+    expect(getLinkHref(fixture.state, 'Alpha')).toBe('/alpha')
+    expect(getLinkHref(fixture.state, 'Beta')).toBe('/beta')
 
     flushPendingRestyle(fixture.editor.view)
-    expect(getLinkHref(fixture.doc, 'Alpha')).toBe('/alpha-new')
-    expect(getLinkHref(fixture.doc, 'Beta')).toBe('/beta-new')
+    expect(getLinkHref(fixture.state, 'Alpha')).toBe('/alpha-new')
+    expect(getLinkHref(fixture.state, 'Beta')).toBe('/beta-new')
   })
 
   it('defers references when a container definition appears', async () => {
@@ -97,11 +94,11 @@ describe('deferred reference restyle', () => {
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Read [alpha] here.')))
     const quote = n.blockquote(n.paragraph('[alpha]: https://late.test'))
-    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, quote))
+    editor.view.dispatch({ changes: { from: editor.doc.contentLength, insert: [quote] } })
 
-    expect(getLinkHref(fixture.doc, 'alpha')).toBeUndefined()
+    expect(getLinkHref(fixture.state, 'alpha')).toBeUndefined()
     await vi.waitFor(() => {
-      expect(getLinkHref(fixture.doc, 'alpha')).toBe('https://late.test')
+      expect(getLinkHref(fixture.state, 'alpha')).toBe('https://late.test')
     })
   })
 })

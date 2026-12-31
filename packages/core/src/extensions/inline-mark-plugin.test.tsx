@@ -1,20 +1,29 @@
-import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import type { GardState } from 'wordgard/state'
 
 import { findText } from '../testing/find-text.ts'
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
+import { replaceText } from '../testing/replace-text.ts'
 
+import { normalizeListAttrs, textToLeaves } from './builders.ts'
+import type { EditorConfig } from './editor-config-types.ts'
+import { updateEditorConfig } from './editor-config.ts'
 import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
-import { isMarkOfType } from './mark-names.ts'
+import { findMark, getMarksAfter } from './inline-query.ts'
+import { getRevealedRanges } from './mark-mode.ts'
+import { List } from './schema.ts'
 
-function getLinkHref(doc: EditorNode, label: string): string | undefined {
-  const position = findText(doc, label)
-  const link = doc
-    .resolve(position + 1)
-    .marks()
-    .find((mark) => isMarkOfType(mark, 'mdLinkText'))
+function getLinkHref(state: GardState, label: string): string | undefined {
+  const position = findText(state.doc, label)
+  const link = findMark(getMarksAfter(state, position), 'mdLinkText')
   return typeof link?.attrs.href === 'string' ? link.attrs.href : undefined
+}
+
+function setFirstListKind(fixture: Fixture, kind: 'bullet' | 'task'): void {
+  fixture.view.dispatch({
+    changes: { from: 0, to: 1, insert: [List.of(normalizeListAttrs({ kind }))] },
+  })
 }
 
 describe('inlineMarkPlugin', () => {
@@ -26,9 +35,9 @@ describe('inlineMarkPlugin', () => {
 
     const pos = findText(fixture.doc, 'bold')
     expect(pos).toBeGreaterThan(0)
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdStrong'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdPack', 'mdStrong'])
     // The `**` syntax markers carry the pack, mdStrong + mdMark.
-    expect(marksAt(fixture.doc, pos - 1)).toEqual(['mdMark', 'mdPack', 'mdStrong'])
+    expect(marksAt(fixture.state, pos - 1)).toEqual(['mdMark', 'mdPack', 'mdStrong'])
   })
 
   it('applies mdEm inside *italic*', () => {
@@ -38,7 +47,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'ital')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdEm', 'mdPack'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdEm', 'mdPack'])
   })
 
   it('applies mdCode inside `code`', () => {
@@ -48,7 +57,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'bar')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdCode', 'mdPack'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdCode', 'mdPack'])
   })
 
   it('applies mdHighlight inside ==text==', () => {
@@ -58,9 +67,9 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'hi')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdHighlight', 'mdPack'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdHighlight', 'mdPack'])
     // The `==` syntax markers carry the pack, mdHighlight + mdMark.
-    expect(marksAt(fixture.doc, pos - 1)).toEqual(['mdHighlight', 'mdMark', 'mdPack'])
+    expect(marksAt(fixture.state, pos - 1)).toEqual(['mdHighlight', 'mdMark', 'mdPack'])
   })
 
   it('applies mdMath across the whole $x$', () => {
@@ -70,15 +79,9 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'x+y')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdMath', 'mdPack'])
-    // The single-char `$` run never has an interior position, so read the
-    // marks off its text node: the pack, mdMath + mdMark.
-    const dollarNode = fixture.doc.nodeAt(pos - 1)
-    expect(dollarNode?.marks.map((mark) => mark.type.name).sort()).toEqual([
-      'mdMark',
-      'mdMath',
-      'mdPack',
-    ])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdMath', 'mdPack'])
+    // The `$` markers carry the pack, mdMath + mdMark.
+    expect(marksAt(fixture.state, pos)).toEqual(['mdMark', 'mdMath', 'mdPack'])
   })
 
   it('removes mdMath when a dollar disappears', () => {
@@ -89,9 +92,9 @@ describe('inlineMarkPlugin', () => {
 
     const dollar = findText(fixture.doc, '$')
     expect(dollar).toBeGreaterThan(0)
-    fixture.view.dispatch(fixture.state.tr.delete(dollar, dollar + 1))
+    fixture.view.dispatch({ changes: { from: dollar, to: dollar + 1 } })
     const pos = findText(fixture.doc, 'x')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual([])
+    expect(marksAt(fixture.state, pos + 1)).toEqual([])
   })
 
   it('keeps nested mdStrong inside ==**bold**==', () => {
@@ -101,7 +104,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'bold')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdHighlight', 'mdPack', 'mdPack', 'mdStrong'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdHighlight', 'mdPack', 'mdPack', 'mdStrong'])
   })
 
   it('applies mdLinkText with href attr inside [text](url)', () => {
@@ -111,10 +114,9 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'docs')
-    const $pos = fixture.doc.resolve(pos + 1)
-    const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
-    expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('http://x.test')
+    expect(findMark(getMarksAfter(fixture.state, pos), 'mdLinkText')?.attrs.href).toBe(
+      'http://x.test',
+    )
   })
 
   it('keeps a definition label literal while autolinking its URL', () => {
@@ -122,8 +124,8 @@ describe('inlineMarkPlugin', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('[doc]: https://example.com')))
 
-    expect(getLinkHref(fixture.doc, 'doc')).toBeUndefined()
-    expect(getLinkHref(fixture.doc, 'https://example.com')).toBe('https://example.com')
+    expect(getLinkHref(fixture.state, 'doc')).toBeUndefined()
+    expect(getLinkHref(fixture.state, 'https://example.com')).toBe('https://example.com')
   })
 
   it('applies mdLinkText with a derived href on a bare autolink', () => {
@@ -133,10 +135,9 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'https://example.com')
-    const $pos = fixture.doc.resolve(pos + 1)
-    const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
-    expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('https://example.com')
+    expect(findMark(getMarksAfter(fixture.state, pos), 'mdLinkText')?.attrs.href).toBe(
+      'https://example.com',
+    )
   })
 
   it('applies mdLinkText with an https href on a bare domain', () => {
@@ -146,10 +147,9 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'google.com')
-    const $pos = fixture.doc.resolve(pos + 1)
-    const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
-    expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('https://google.com')
+    expect(findMark(getMarksAfter(fixture.state, pos), 'mdLinkText')?.attrs.href).toBe(
+      'https://google.com',
+    )
   })
 
   it('leaves a bare host off the TLD list as plain text', () => {
@@ -159,7 +159,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'README.md')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual([])
+    expect(marksAt(fixture.state, pos + 1)).toEqual([])
   })
 
   it('marks `*foo*` inside headings as well', () => {
@@ -169,7 +169,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'italic')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdEm', 'mdPack'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdEm', 'mdPack'])
   })
 
   it('does NOT mark inline syntax inside code blocks', () => {
@@ -179,19 +179,18 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'not italic')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual([])
+    expect(marksAt(fixture.state, pos + 1)).toEqual([])
   })
 
-  it('does not infinitely recurse on its own appended transactions', () => {
+  it('keeps the document unchanged on an empty transaction', () => {
     using fixture = setupFixture()
     const { n } = fixture
     const doc = n.doc(n.paragraph('a **b** c'))
     fixture.set(doc)
 
-    // Waking the plugin again must NOT re-append yet another step on top.
     const before = fixture.doc
-    fixture.view.dispatch(fixture.state.tr)
-    expect(fixture.doc.toJSON()).toEqual(before.toJSON())
+    fixture.view.dispatch({})
+    expect(fixture.doc).toBe(before)
   })
 
   it('removes marks when the syntax characters disappear', () => {
@@ -203,11 +202,11 @@ describe('inlineMarkPlugin', () => {
     const stars = findText(fixture.doc, '**')
     expect(stars).toBeGreaterThan(0)
     // Delete the leading "**".
-    fixture.view.dispatch(fixture.state.tr.delete(stars, stars + 2))
+    fixture.view.dispatch({ changes: { from: stars, to: stars + 2 } })
     const text = fixture.doc.textContent
     expect(text).not.toContain('**bold**')
     const boldPos = findText(fixture.doc, 'bold')
-    expect(marksAt(fixture.doc, boldPos + 1)).toEqual([])
+    expect(marksAt(fixture.state, boldPos + 1)).toEqual([])
   })
 
   it('caches chunks per immutable paragraph node', () => {
@@ -219,11 +218,11 @@ describe('inlineMarkPlugin', () => {
       n.paragraph('pre *c* three'),
     )
     fixture.set(doc)
-    // Warm the cache for the current (already-marked) node instances.
-    fixture.view.dispatch(fixture.state.tr.setMeta('inline-marks-trigger', true))
     resetCacheStats()
     // Same node instances: every textblock cache-hits.
-    fixture.view.dispatch(fixture.state.tr.setMeta('inline-marks-trigger', true))
+    for (const label of ['*a*', '*b*', '*c*']) {
+      expect(marksAt(fixture.state, findText(fixture.doc, label) + 1)).toContain('mdEm')
+    }
     const stats = getCacheStats()
     expect(stats.hits).toBeGreaterThanOrEqual(3)
     expect(stats.parses).toBe(0)
@@ -239,10 +238,9 @@ describe('inlineMarkPlugin', () => {
     )
     fixture.set(doc)
 
-    const here = findText(fixture.doc, 'here')
     resetCacheStats()
     // Replace one character inside paragraph 2.
-    fixture.view.dispatch(fixture.state.tr.insertText('X', here, here + 1))
+    replaceText(fixture.view, 'here', 'Xere')
     const stats = getCacheStats()
     // Exactly one textblock should have been re-parsed (the edited one).
     expect(stats.parses).toBe(1)
@@ -255,7 +253,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'italic')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdEm', 'mdPack'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdEm', 'mdPack'])
   })
 
   it('applies mdTag across the whole #tag, # included', () => {
@@ -266,9 +264,9 @@ describe('inlineMarkPlugin', () => {
 
     const pos = findText(fixture.doc, '#meow')
     expect(pos).toBeGreaterThan(0)
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdTag']) // the '#'
-    expect(marksAt(fixture.doc, pos + 5)).toEqual(['mdTag']) // the 'w'
-    expect(marksAt(fixture.doc, pos)).toEqual([]) // the space before
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdTag']) // the '#'
+    expect(marksAt(fixture.state, pos + 5)).toEqual(['mdTag']) // the 'w'
+    expect(marksAt(fixture.state, pos)).toEqual([]) // the space before
   })
 
   it('marks tags inside headings', () => {
@@ -278,7 +276,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, '#tag')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdTag'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdTag'])
   })
 
   it('does NOT mark #tag inside code blocks', () => {
@@ -288,7 +286,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, '#tag')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual([])
+    expect(marksAt(fixture.state, pos + 1)).toEqual([])
   })
 
   it('applies mdWikilink across the whole [[note]]', () => {
@@ -300,9 +298,9 @@ describe('inlineMarkPlugin', () => {
     const open = findText(fixture.doc, '[[')
     const target = findText(fixture.doc, 'note')
     expect(open).toBeGreaterThan(0)
-    expect(marksAt(fixture.doc, open + 1)).toEqual(['mdPack', 'mdWikilink'])
-    expect(marksAt(fixture.doc, target + 1)).toEqual(['mdPack', 'mdWikilink'])
-    expect(marksAt(fixture.doc, open)).toEqual([]) // the space before
+    expect(marksAt(fixture.state, open + 1)).toEqual(['mdPack', 'mdWikilink'])
+    expect(marksAt(fixture.state, target + 1)).toEqual(['mdPack', 'mdWikilink'])
+    expect(marksAt(fixture.state, open)).toEqual([]) // the space before
   })
 
   it('marks wikilinks inside headings', () => {
@@ -312,7 +310,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'note')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdWikilink'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdPack', 'mdWikilink'])
   })
 
   it('does not mark [[note]] inside code blocks', () => {
@@ -322,7 +320,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'note')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual([])
+    expect(marksAt(fixture.state, pos + 1)).toEqual([])
   })
 
   it('removes mdWikilink when the closing ] is deleted', () => {
@@ -332,14 +330,14 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, 'note')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdWikilink'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdPack', 'mdWikilink'])
     // Delete one ']': "see [[note] end" is no longer a wikilink. Lezer parses
     // the inner `[note]` as a shortcut reference link, which meowdown renders
     // as plain text, so all marks disappear.
     const firstBracket = findText(fixture.doc, ']')
-    fixture.view.dispatch(fixture.state.tr.delete(firstBracket + 1, firstBracket + 2))
+    fixture.view.dispatch({ changes: { from: firstBracket + 1, to: firstBracket + 2 } })
     const after = findText(fixture.doc, 'note')
-    expect(marksAt(fixture.doc, after + 1)).toEqual([])
+    expect(marksAt(fixture.state, after + 1)).toEqual([])
   })
 
   it('removes mdTag when text is glued in front of the #', () => {
@@ -349,11 +347,11 @@ describe('inlineMarkPlugin', () => {
     fixture.set(doc)
 
     const pos = findText(fixture.doc, '#tag')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdTag'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdTag'])
     // Delete the space before the '#': "a#tag b" is no longer a tag.
-    fixture.view.dispatch(fixture.state.tr.delete(pos - 1, pos))
+    fixture.view.dispatch({ changes: { from: pos - 1, to: pos } })
     const glued = findText(fixture.doc, '#tag')
-    expect(marksAt(fixture.doc, glued + 1)).toEqual([])
+    expect(marksAt(fixture.state, glued + 1)).toEqual([])
   })
 
   it('updates only references that use the changed definition key', () => {
@@ -369,14 +367,11 @@ describe('inlineMarkPlugin', () => {
     )
 
     resetCacheStats()
-    const destination = findText(fixture.doc, '/old-alpha')
-    fixture.view.dispatch(
-      fixture.state.tr.insertText('/new-alpha', destination, destination + '/old-alpha'.length),
-    )
+    replaceText(fixture.view, '/old-alpha', '/new-alpha')
     flushPendingRestyle(fixture.view)
 
-    expect(getLinkHref(fixture.doc, 'Alpha')).toBe('/new-alpha')
-    expect(getLinkHref(fixture.doc, 'Beta')).toBe('/old-beta')
+    expect(getLinkHref(fixture.state, 'Alpha')).toBe('/new-alpha')
+    expect(getLinkHref(fixture.state, 'Beta')).toBe('/old-beta')
     expect(getCacheStats().parses).toBe(2)
   })
 
@@ -385,13 +380,12 @@ describe('inlineMarkPlugin', () => {
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('Read [Plan][doc].'), n.paragraph('[doc] /new')))
 
-    expect(getLinkHref(fixture.doc, 'Plan')).toBeUndefined()
+    expect(getLinkHref(fixture.state, 'Plan')).toBeUndefined()
 
-    const definition = findText(fixture.doc, '[doc] /new')
-    fixture.view.dispatch(fixture.state.tr.insertText(':', definition + '[doc]'.length))
+    replaceText(fixture.view, '[doc] /new', '[doc]: /new')
     flushPendingRestyle(fixture.view)
 
-    expect(getLinkHref(fixture.doc, 'Plan')).toBe('/new')
+    expect(getLinkHref(fixture.state, 'Plan')).toBe('/new')
   })
 
   it('removes reference marks when its definition disappears', () => {
@@ -400,11 +394,11 @@ describe('inlineMarkPlugin', () => {
     fixture.set(n.doc(n.paragraph('Read [Plan][doc].'), n.paragraph('[doc]: /docs')))
 
     const colon = findText(fixture.doc, ':')
-    fixture.view.dispatch(fixture.state.tr.delete(colon, colon + 1))
+    fixture.view.dispatch({ changes: { from: colon, to: colon + 1 } })
     flushPendingRestyle(fixture.view)
 
-    expect(getLinkHref(fixture.doc, 'Plan')).toBeUndefined()
-    expect(marksAt(fixture.doc, findText(fixture.doc, 'Plan') + 1)).toEqual([])
+    expect(getLinkHref(fixture.state, 'Plan')).toBeUndefined()
+    expect(marksAt(fixture.state, findText(fixture.doc, 'Plan') + 1)).toEqual([])
   })
 
   it('promotes the next duplicate after deleting the first definition', () => {
@@ -418,11 +412,11 @@ describe('inlineMarkPlugin', () => {
       ),
     )
 
-    const from = fixture.doc.child(0).nodeSize
-    const to = from + fixture.doc.child(1).nodeSize
-    fixture.view.dispatch(fixture.state.tr.delete(from, to))
+    const from = fixture.doc.content[0].length
+    const to = from + fixture.doc.content[1].length
+    fixture.view.dispatch({ changes: { from: from, to: to } })
     flushPendingRestyle(fixture.view)
-    expect(getLinkHref(fixture.doc, 'Plan')).toBe('/second')
+    expect(getLinkHref(fixture.state, 'Plan')).toBe('/second')
   })
 
   it('does not invalidate dependents when a shadowed duplicate changes', () => {
@@ -437,55 +431,39 @@ describe('inlineMarkPlugin', () => {
     )
 
     resetCacheStats()
-    const destination = findText(fixture.doc, '/second')
-    fixture.view.dispatch(
-      fixture.state.tr.insertText('/ignored', destination, destination + '/second'.length),
-    )
+    replaceText(fixture.view, '/second', '/ignored')
 
-    expect(getLinkHref(fixture.doc, 'Plan')).toBe('/first')
+    expect(getLinkHref(fixture.state, 'Plan')).toBe('/first')
     expect(getCacheStats().parses).toBe(1)
   })
 
-  it('retains a definition across an external AddMarkStep', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('[doc]: /real'), n.paragraph('Read [Doc].')))
-
-    const definition = findText(fixture.doc, '[doc]:')
-    fixture.view.dispatch(
-      fixture.state.tr.addMark(
-        definition,
-        definition + '[doc]'.length,
-        fixture.schema.marks.mdEm.create(),
-      ),
-    )
-
-    expect(getLinkHref(fixture.doc, 'Doc')).toBe('/real')
-  })
-
-  it('marks an edit that a later step in the same transaction shifts', () => {
+  it('marks an edit that another change in the same transaction shifts', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('start'), n.paragraph('end')))
 
     const end = findText(fixture.doc, 'end')
-    const tr = fixture.state.tr.insertText('**bold** ', end).insertText('x'.repeat(50), 1)
-    fixture.view.dispatch(tr)
+    fixture.view.dispatch({
+      changes: [
+        { from: 1, insert: textToLeaves('x'.repeat(50)) },
+        { from: end, insert: textToLeaves('**bold** ') },
+      ],
+    })
 
     const pos = findText(fixture.doc, 'bold')
-    expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdStrong'])
+    expect(marksAt(fixture.state, pos + 1)).toEqual(['mdPack', 'mdStrong'])
   })
 
-  it('discovers a definition after AttrStep changes its list kind', () => {
+  it('discovers a definition after its list kind changes', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(
       n.doc(n.list({ kind: 'task' }, n.paragraph('[doc]: /new')), n.paragraph('Read [Doc].')),
     )
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
+    setFirstListKind(fixture, 'bullet')
     flushPendingRestyle(fixture.view)
-    expect(getLinkHref(fixture.doc, 'Doc')).toBe('/new')
+    expect(getLinkHref(fixture.state, 'Doc')).toBe('/new')
   })
 
   it('does not reparse unchanged definitions on an unrelated edit', () => {
@@ -495,20 +473,19 @@ describe('inlineMarkPlugin', () => {
     fixture.set(n.doc(n.paragraph('[doc]: /docs'), ...ordinary))
 
     resetCacheStats()
-    const last = findText(fixture.doc, 'line 999')
-    fixture.view.dispatch(fixture.state.tr.insertText('X', last, last + 1))
+    replaceText(fixture.view, 'line 999', 'Xine 999')
 
     expect(getCacheStats().parses).toBe(1)
   })
 
   it('does no inline parsing for a selection-only transaction', () => {
     using fixture = setupFixture()
-    const { editor, n } = fixture
+    const { n } = fixture
     fixture.set(n.doc(n.paragraph('first'), n.paragraph('second')))
 
     resetCacheStats()
-    editor.commands.selectText(2)
-    expect(getCacheStats()).toEqual({ parses: 0, hits: 0 })
+    fixture.view.dispatch({ selection: { anchor: 2 } })
+    expect(getCacheStats().parses).toBe(0)
   })
 
   it('invalidates cached definition context when a list kind changes', () => {
@@ -517,14 +494,71 @@ describe('inlineMarkPlugin', () => {
     fixture.set(
       n.doc(n.list({ kind: 'bullet' }, n.paragraph('[doc]: /docs')), n.paragraph('Read [Doc].')),
     )
-    expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
+    expect(getLinkHref(fixture.state, 'Doc')).toBe('/docs')
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'task'))
+    setFirstListKind(fixture, 'task')
     flushPendingRestyle(fixture.view)
-    expect(getLinkHref(fixture.doc, 'Doc')).toBeUndefined()
+    expect(getLinkHref(fixture.state, 'Doc')).toBeUndefined()
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
+    setFirstListKind(fixture, 'bullet')
     flushPendingRestyle(fixture.view)
-    expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
+    expect(getLinkHref(fixture.state, 'Doc')).toBe('/docs')
+  })
+})
+
+describe('inline configuration changes', () => {
+  function setup(text: string, options?: EditorConfig): Fixture {
+    const fixture = setupFixture({ extensionOptions: options })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+    return fixture
+  }
+
+  it('restyles existing links when `resolveFileLink` changes', () => {
+    using fixture = setup('[a.pdf](a.pdf)')
+    expect(marksAt(fixture.state, 3)).toContain('mdLinkText')
+
+    updateEditorConfig(fixture.editor, { resolveFileLink: () => true })
+    expect(marksAt(fixture.state, 3)).toContain('mdFile')
+    expect(marksAt(fixture.state, 3)).not.toContain('mdLinkText')
+  })
+
+  it('restyles existing wikilinks when `resolveWikilink` changes', () => {
+    using fixture = setup('[[note]]')
+    const getDisplay = () => findMark(getMarksAfter(fixture.state, 3), 'mdWikilink')?.attrs.display
+    expect(getDisplay()).toBe('')
+
+    updateEditorConfig(fixture.editor, { resolveWikilink: () => ({ display: 'Title' }) })
+    expect(getDisplay()).toBe('Title')
+  })
+
+  it('restyles existing embeds when `resolveWikiEmbed` changes', () => {
+    using fixture = setup('![[cat.png]]')
+    expect(marksAt(fixture.state, 5)).not.toContain('mdImage')
+
+    updateEditorConfig(fixture.editor, {
+      resolveWikiEmbed: ({ target }) => ({ kind: 'image', src: target }),
+    })
+    expect(marksAt(fixture.state, 5)).toContain('mdImage')
+  })
+
+  it('restyles existing references when `referenceDefinitions` changes', () => {
+    using fixture = setup('Read [doc].')
+    expect(getLinkHref(fixture.state, 'doc')).toBeUndefined()
+
+    updateEditorConfig(fixture.editor, {
+      referenceDefinitions: new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]]),
+    })
+    expect(getLinkHref(fixture.state, 'doc')).toBe('/docs')
+  })
+
+  it('reveals a unit that a configuration change creates around the caret', () => {
+    using fixture = setup('Read [d<a>oc].', { markMode: 'focus' })
+    expect(getRevealedRanges(fixture.state)).toEqual([])
+
+    updateEditorConfig(fixture.editor, {
+      referenceDefinitions: new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]]),
+    })
+    expect(getRevealedRanges(fixture.state)).toEqual([{ from: 6, to: 11 }])
   })
 })
