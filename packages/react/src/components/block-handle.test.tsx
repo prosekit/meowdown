@@ -1,10 +1,10 @@
 import '../testing/index.ts'
 
 import { createRef, type Ref } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
-import { page, userEvent } from 'vitest/browser'
+import { page, userEvent, type Locator } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
@@ -17,18 +17,24 @@ const dropIndicator = page.getByTestId('drop-indicator')
 
 interface RenderOptions {
   ref?: Ref<EditorHandle>
+  markdown?: string
   blockHandle?: boolean
   readOnly?: boolean
 }
 
 // The mouse position persists across tests; park it first so a leftover
 // position over the new editor cannot open the handle.
-async function renderEditor({ ref, blockHandle, readOnly }: RenderOptions = {}) {
+async function renderEditor({
+  ref,
+  markdown = 'Alpha\n\nBravo',
+  blockHandle,
+  readOnly,
+}: RenderOptions = {}) {
   await unhover()
   return await render(
     <ProseKitEditor
       ref={ref}
-      initialMarkdown={'Alpha\n\nBravo'}
+      initialMarkdown={markdown}
       blockHandle={blockHandle}
       readOnly={readOnly}
     />,
@@ -120,5 +126,104 @@ describe('BlockHandle', () => {
     await expect.element(dropIndicator).not.toBeVisible()
     await expect.element(pmRoot.locate('p').first()).toHaveTextContent('Bravo')
     expect(ref.current?.getMarkdown()).toBe('Bravo\n\nAlpha\n')
+  })
+})
+
+describe('BlockHandle position', () => {
+  async function expectHandle(target: Locator, block: Locator, line: Locator) {
+    await hover(target)
+    await expect.element(handle).toBeVisible()
+    await vi.waitFor(() => {
+      const handleRect = handle.element().getBoundingClientRect()
+      const blockRect = block.element().getBoundingClientRect()
+      const lineElement = line.element()
+      const lineStyle = getComputedStyle(lineElement)
+      const lineTop =
+        lineElement.getBoundingClientRect().top +
+        Number.parseFloat(lineStyle.paddingTop) +
+        Number.parseFloat(lineStyle.borderTopWidth)
+      const lineCenter = lineTop + Number.parseFloat(lineStyle.lineHeight) / 2
+      expect(Math.abs(handleRect.top + handleRect.height / 2 - lineCenter)).toBeLessThan(2)
+      expect(handleRect.right).toBeLessThanOrEqual(blockRect.left)
+      expect(handleRect.right).toBeGreaterThan(blockRect.left - 12)
+    })
+  }
+
+  it('sits beside a heading', async () => {
+    await renderEditor({ markdown: '# Title\n\nBody' })
+    const heading = pmRoot.locate('h1')
+    await expectHandle(heading, heading, heading)
+  })
+
+  it('sits beside the first line of a wrapped paragraph', async () => {
+    await renderEditor({ markdown: 'wonderful '.repeat(60).trim() })
+    const paragraph = pmRoot.locate('p')
+    await expectHandle(paragraph, paragraph, paragraph)
+  })
+
+  it('sits beside a list item when hovering its text', async () => {
+    await renderEditor({ markdown: '- One\n- Two' })
+    const paragraph = pmRoot.getByText('Two')
+    await expectHandle(paragraph, pmRoot.locate('[data-list-kind]').nth(1), paragraph)
+  })
+
+  it('sits beside a nested list item', async () => {
+    await renderEditor({ markdown: '- One\n  - Two' })
+    const paragraph = pmRoot.getByText('Two')
+    await expectHandle(paragraph, pmRoot.locate('[data-list-kind]').nth(1), paragraph)
+  })
+
+  it('sits beside a blockquote when hovering its first paragraph', async () => {
+    await renderEditor({ markdown: '> One\n>\n> Two' })
+    const paragraph = pmRoot.getByText('One')
+    await expectHandle(paragraph, pmRoot.locate('blockquote'), paragraph)
+  })
+
+  it('sits beside the second paragraph of a blockquote', async () => {
+    await renderEditor({ markdown: '> One\n>\n> Two' })
+    const paragraph = pmRoot.getByText('Two')
+    await expectHandle(paragraph, paragraph, paragraph)
+  })
+
+  it('sits beside a table when hovering a body cell', async () => {
+    await renderEditor({ markdown: '| a | b |\n| --- | --- |\n| 1 | 2 |' })
+    const table = pmRoot.locate('table')
+    await expectHandle(pmRoot.locate('td').first(), table, table)
+  })
+})
+
+describe('BlockHandle scrolling', () => {
+  it('hides on scroll until the pointer moves', async () => {
+    await unhover()
+    await render(
+      <div data-testid="scroller" style={{ height: 200, overflow: 'auto' }}>
+        <ProseKitEditor initialMarkdown={'Line\n\n'.repeat(40)} />
+      </div>,
+    )
+    const scroller = page.getByTestId('scroller')
+    const position = await hover(pmRoot.getByText('Line').nth(1))
+    await expect.element(handle).toBeVisible()
+    await mouse.wheel(0, 60)
+    await vi.waitFor(() => expect(scroller.element().scrollTop).toBeGreaterThan(0))
+    await expect.element(handle).not.toBeVisible()
+    await mouse.move(position.x + 5, position.y, { steps: 3 })
+    await expect.element(handle).toBeVisible()
+  })
+})
+
+describe('BlockHandle list drop', () => {
+  it('drops a list item before another item, never as its first child', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor({ ref, markdown: '- One\n- Two\n- Three' })
+    await hover(pmRoot.getByText('Three'))
+    const start = await hover(page.getByTestId('block-handle-drag'))
+    await mouse.down()
+    await mouse.move(start.x - 5, start.y - 5)
+    const target = await hover(pmRoot.getByText('One'), { position: { x: 5, y: 5 } })
+    await mouse.move(target.x + 1, target.y)
+    await expect.element(dropIndicator).toBeVisible()
+    await mouse.up()
+    await expect.element(dropIndicator).not.toBeVisible()
+    expect(ref.current?.getMarkdown()).toBe('- Three\n- One\n- Two\n')
   })
 })
