@@ -31,7 +31,7 @@ export function EditorProvider({ editor, children }: EditorProviderProps): React
  */
 export interface UseEditorOptions {
   /**
-   * Re-render the component on every editor update.
+   * Re-render the component when the editor is mounted, unmounted, or updated.
    *
    * @default false
    */
@@ -40,6 +40,20 @@ export interface UseEditorOptions {
 
 function subscribeNothing(): VoidFunction {
   return noop
+}
+
+/**
+ * Create a function that watches the state and the mounting of the editor.
+ */
+function createEditorSubscribe(editor: TypedEditor): (notify: VoidFunction) => VoidFunction {
+  return (notify) => {
+    const stopUpdate = editor.onUpdate(notify)
+    const stopMount = editor.onMountChange(notify)
+    return () => {
+      stopUpdate()
+      stopMount()
+    }
+  }
 }
 
 /**
@@ -52,9 +66,10 @@ export function useEditor(options?: UseEditorOptions): TypedEditor {
   }
   const update = options?.update ?? false
   const subscribe = useMemo(() => {
-    return update ? (notify: VoidFunction) => editor.onUpdate(notify) : subscribeNothing
+    return update ? createEditorSubscribe(editor) : subscribeNothing
   }, [editor, update])
   useSyncExternalStore(subscribe, () => (update ? editor.state : undefined))
+  useSyncExternalStore(subscribe, () => update && editor.mounted)
   return editor
 }
 
@@ -118,15 +133,6 @@ export function useEditorDerivedValue<Value>(
   options?: EditorHookOptions,
 ): Value {
   const editor = useEditorFrom(options)
-  const subscribe = useMemo(() => {
-    return (notify: VoidFunction) => {
-      const stopUpdate = editor.onUpdate(notify)
-      const stopMount = editor.onMountChange(notify)
-      return () => {
-        stopUpdate()
-        stopMount()
-      }
-    }
-  }, [editor])
+  const subscribe = useMemo(() => createEditorSubscribe(editor), [editor])
   return useSyncExternalStore(subscribe, () => derive(editor))
 }
