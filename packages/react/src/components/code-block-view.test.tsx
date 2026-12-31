@@ -90,7 +90,9 @@ describe('code block language selector', () => {
   })
 })
 
+const pmRoot = page.locate('.ProseMirror')
 const menuButton = page.getByTestId('code-block-menu')
+const menuPopup = page.getByTestId('code-block-menu-popup')
 const menuLanguageItem = page.getByTestId('code-block-menu-language')
 const menuCopyItem = page.getByTestId('code-block-menu-copy')
 const menuDeleteItem = page.getByTestId('code-block-menu-delete')
@@ -111,9 +113,11 @@ describe('code block menu', () => {
     await userEvent.keyboard('{ControlOrMeta>}/{/ControlOrMeta}')
     await expect.element(menuLanguageItem).toBeVisible()
     await expect.element(menuCopyItem).toBeVisible()
+    await expect.element(menuPopup).toHaveFocus()
 
     await userEvent.keyboard('{Escape}')
     await expect.element(menuLanguageItem).not.toBeInTheDocument()
+    await expect.element(pmRoot).toHaveFocus()
 
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
@@ -126,6 +130,7 @@ describe('code block menu', () => {
 
     await userEvent.keyboard('{ControlOrMeta>}/{/ControlOrMeta}')
     await expect.element(menuLanguageItem).toBeVisible()
+    await expect.element(menuPopup).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     await expect.element(menuLanguageItem).toHaveAttribute('data-highlighted')
     await userEvent.keyboard('{Enter}')
@@ -139,6 +144,7 @@ describe('code block menu', () => {
 
     await expect.element(selector).toHaveTextContent('Python')
     await expect.element(search).not.toBeInTheDocument()
+    await expect.element(pmRoot).toHaveFocus()
 
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
@@ -175,6 +181,7 @@ describe('code block menu', () => {
     expect(ref.current?.getMarkdown()).toBe('Before\n\nAfter\n')
 
     // The caret lands in the next block, in a focused editor.
+    await expect.element(pmRoot).toHaveFocus()
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('Before\n\nxAfter\n')
@@ -194,6 +201,7 @@ describe('code block menu', () => {
     await menuDeleteItem.click()
 
     await expect.element(menuButton).not.toBeInTheDocument()
+    await expect.element(pmRoot).toHaveFocus()
     await userEvent.keyboard('x')
     await vi.waitFor(() => {
       expect(ref.current?.getMarkdown()).toBe('x\n')
@@ -538,7 +546,6 @@ describe('typing over code block selections', () => {
 })
 
 describe('code block spellcheck exemption', () => {
-  const pmRoot = page.locate('.ProseMirror')
   const editorPre = pmRoot.locate('pre')
 
   it('keeps the pre exempt while the editor root has spellcheck on', async () => {
