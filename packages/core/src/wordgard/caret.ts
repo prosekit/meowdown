@@ -146,7 +146,7 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
         ? nextHead
         : caretPosition(transaction.newDoc, anchor, !forward, false, options)
       if (head === nextHead && anchor === nextAnchor) return null
-      return { selection: { anchor: nextAnchor, head: nextHead } }
+      return { sequential: true, selection: { anchor: nextAnchor, head: nextHead } }
     }),
     composingRange,
     Command.handler(insertText, (editor, input) => {
