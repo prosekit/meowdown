@@ -150,3 +150,14 @@ html {
   opacity: 0;
   pointer-events: none;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-desc {
+    animation: none;
+  }
+
+  .segmented::before,
+  .segmented label {
+    transition: none;
+  }
+}
