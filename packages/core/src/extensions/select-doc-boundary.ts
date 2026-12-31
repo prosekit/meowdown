@@ -1,14 +1,16 @@
-import { defineKeymap, type PlainExtension } from '@prosekit/core'
-import { Selection, TextSelection, type Command } from '@prosekit/pm/state'
+import { GardSelection, type GardState } from 'wordgard/state'
 
-function selectDocBoundary(direction: -1 | 1, extend: boolean): Command {
+import type { EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
+
+function selectDocBoundary(direction: -1 | 1, extend: boolean): EditorCommand {
   return (state, dispatch) => {
-    const boundary = direction < 0 ? Selection.atStart(state.doc) : Selection.atEnd(state.doc)
+    const boundary = direction < 0 ? GardSelection.atStart(state) : GardSelection.atEnd(state)
     const selection = extend
-      ? TextSelection.between(state.selection.$anchor, boundary.$head)
+      ? GardSelection.range(state.selection.anchor, boundary.head, boundary.headSide)
       : boundary
-    if (!state.selection.eq(selection)) {
-      dispatch?.(state.tr.setSelection(selection).scrollIntoView())
+    if (!state.selection.eqPos(selection)) {
+      dispatch?.({ selection, scrollIntoView: true, userEvent: 'select' })
     }
     return true
   }
@@ -23,7 +25,7 @@ function selectDocBoundary(direction: -1 | 1, extend: boolean): Command {
  *
  * See also https://bugs.webkit.org/show_bug.cgi?id=108987
  */
-export function defineSelectDocBoundary(): PlainExtension {
+export function defineSelectDocBoundary(): GardState.Extension {
   return defineKeymap({
     'Mod-ArrowUp': selectDocBoundary(-1, false),
     'Mod-ArrowDown': selectDocBoundary(1, false),

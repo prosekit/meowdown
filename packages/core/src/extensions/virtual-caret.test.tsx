@@ -1,6 +1,6 @@
-import { TextSelection } from '@prosekit/pm/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
@@ -43,7 +43,7 @@ describe('virtual caret rendering', () => {
   it('hides the caret when the editor is blurred', async () => {
     using fixture = setupMode('hide', 'hello <a>world')
     await expect.element(caret).toBeVisible()
-    fixture.view.dom.blur()
+    fixture.dom.blur()
     await expect.element(caret).not.toBeVisible()
   })
 
@@ -297,14 +297,15 @@ describe('virtual caret at a line-wrapped wikilink', () => {
 })
 
 describe('virtual caret when the editor reflows', () => {
-  function caretToSelectionDistance(): number {
-    const selection = document.getSelection()
-    if (selection == null || selection.rangeCount === 0) return Infinity
-    const range = selection.getRangeAt(0).cloneRange()
-    range.collapse(true)
-    const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > 0)
-    const selectionRect = rects[rects.length - 1]
-    if (selectionRect == null) return Infinity
+  function caretToSelectionDistance(fixture: Fixture): number {
+    // The caret sits after the last character of the first paragraph.
+    const text = fixture.dom.querySelector('p')?.firstChild
+    if (!(text instanceof Text)) return Infinity
+    const range = document.createRange()
+    range.setStart(text, text.length - 1)
+    range.setEnd(text, text.length)
+    const glyphRect = range.getBoundingClientRect()
+    const selectionRect = new DOMRect(glyphRect.right, glyphRect.top, 0, glyphRect.height)
     // The caret bar is centered on the measured x and stretched around the
     // measured rect's vertical center.
     const caretRect = getCaretElement().getBoundingClientRect()
@@ -318,14 +319,14 @@ describe('virtual caret when the editor reflows', () => {
   it('repositions when text below the caret rewraps without moving the caret line', async () => {
     using fixture = setupFixture()
     const { n } = fixture
-    fixture.dom.style.width = '380px'
     fixture.set(n.doc(n.paragraph('short<a>'), n.paragraph('wrap and wrap '.repeat(30).trim())))
+    fixture.view.dom.style.width = '380px'
     fixture.view.focus()
     await expect.element(caret).toBeVisible()
-    await expect.poll(caretToSelectionDistance).toBeLessThanOrEqual(2)
+    await expect.poll(() => caretToSelectionDistance(fixture)).toBeLessThanOrEqual(2)
 
-    fixture.dom.style.width = '220px'
-    await expect.poll(caretToSelectionDistance).toBeLessThanOrEqual(2)
+    fixture.view.dom.style.width = '220px'
+    await expect.poll(() => caretToSelectionDistance(fixture)).toBeLessThanOrEqual(2)
   })
 })
 
@@ -437,6 +438,15 @@ describe('virtual caret under touch input', () => {
     await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
 
+  it('hands off to the native caret at the end of a paragraph', async () => {
+    using fixture = setupMode('hide', 'hello world<a>')
+    void fixture
+    await expect.element(caret).toBeVisible()
+    touchTheScreen()
+    await expect.element(caret).not.toBeVisible()
+    await expect.element(pmRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
+  })
+
   it('falls back to the virtual caret beside hidden syntax', async () => {
     using fixture = setupMode('hide', 'foo **bold**<a> bar')
     void fixture
@@ -499,14 +509,14 @@ describe('virtual caret glide animation', () => {
     enableMotion()
     using fixture = setupFixture()
     const { n } = fixture
-    fixture.dom.style.width = '380px'
     fixture.set(n.doc(n.paragraph('wrap and wrap '.repeat(12).trim()), n.paragraph('target<a>')))
+    fixture.view.dom.style.width = '380px'
     fixture.view.focus()
     await expect.element(caret).toBeVisible()
     const initialTransform = getCaretElement().style.transform
 
     const animateSpy = vi.spyOn(getCaretElement(), 'animate')
-    fixture.dom.style.width = '220px'
+    fixture.view.dom.style.width = '220px'
     await expect.poll(() => getCaretElement().style.transform).not.toBe(initialTransform)
     expect(animateSpy).not.toHaveBeenCalled()
   })
@@ -567,8 +577,8 @@ describe('virtual caret glide animation', () => {
     const afterTypeTransform = getCaretElement().style.transform
 
     // Move inside the second pack so it becomes the sole revealed pack.
-    const posInBar = view.state.doc.textContent.indexOf('bar') + 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posInBar)))
+    const posInBar = view.state.doc.textContent().indexOf('bar') + 1
+    view.dispatch({ selection: GardSelection.cursor(posInBar) })
     await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
     await expect.poll(() => getCaretElement().style.transform).not.toBe(afterTypeTransform)
 
@@ -647,8 +657,9 @@ function setupResizeLayout(initialWrapperWidth: number) {
   fixture.editor.mount(editorElement)
   fixture.editor.use(defineVirtualCaret(caretLayer))
 
-  const { n, view } = fixture
+  const { n } = fixture
   fixture.set(n.doc(n.paragraph('<a>Reflect Playground 4')))
+  const { view } = fixture
   view.focus()
 
   return {
@@ -666,10 +677,10 @@ describe('virtual caret layout resize', () => {
   it('repositions when fluid padding-inline changes at a fixed content-box', async () => {
     using layout = setupResizeLayout(700)
     const { wrapper, view } = layout
-    view.dom.style.boxSizing = 'border-box'
-    view.dom.style.width = '100%'
-    view.dom.style.height = '400px'
-    view.dom.style.paddingInline = 'max(32px, calc((100% - 300px) / 2))'
+    view.contentDOM.style.boxSizing = 'border-box'
+    view.contentDOM.style.width = '100%'
+    view.contentDOM.style.height = '400px'
+    view.contentDOM.style.paddingInline = 'max(32px, calc((100% - 300px) / 2))'
     await expect.element(caret).toBeVisible()
 
     // Let the initial layout settle before measuring.

@@ -1,6 +1,5 @@
-import { definePlugin } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
+import { Wordgard } from 'wordgard/editor'
 
 import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
@@ -28,7 +27,8 @@ function setLongDoc(fixture: Fixture, last: string): void {
 }
 
 function dispatchScrollIntoView(fixture: Fixture): void {
-  fixture.view.dispatch(fixture.view.state.tr.scrollIntoView())
+  fixture.view.dispatch({ scrollIntoView: true })
+  fixture.view.flush()
 }
 
 // Vertical containment within the scroller's client box (the same bounds the
@@ -127,7 +127,7 @@ describe('the default scroll path', () => {
 describe('scrollMargin', () => {
   it('keeps the configured margin below the caret', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
-    fixture.editor.use(definePlugin(new Plugin({ props: { scrollMargin: 20 } })))
+    fixture.editor.use(Wordgard.coveredMargins.of(() => ({ bottom: 15 })))
     const scroller = makeScroller()
     setLongDoc(fixture, '[[This is a backlink]]<a>')
     scroller.scrollTop = 0

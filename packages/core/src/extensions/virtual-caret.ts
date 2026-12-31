@@ -1,16 +1,14 @@
-import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
-import type { PluginView } from '@prosekit/pm/state'
-import { Plugin } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
 import { VIRTUAL_CARET_CLASS, VIRTUAL_CARET_LAYER_CLASS } from '../class-names.ts'
+import { tryCoordsAtPos } from '../utils/caret-coords.ts'
 import { CaretMotion, shouldSnapCaret } from '../utils/caret-spring.ts'
 import {
   getIsPointerSelection,
   getIsTouchInput,
   onIsTouchInputChange,
 } from '../utils/input-modality.ts'
-import { isAfterLineBreak } from '../utils/line-break.ts'
 
 import {
   findAtomCaretRect,
@@ -19,11 +17,15 @@ import {
   type CaretRect,
 } from './caret-rect.ts'
 import { getEditorConfig } from './editor-config.ts'
-import { getCaretTail, type CaretTail } from './hidden-run.ts'
+import { getCaretTail, isHiddenChar, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { getRevealToken } from './mark-mode.ts'
 
 const DATA_ATTRIBUTE = 'data-meowdown-virtual-caret'
+
+// Marks the editor element while a virtual caret is installed. `style.css` hides
+// Wordgard's own caret under it.
+const HOST_ATTRIBUTE = 'data-meowdown-virtual-caret-host'
 
 // The measured rect is the glyph box, which reads short against the airy
 // line-height; stand the caret taller around its center.
@@ -34,13 +36,22 @@ function stretchCaretRect(rect: CaretRect): CaretRect {
   return { left: rect.left, top: rect.top - extra / 2, height: rect.height + extra }
 }
 
-function measureCaretRect(
-  view: EditorView,
-  nativeRect: CaretRect | undefined,
-): CaretRect | undefined {
-  const rect = nativeRect ?? findCoordsCaretRect(view)
+function measureCaretRect(wg: Wordgard): CaretRect | undefined {
+  const rect = findCoordsCaretRect(wg)
   if (rect != null) return stretchCaretRect(rect)
-  return findAtomCaretRect(view)
+  return findAtomCaretRect(wg)
+}
+
+// Beside a hidden run the browser can place the native caret in the hidden text,
+// which has no height. At the end of a text Wordgard puts the DOM selection in
+// the parent element: the browser draws a caret there, but its range has no rect.
+function canUseNativeCaret(wg: Wordgard): boolean {
+  const { state } = wg
+  const { head } = state.selection
+  if (isHiddenChar(state, head - 1) || isHiddenChar(state, head)) return false
+  if (findNativeCaretRect(wg) != null) return true
+  if (state.sel.head.parent.node.contentLength === 0) return false
+  return (tryCoordsAtPos(wg, head, -1) ?? tryCoordsAtPos(wg, head, 1)) != null
 }
 
 interface DOMPoint {
@@ -70,49 +81,50 @@ interface CaretSnapshot {
 // contenteditable: a `contenteditable=false` element inside the content DOM
 // shifts the browser's insertion point at the document edges (Chrome inserts
 // typed text before the element instead of into the first textblock). The
-// layer must live outside `view.dom` and scroll together with the content;
+// layer must live outside the content element and scroll together with the content;
 // the caret's coordinates are re-derived from the layer's own measured rect,
 // so its exact placement is free and no positioned ancestor is required.
-class VirtualCaretView implements PluginView {
-  readonly #view: EditorView
+class VirtualCaretView implements Wordgard.Plugin.Value {
+  readonly #wg: Wordgard
   readonly #layer: HTMLElement
   readonly #caret: HTMLElement
   readonly #motion: CaretMotion
   readonly #document: Document
-  readonly #abortController = new AbortController()
+  #abortController: AbortController | undefined
   #lastCaret: CaretSnapshot | undefined
   #lastTail: CaretTail | undefined
   #repositionRequested = false
-  #frame: number | undefined
-  // The DOM selection focus that ProseMirror has seen: it either wrote it
-  // during an update or was told about it by a `selectionchange` event.
-  #settledFocus: DOMPoint
 
-  constructor(view: EditorView, layer: HTMLElement) {
-    this.#view = view
-    this.#document = view.dom.ownerDocument
+  constructor(wg: Wordgard, layer: HTMLElement) {
+    this.#wg = wg
+    this.#document = wg.contentDOM.ownerDocument
     this.#layer = layer
-    this.#layer.classList.add(VIRTUAL_CARET_LAYER_CLASS)
-    this.#caret = this.#layer.appendChild(this.#document.createElement('div'))
+    this.#caret = this.#document.createElement('div')
     this.#caret.className = VIRTUAL_CARET_CLASS
     this.#caret.dataset.testid = 'virtual-caret'
     this.#caret.hidden = true
     this.#motion = new CaretMotion(this.#caret)
-    this.#settledFocus = getDOMSelectionFocus(this.#document)
+  }
+
+  connect() {
+    const { contentDOM, dom } = this.#wg
+    this.#layer.classList.add(VIRTUAL_CARET_LAYER_CLASS)
+    this.#layer.append(this.#caret)
+    this.#abortController = new AbortController()
     const signal = this.#abortController.signal
     this.#document.addEventListener('selectionchange', this.#handleSelectionChange, { signal })
     this.#document.defaultView?.addEventListener('resize', this.#requestReposition, { signal })
     signal.addEventListener('abort', onIsTouchInputChange(this.#requestReposition))
-    view.dom.addEventListener('focus', this.#requestReposition, { signal })
-    view.dom.addEventListener('blur', this.#hideCaret, { signal })
+    contentDOM.addEventListener('focus', this.#requestReposition, { signal })
+    contentDOM.addEventListener('blur', this.#hideCaret, { signal })
     if (typeof ResizeObserver !== 'undefined') {
       const contentResizeObserver = new ResizeObserver(this.#requestReposition)
-      for (const element of new Set([view.dom, view.dom.parentElement, layer.parentElement])) {
+      for (const element of new Set([contentDOM, dom.parentElement, this.#layer.parentElement])) {
         if (element != null) contentResizeObserver.observe(element)
       }
       // `ResizeObserver.observe()` replaces any prior `box` option on the same target.
       const borderResizeObserver = new ResizeObserver(this.#requestReposition)
-      borderResizeObserver.observe(view.dom, { box: 'border-box' })
+      borderResizeObserver.observe(contentDOM, { box: 'border-box' })
       signal.addEventListener('abort', () => {
         contentResizeObserver.disconnect()
         borderResizeObserver.disconnect()
@@ -122,19 +134,19 @@ class VirtualCaretView implements PluginView {
   }
 
   update() {
-    this.#settledFocus = getDOMSelectionFocus(this.#document)
-    this.#requestReposition()
+    this.#wg.scheduleDOMRead(this.#reposition)
   }
 
-  destroy() {
-    this.#abortController.abort()
+  docUpdate() {
+    this.#wg.scheduleDOMRead(this.#reposition)
+  }
+
+  disconnect() {
+    this.#abortController?.abort()
     this.#repositionRequested = false
-    this.#cancelFrame()
-    this.#lastCaret = undefined
-    this.#motion.reset()
+    this.#hideCaret()
     this.#caret.remove()
     this.#layer.classList.remove(VIRTUAL_CARET_LAYER_CLASS)
-    this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
   }
 
   #restartBlink() {
@@ -143,29 +155,9 @@ class VirtualCaretView implements PluginView {
     }
   }
 
-  #cancelFrame() {
-    if (this.#frame == null) return
-    this.#document.defaultView?.cancelAnimationFrame(this.#frame)
-    this.#frame = undefined
-  }
-
-  #requestFrame() {
-    this.#frame ??= this.#document.defaultView?.requestAnimationFrame(this.#flushFrame)
-  }
-
-  readonly #flushFrame = (): void => {
-    this.#frame = undefined
-    this.#reposition()
-  }
-
-  // `prosemirror-view` re-appends its `selectionchange` listener after ours, so
-  // a microtask scheduled here would run with a stale `view.state`. Defer to
-  // the next frame: when ProseMirror turns the event into a transaction, its
-  // synchronous `update()` repositions first and cancels this frame.
+  // The next flush reads the DOM selection into the state before it measures.
   readonly #handleSelectionChange = (): void => {
-    this.#settledFocus = getDOMSelectionFocus(this.#document)
-    if (this.#repositionRequested || !this.#view.hasFocus()) return
-    this.#requestFrame()
+    if (this.#wg.hasFocus) this.#wg.scheduleDOMRead(this.#reposition)
   }
 
   readonly #flushReposition = (): void => {
@@ -175,52 +167,32 @@ class VirtualCaretView implements PluginView {
   }
 
   readonly #requestReposition = (): void => {
-    this.#cancelFrame()
     if (this.#repositionRequested === true) return
     this.#repositionRequested = true
 
     queueMicrotask(this.#flushReposition)
   }
 
-  #reposition(): void {
-    const view = this.#view
-    if (view.isDestroyed) return
-    if (!view.hasFocus()) {
-      this.#hideCaret()
-      return
-    }
-
-    // The DOM selection moved and its `selectionchange` event is still in
-    // flight, so `view.state` is one step behind the DOM. Drawing now would
-    // mix the new DOM position with the old state. Try again on the next
-    // frame, unless the event repositions the caret first.
-    const focus = getDOMSelectionFocus(this.#document)
-    if (!isSameDOMPoint(focus, this.#settledFocus)) {
-      this.#settledFocus = focus
-      this.#requestFrame()
-      return
-    }
-
-    const state = view.state
-    const selection = state.selection
-    const drawable = isTextSelection(selection) && selection.empty
-
+  readonly #reposition = (): void => {
+    const wg = this.#wg
+    if (!wg.connected) return
+    const { state } = wg
+    // At a block position between two blocks Wordgard draws a horizontal caret.
+    const drawable =
+      wg.hasFocus && state.selection.isCursor && state.sel.head.parent.node.inlineContent
     if (!drawable) {
       this.#hideCaret()
       return
     }
 
-    const skipNativeCaretRect = isAfterLineBreak(selection.$head)
-    const nativeRect = skipNativeCaretRect ? undefined : findNativeCaretRect(view)
-
-    // Use the native rect if it exists and the last input modality was touch.
+    // Use the native caret if it is visible and the last input modality was touch.
     // This ensures that we can render the drag magnifier on touch devices.
-    if (nativeRect && getIsTouchInput()) {
+    if (getIsTouchInput() && canUseNativeCaret(wg)) {
       this.#hideCaret()
       return
     }
 
-    const viewportRect = measureCaretRect(view, nativeRect)
+    const viewportRect = measureCaretRect(wg)
     if (viewportRect == null) {
       this.#hideCaret()
       return
@@ -236,7 +208,7 @@ class VirtualCaretView implements PluginView {
     // one x; the tail (typing affinity) tells them apart.
     const tail =
       getMarkMode(state) === 'hide' && !getIsTouchInput()
-        ? getCaretTail(state, selection.head)
+        ? getCaretTail(state, state.selection.head)
         : undefined
     this.#showCaret(rect, tail)
   }
@@ -258,11 +230,11 @@ class VirtualCaretView implements PluginView {
     this.#lastCaret = undefined
     this.#motion.reset()
     this.#caret.hidden = true
-    this.#view.dom.removeAttribute(DATA_ATTRIBUTE)
+    this.#wg.contentDOM.removeAttribute(DATA_ATTRIBUTE)
   }
 
   #shouldSnap(previous: CaretSnapshot, next: CaretSnapshot, selectionMoved: boolean): boolean {
-    if (getEditorConfig(this.#view.state).caretGlide === false) return true
+    if (getEditorConfig(this.#wg.state).caretGlide === false) return true
     if (next.revealToken !== previous.revealToken || getIsPointerSelection()) return true
     if (next.x === previous.x && next.y === previous.y) return false
     // The layout moved the caret (a reflow), not the selection.
@@ -274,19 +246,18 @@ class VirtualCaretView implements PluginView {
     const viewWindow = this.#document.defaultView
     // A transform at a fractional device pixel draws a blurred bar.
     const pixelRatio = viewWindow?.devicePixelRatio ?? 1
-    const state = this.#view.state
+    const state = this.#wg.state
     const next: CaretSnapshot = {
       x: Math.round(rect.left * pixelRatio) / pixelRatio,
       y: Math.round(rect.top * pixelRatio) / pixelRatio,
       height: rect.height,
       head: state.selection.head,
       revealToken: getRevealToken(state),
-      focus: this.#settledFocus,
+      focus: getDOMSelectionFocus(this.#document),
     }
     const previous = this.#lastCaret
-    // The DOM selection can move while the head stays: ProseMirror keeps its
-    // state during a composition, and it rewrites the DOM selection to an
-    // equivalent position without moving the caret.
+    // The DOM selection can move while the head stays, for example when Wordgard
+    // rewrites it to an equivalent position without moving the caret.
     const headMoved = previous?.head !== next.head
     const focusMoved = previous != null && !isSameDOMPoint(previous.focus, next.focus)
     const positionMoved = previous?.x !== next.x || previous.y !== next.y
@@ -301,7 +272,7 @@ class VirtualCaretView implements PluginView {
       this.#caret.style.height = `${next.height}px`
     }
     if (previous == null) {
-      this.#view.dom.setAttribute(DATA_ATTRIBUTE, '')
+      this.#wg.contentDOM.setAttribute(DATA_ATTRIBUTE, '')
     }
   }
 }
@@ -322,6 +293,9 @@ class VirtualCaretView implements PluginView {
  * it must live outside the contenteditable and scroll together with the
  * content.
  */
-export function defineVirtualCaret(layer: HTMLElement): PlainExtension {
-  return definePlugin(new Plugin({ view: (view) => new VirtualCaretView(view, layer) }))
+export function defineVirtualCaret(layer: HTMLElement): GardState.Extension {
+  return [
+    Wordgard.editorAttributes.of({ [HOST_ATTRIBUTE]: '' }),
+    Wordgard.Plugin.define((wg) => new VirtualCaretView(wg, layer)).extension,
+  ]
 }

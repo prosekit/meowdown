@@ -1,6 +1,6 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
@@ -14,8 +14,8 @@ function setup(onExitBoundary: ExitBoundaryHandler): Fixture {
 // A block node that can be wrapped in a NodeSelection.
 function makeTable(n: Fixture['n']) {
   return n.table(
-    n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-    n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+    n.tableRow(n.tableHeaderCell('a'), n.tableHeaderCell('b')),
+    n.tableRow(n.tableCell('1'), n.tableCell('2')),
   )
 }
 
@@ -90,11 +90,12 @@ describe('defineExitBoundaryHandler', () => {
   it('fires "up" only once a node-selected top block has become a gap cursor', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup(onExitBoundary)
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    const { view } = fixture
+    view.dispatch({ selection: GardSelection.node(0, fixture.doc.content[0]) })
     view.focus()
-    // First press: gapcursor moves the selection to a gap above the table. The
+    // First press: the arrow moves the selection to a gap above the table. The
     // caret is still inside the document, so the boundary handler must not fire.
     await userEvent.keyboard('{ArrowUp}')
     expect(onExitBoundary).not.toHaveBeenCalled()
@@ -108,12 +109,13 @@ describe('defineExitBoundaryHandler', () => {
   it('fires "down" only once a node-selected bottom block has become a gap cursor', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup(onExitBoundary)
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(n.doc(n.paragraph('before'), makeTable(n)))
-    const tablePos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)))
+    const { view } = fixture
+    const [before, table] = fixture.doc.content
+    view.dispatch({ selection: GardSelection.node(before.length, table) })
     view.focus()
-    // First press: gapcursor moves the selection to a gap below the table.
+    // First press: the arrow moves the selection to a gap below the table.
     await userEvent.keyboard('{ArrowDown}')
     expect(onExitBoundary).not.toHaveBeenCalled()
     // Second press: the gap cursor is at the very bottom with nothing below it.
@@ -125,9 +127,10 @@ describe('defineExitBoundaryHandler', () => {
   it('does not fire "down" for a NodeSelection with content below', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup(onExitBoundary)
-    const { n, view } = fixture
+    const { n } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    const { view } = fixture
+    view.dispatch({ selection: GardSelection.node(0, fixture.doc.content[0]) })
     view.focus()
     await userEvent.keyboard('{ArrowDown}')
     expect(onExitBoundary).not.toHaveBeenCalled()

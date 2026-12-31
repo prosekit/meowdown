@@ -161,8 +161,8 @@ describe('a click below an empty bottom line', () => {
     using fixture = setupFixture()
     const { n } = fixture
     const table = n.table(
-      n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
-      n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph())),
+      n.tableRow(n.tableHeaderCell('a'), n.tableHeaderCell('b')),
+      n.tableRow(n.tableCell('1'), n.tableCell()),
     )
     fixture.set(n.doc(table))
     await clickBelowLastBlock()

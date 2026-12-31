@@ -1,12 +1,11 @@
-import { definePlugin, isTextSelection, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
 import { tryCoordsAtPos } from '../utils/caret-coords.ts'
 
 import { measureCaretScrollRect } from './caret-rect.ts'
 
-const key = new PluginKey('meowdown-scroll-to-selection')
+const SCROLL_MARGIN_PX = 5
 
 interface Rect {
   left: number
@@ -15,31 +14,35 @@ interface Rect {
   bottom: number
 }
 
-type Sides = number | { top: number; right: number; bottom: number; left: number }
-
-// prosemirror-view scrolls to coordsAtPos(head, 1), but every position beside
-// an atom mark view measures as a dimensionless point (the outer span is
-// display: contents, the source text font-size: 0): since prosemirror-view
-// 1.42.1 the default path silently skips such rects, before that it scrolled
-// toward the origin. Take over exactly there, with the same geometry the
-// virtual caret draws.
-function handleScrollToSelection(view: EditorView): boolean {
-  const selection = view.state.selection
-  if (!isTextSelection(selection)) return false
-  if (tryCoordsAtPos(view, selection.head, 1) != null) return false
-  const caret = measureCaretScrollRect(view)
+// Wordgard scrolls to coordsAtPos(head, headSide), but every position beside an
+// atom unit or hidden syntax measures as a dimensionless point. Take over
+// exactly there, with the same geometry the virtual caret draws.
+function handleScroll(wg: Wordgard, target: { from: number; to: number }): boolean {
+  const { selection } = wg.state
+  if (target.from !== target.to || target.from !== selection.head) return false
+  if (tryCoordsAtPos(wg, selection.head, selection.headSide) != null) return false
+  const caret = measureCaretScrollRect(wg)
   if (caret == null) return false
-  const startDOM = view.domAtPos(selection.head).node
-  scrollRectIntoView(
-    view,
-    { left: caret.left, right: caret.left, top: caret.top, bottom: caret.top + caret.height },
-    startDOM,
-  )
+  scrollRectIntoView(wg, {
+    left: caret.left,
+    right: caret.left,
+    top: caret.top,
+    bottom: caret.top + caret.height,
+  })
   return true
 }
 
-function getSide(value: Sides, side: 'top' | 'right' | 'bottom' | 'left'): number {
-  return typeof value === 'number' ? value : value[side]
+function getCoveredMargins(wg: Wordgard): Rect {
+  const margins: Rect = { left: 0, right: 0, top: 0, bottom: 0 }
+  for (const source of wg.state.facet(Wordgard.coveredMargins)) {
+    const covered = source(wg)
+    if (!covered) continue
+    margins.left = Math.max(margins.left, covered.left ?? 0)
+    margins.right = Math.max(margins.right, covered.right ?? 0)
+    margins.top = Math.max(margins.top, covered.top ?? 0)
+    margins.bottom = Math.max(margins.bottom, covered.bottom ?? 0)
+  }
+  return margins
 }
 
 function parentNode(node: Node): Node | null {
@@ -72,14 +75,12 @@ function clientRect(node: HTMLElement): Rect {
   }
 }
 
-// A port of prosemirror-view's scrollRectIntoView (1.42.1), minus its
-// empty-rect guard: callers here always pass a measured rect. Honors the same
-// scrollThreshold / scrollMargin props so the takeover is invisible to them.
-function scrollRectIntoView(view: EditorView, rect: Rect, startDOM: Node): void {
-  const scrollThreshold: Sides = view.someProp('scrollThreshold') ?? 0
-  const scrollMargin: Sides = view.someProp('scrollMargin') ?? 5
-  const doc = view.dom.ownerDocument
-  for (let parent: Node | null = startDOM; parent;) {
+// A port of prosemirror-view's scrollRectIntoView (1.42.1) that honors
+// `Wordgard.coveredMargins`. Wordgard does not export its own.
+function scrollRectIntoView(wg: Wordgard, rect: Rect): void {
+  const margins = getCoveredMargins(wg)
+  const doc = wg.dom.ownerDocument
+  for (let parent: Node | null = wg.scrollDOM; parent;) {
     if (parent.nodeType !== 1) {
       parent = parentNode(parent)
       continue
@@ -89,18 +90,18 @@ function scrollRectIntoView(view: EditorView, rect: Rect, startDOM: Node): void 
     const bounding = atTop ? windowRect(doc) : clientRect(elt)
     let moveX = 0
     let moveY = 0
-    if (rect.top < bounding.top + getSide(scrollThreshold, 'top')) {
-      moveY = -(bounding.top - rect.top + getSide(scrollMargin, 'top'))
-    } else if (rect.bottom > bounding.bottom - getSide(scrollThreshold, 'bottom')) {
+    if (rect.top < bounding.top + margins.top) {
+      moveY = -(bounding.top - rect.top + margins.top + SCROLL_MARGIN_PX)
+    } else if (rect.bottom > bounding.bottom - margins.bottom) {
       moveY =
         rect.bottom - rect.top > bounding.bottom - bounding.top
-          ? rect.top + getSide(scrollMargin, 'top') - bounding.top
-          : rect.bottom - bounding.bottom + getSide(scrollMargin, 'bottom')
+          ? rect.top + margins.top + SCROLL_MARGIN_PX - bounding.top
+          : rect.bottom - bounding.bottom + margins.bottom + SCROLL_MARGIN_PX
     }
-    if (rect.left < bounding.left + getSide(scrollThreshold, 'left')) {
-      moveX = -(bounding.left - rect.left + getSide(scrollMargin, 'left'))
-    } else if (rect.right > bounding.right - getSide(scrollThreshold, 'right')) {
-      moveX = rect.right - bounding.right + getSide(scrollMargin, 'right')
+    if (rect.left < bounding.left + margins.left) {
+      moveX = -(bounding.left - rect.left + margins.left + SCROLL_MARGIN_PX)
+    } else if (rect.right > bounding.right - margins.right) {
+      moveX = rect.right - bounding.right + margins.right + SCROLL_MARGIN_PX
     }
     if (moveX || moveY) {
       if (atTop) {
@@ -128,9 +129,8 @@ function scrollRectIntoView(view: EditorView, rect: Rect, startDOM: Node): void 
 
 /**
  * Scroll to the selection when the default measurement cannot: a caret on an
- * atom mark view boundary (wikilink, image, file) has no visible box of its
- * own, so `tr.scrollIntoView()` would otherwise silently do nothing there.
+ * atom unit boundary (wikilink, image, file) has no visible box of its own.
  */
-export function defineScrollToSelection(): PlainExtension {
-  return definePlugin(new Plugin({ key, props: { handleScrollToSelection } }))
+export function defineScrollToSelection(): GardState.Extension {
+  return Wordgard.scrollHandler.of(handleScroll)
 }

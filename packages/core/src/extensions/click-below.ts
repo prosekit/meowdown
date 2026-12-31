@@ -1,45 +1,45 @@
-import { defaultBlockAt, definePlugin, type PlainExtension } from '@prosekit/core'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
-import { Plugin, PluginKey, TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Node } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, type GardState } from 'wordgard/state'
 
 import { isNodeOfType } from './node-names.ts'
-
-const clickBelowKey = new PluginKey('meowdown-click-below')
+import { Paragraph } from './schema.ts'
 
 // A plain textblock already takes the caret from a click below it.
-function acceptsCaretAtEnd(node: ProseMirrorNode): boolean {
-  return node.isTextblock && !node.type.spec.code
+function acceptsCaretAtEnd(node: Node): boolean {
+  return node.isPlot && node.isTextblock && !isNodeOfType(node, 'codeBlock')
 }
 
-function handleMouseDown(view: EditorView, event: MouseEvent): boolean {
+function handleMouseDown(event: MouseEvent, wg: Wordgard): boolean {
   // A press on any block targets that block's DOM. Only a press on the
   // editor's own box (its padding, the gaps between blocks, the space below
   // them) targets the editor element.
-  if (event.target !== view.dom) return false
-  if (event.button !== 0 || !view.editable) return false
+  if (event.target !== wg.contentDOM) return false
+  if (event.button !== 0 || !wg.state.facet(Wordgard.editable) || wg.state.readOnly) return false
 
-  const { doc } = view.state
-  const lastBlock = doc.lastChild
+  const { doc } = wg.state
+  const lastBlock = doc.content.at(-1)
   if (!lastBlock || acceptsCaretAtEnd(lastBlock)) return false
 
   // An empty bottom line, such as a fresh bullet, already takes the native caret.
-  let bottom: ProseMirrorNode | null = lastBlock
-  while (bottom && !bottom.isTextblock && !isNodeOfType(bottom, 'table')) bottom = bottom.lastChild
-  if (bottom && bottom.content.size === 0 && acceptsCaretAtEnd(bottom)) return false
+  let bottom: Node | undefined = lastBlock
+  while (bottom?.isPlot && !bottom.isTextblock && !isNodeOfType(bottom, 'table')) {
+    bottom = bottom.content.at(-1)
+  }
+  if (bottom?.isPlot && bottom.contentLength === 0 && acceptsCaretAtEnd(bottom)) return false
 
-  const lastBlockDOM = view.nodeDOM(doc.content.size - lastBlock.nodeSize)
+  const end = doc.contentLength
+  const lastBlockDOM = wg.nodeDOM(end - lastBlock.length)
   if (!(lastBlockDOM instanceof HTMLElement)) return false
   if (event.clientY <= lastBlockDOM.getBoundingClientRect().bottom) return false
 
-  const block = defaultBlockAt(doc.contentMatchAt(doc.childCount))?.createAndFill()
-  if (!block) return false
-
-  event.preventDefault()
-  const end = doc.content.size
-  const tr = view.state.tr.insert(end, block)
-  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView())
-  view.focus()
+  wg.dispatch({
+    changes: { from: end, insert: [Paragraph.create()] },
+    selection: GardSelection.cursor(end + 1),
+    scrollIntoView: true,
+    userEvent: 'input',
+  })
+  wg.focus()
   return true
 }
 
@@ -48,11 +48,6 @@ function handleMouseDown(view: EditorView, event: MouseEvent): boolean {
  * in it, when that block would otherwise keep the caret inside itself and
  * does not end in an empty line.
  */
-export function defineClickBelow(): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      key: clickBelowKey,
-      props: { handleDOMEvents: { mousedown: handleMouseDown } },
-    }),
-  )
+export function defineClickBelow(): GardState.Extension {
+  return Wordgard.domEventHandler('mousedown', handleMouseDown)
 }

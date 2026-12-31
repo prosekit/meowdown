@@ -1,11 +1,13 @@
-import { defineKeymap, Priority, withPriority, type PlainExtension } from '@prosekit/core'
-import { TextSelection, type Command } from '@prosekit/pm/state'
+import { GardSelection, GardState } from 'wordgard/state'
+
+import type { EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
 
 /**
  * Collapses a non-empty selection to a caret at its head. Leaves an empty
  * selection alone so Escape can serve whoever binds it next.
  */
-const collapseSelection: Command = (state, dispatch, view) => {
+const collapseSelection: EditorCommand = (state, dispatch, view) => {
   const { selection } = state
   if (selection.empty) {
     return false
@@ -13,7 +15,7 @@ const collapseSelection: Command = (state, dispatch, view) => {
   if (view?.composing) {
     return false
   }
-  dispatch?.(state.tr.setSelection(TextSelection.near(selection.$head)))
+  dispatch?.({ selection: GardSelection.near(state, selection.head, selection.headSide) })
   return true
 }
 
@@ -21,6 +23,6 @@ const collapseSelection: Command = (state, dispatch, view) => {
  * Binds `Escape` to collapse the selection, at low priority so an open menu
  * (autocomplete binds Escape at the highest priority) dismisses itself first.
  */
-export function defineEscapeCollapse(): PlainExtension {
-  return withPriority(defineKeymap({ Escape: collapseSelection }), Priority.low)
+export function defineEscapeCollapse(): GardState.Extension {
+  return GardState.prec.low(defineKeymap({ Escape: collapseSelection }))
 }

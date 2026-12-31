@@ -30,12 +30,19 @@ function measureCaretPoint(): { x: number; centerY: number } {
 /**
  * The client box of the single character at `index`, read from a DOM range.
  * The reference is the rendered glyph itself, so it holds whatever the engine
- * does with fonts, line boxes, and highlight spans.
+ * does with fonts, line boxes, and highlight spans. A line break is a `<br>`,
+ * which counts as one character.
  */
 function measureCharacter(root: Element, index: number): DOMRect {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ALL)
   let remaining = index
   for (let node = walker.nextNode(); node != null; node = walker.nextNode()) {
+    if (node.nodeName === 'BR') {
+      if (remaining === 0) return (node as Element).getBoundingClientRect()
+      remaining--
+      continue
+    }
+    if (node.nodeType !== Node.TEXT_NODE) continue
     const text = node as Text
     if (remaining < text.data.length) {
       const range = text.ownerDocument.createRange()
