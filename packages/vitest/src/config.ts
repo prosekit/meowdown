@@ -70,6 +70,7 @@ export function defineBrowserConfig({
       fileParallelism: false,
       browser: {
         enabled: true,
+        commands: { tap: ({ page }, x: number, y: number) => page.touchscreen.tap(x, y) },
         viewport: {
           width: 900,
           height: 600,

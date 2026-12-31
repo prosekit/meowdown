@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { commands, page, userEvent } from 'vitest/browser'
 import { Command } from 'wordgard/command'
 import { undo } from 'wordgard/history'
 
@@ -414,14 +414,25 @@ describe('virtual caret tails (hide mode)', () => {
   })
 })
 
-// Touch modality starts on the first touch pointerdown (the vitest browser
-// context has `hasTouch`, so constructing one is allowed). Under touch input
-// the native caret takes over (it carries the iOS drag magnifier);
-// `data-meowdown-virtual-caret` on the editor element is the observable
-// switch, since it gates the `caret-color: transparent` rule.
+declare module 'vitest/browser' {
+  interface BrowserCommands {
+    tap: (x: number, y: number) => Promise<void>
+  }
+}
 describe('virtual caret under touch input', () => {
-  function touchTheScreen(): void {
-    window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }))
+  async function touchTheScreen() {
+    const frame = window.frameElement
+    if (!frame) throw new Error('Missing test frame')
+    const bounds = frame.getBoundingClientRect()
+    const scale = bounds.width / window.innerWidth
+    const rect = editorRoot.element().getBoundingClientRect()
+    const x = bounds.left + (rect.left + 5) * scale
+    const y = bounds.top + (rect.top + 5) * scale
+    editorRoot.element().addEventListener('touchstart', (event) => event.preventDefault(), {
+      passive: false,
+      once: true,
+    })
+    await commands.tap(x, y)
   }
 
   it('keeps the virtual caret before any touch arrives', async () => {
@@ -434,7 +445,7 @@ describe('virtual caret under touch input', () => {
   it('hands a visible text position to the native caret', async () => {
     using fixture = setupMode('hide', 'hello <a>world')
     void fixture
-    touchTheScreen()
+    await touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
@@ -442,7 +453,7 @@ describe('virtual caret under touch input', () => {
   it('falls back to the virtual caret beside hidden syntax', async () => {
     using fixture = setupMode('hide', 'foo **bold**<a> bar')
     void fixture
-    touchTheScreen()
+    await touchTheScreen()
     await expect.element(caret).toBeVisible()
     await expect.element(editorRoot).toHaveAttribute('data-meowdown-virtual-caret')
   })
@@ -450,12 +461,12 @@ describe('virtual caret under touch input', () => {
   it('returns to the virtual caret on keyboard navigation', async () => {
     using fixture = setupMode('hide', 'hello <a>world')
     void fixture
-    touchTheScreen()
+    await touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await userEvent.keyboard('{ArrowRight}')
     await expect.element(caret).toBeVisible()
     await expect.element(editorRoot).toHaveAttribute('data-meowdown-virtual-caret')
-    touchTheScreen()
+    await touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })
@@ -464,7 +475,7 @@ describe('virtual caret under touch input', () => {
     using fixture = setupMode('hide', 'hello world')
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('he<a>llo wor<b>ld')))
-    touchTheScreen()
+    await touchTheScreen()
     await expect.element(caret).not.toBeVisible()
     await expect.element(editorRoot).not.toHaveAttribute('data-meowdown-virtual-caret')
   })

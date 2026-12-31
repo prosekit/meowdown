@@ -63,6 +63,20 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     return fixture
   }
 
+  it('commits at a hidden strong boundary after a layout refresh', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('**<a>你好**')), { markMode: 'hide' })
+    await compose('n')
+    await new Promise(requestAnimationFrame)
+    await compose('ni')
+    fixture.view.coordsAtPos(fixture.state.selection.head)
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    await commit('你')
+    expect(fixture.doc.textContent()).toBe('**你你好**')
+    await userEvent.keyboard('x')
+    expect(fixture.doc.textContent()).toBe('**你x你好**')
+  })
+
   it('keeps a leading wikilink visible while composing before it', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('<a>[[Daily journal]]')))
 

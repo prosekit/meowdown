@@ -197,6 +197,14 @@ function crossedHiddenContent(
 ) {
   const block = state.doc.resolve(from).textblockParent
   if (!block) return false
+  if (
+    options.markMode === 'hide' &&
+    input < from &&
+    getInlineRuns(block.node, options, state.doc).some(
+      (run) => isSyntax(run.mark) && run.to + block.start === input,
+    )
+  )
+    return true
   if (input === from - 1 && block.node.textContent()[from - block.start - 1] === '\n') return true
   return getInlineRuns(block.node, options, state.doc).some((run) => {
     return (
@@ -212,6 +220,19 @@ const imeAnchor = Widget.create({
   render: () => document.createTextNode(ZERO_WIDTH_SPACE),
   editable: true,
 })
+function staleCompositionSelection(transaction: Transaction) {
+  if (transaction.docChanged || transaction.annotation(Transaction.userEvent) !== 'select')
+    return false
+  const range = transaction.startState.field(composingRange)
+  return (
+    range &&
+    !range.ended &&
+    range.to === transaction.startState.selection.head &&
+    range.from === transaction.newSelection.head &&
+    transaction.newSelection.empty
+  )
+}
+
 function selectionUnchanged(transaction: Transaction) {
   const { selection, doc } = transaction.startState
   if (!selection.eq(transaction.newSelection)) return false
@@ -276,9 +297,10 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (transaction.docChanged) updateReferences(transaction)
       const selection = transaction.newSelection
       if (
-        !transaction.docChanged &&
-        !transaction.selection &&
-        !selection.eq(transaction.startState.selection)
+        staleCompositionSelection(transaction) ||
+        (!transaction.docChanged &&
+          !transaction.selection &&
+          !selection.eq(transaction.startState.selection))
       ) {
         return { sequential: true, selection: transaction.startState.selection }
       }
