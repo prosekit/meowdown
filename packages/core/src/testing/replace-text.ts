@@ -1,10 +1,14 @@
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
+
+import { textToInlineLeaves } from '../schema/index.ts'
 
 import { findText } from './find-text.ts'
 
-export function replaceText(view: EditorView, query: string, replacement: string) {
-  const from = findText(view.state.doc, query)
+export function replaceText(wg: Wordgard, query: string, replacement: string) {
+  const from = findText(wg.state.doc, query)
   if (from < 0) throw new Error(`Text "${query}" not found`)
   const to = from + query.length
-  view.dispatch(view.state.tr.insertText(replacement, from, to))
+  wg.dispatch({
+    changes: { from, to, insert: textToInlineLeaves(replacement) },
+  })
 }

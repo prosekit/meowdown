@@ -1,4 +1,4 @@
-import { TextSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -9,7 +9,7 @@ import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.
 import { isHiddenRunInterior } from './hidden-run.ts'
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 function setupMode(mode: MarkMode, text: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { markMode: mode } })
@@ -170,9 +170,7 @@ describe('hide mode caret invariants', () => {
   it('snaps a programmatic selection out of a run interior', () => {
     using fixture = setupMode('hide', 'foo **bold** <a>bar')
     const interior = findText(fixture.doc, 'bold') + 5
-    fixture.view.dispatch(
-      fixture.view.state.tr.setSelection(TextSelection.create(fixture.view.state.doc, interior)),
-    )
+    fixture.wg.dispatch({ selection: GardSelection.cursor(interior) })
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"foo **bold⎦** bar"`)
   })
 })

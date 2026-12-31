@@ -7,7 +7,7 @@ describe('getNodeBuilders', () => {
     const nodes = getNodeBuilders()
     const paragraph = nodes.paragraph('hello')
     expect(paragraph.type.name).toBe('paragraph')
-    expect(paragraph.textContent).toBe('hello')
+    expect(paragraph.textContent()).toBe('hello')
   })
 
   it('returns a memoized instance', () => {

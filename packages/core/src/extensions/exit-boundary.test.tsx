@@ -1,4 +1,4 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -92,7 +92,7 @@ describe('defineExitBoundaryHandler', () => {
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    view.dispatch({ selection: GardSelection.node(0, view.state.doc.resolve(0).nodeAfter!) })
     view.focus()
     // First press: gapcursor moves the selection to a gap above the table. The
     // caret is still inside the document, so the boundary handler must not fire.
@@ -110,8 +110,10 @@ describe('defineExitBoundaryHandler', () => {
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('before'), makeTable(n)))
-    const tablePos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, tablePos)))
+    const tablePos = view.state.doc.content[0].length
+    view.dispatch({
+      selection: GardSelection.node(tablePos, view.state.doc.resolve(tablePos).nodeAfter!),
+    })
     view.focus()
     // First press: gapcursor moves the selection to a gap below the table.
     await userEvent.keyboard('{ArrowDown}')
@@ -127,7 +129,7 @@ describe('defineExitBoundaryHandler', () => {
     using fixture = setup(onExitBoundary)
     const { n, view } = fixture
     fixture.set(n.doc(makeTable(n), n.paragraph('after')))
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    view.dispatch({ selection: GardSelection.node(0, view.state.doc.resolve(0).nodeAfter!) })
     view.focus()
     await userEvent.keyboard('{ArrowDown}')
     expect(onExitBoundary).not.toHaveBeenCalled()

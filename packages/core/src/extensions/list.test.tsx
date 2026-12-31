@@ -1,4 +1,7 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
+
+import type { MeowdownListParam } from '../schema/index.ts'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -150,7 +153,7 @@ describe('commands', () => {
     fixture.set(n.doc(n.list({ kind: 'bullet', checked: true }, n.paragraph('todo<a>'))))
 
     fixture.editor.commands.cycleCheckableList()
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    expect((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).toMatchObject({
       kind: 'task',
       marker: null,
       checked: false,
@@ -217,7 +220,7 @@ describe('commands', () => {
 
     fixture.editor.commands.cycleBulletOrderedList()
 
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    expect((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).toMatchObject({
       kind: 'bullet',
       checked: false,
     })
@@ -297,7 +300,7 @@ describe('commands', () => {
     const { n } = fixture
     fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('todo'))))
     const { view } = fixture
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    view.dispatch({ selection: GardSelection.node(0, view.state.doc.resolve(0).nodeAfter!) })
 
     fixture.editor.commands.cycleBulletOrderedList()
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
@@ -505,8 +508,11 @@ describe('keymap', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.childCount).toBe(2)
-    expect(fixture.doc.child(0).attrs).toMatchObject({ kind: 'task', marker: '+' })
+    expect(fixture.doc.content.length).toBe(2)
+    expect((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).toMatchObject({
+      kind: 'task',
+      marker: '+',
+    })
     expect(docToMarkdown(fixture.doc)).toContain('+ [ ] todo\n')
   })
 
@@ -549,7 +555,7 @@ describe('keymap', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toMatchInlineSnapshot(`"paragraph"`)
+    expect(fixture.doc.content[0].type.name).toMatchInlineSnapshot(`"paragraph"`)
   })
 
   it('Enter at the end of a collapsed bullet adds the next item below its hidden children', async () => {

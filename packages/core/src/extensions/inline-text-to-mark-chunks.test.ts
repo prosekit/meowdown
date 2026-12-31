@@ -1,8 +1,8 @@
-import { once, noop, returnFalse, returnTrue } from '@ocavue/utils'
-import { createMarkBuilders } from '@prosekit/core'
+import { noop, returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
+import { MdPack } from '../schema/index.ts'
+
 import {
   inlineTextToMarkChunks,
   inlineTextToMarkChunksWithContext,
@@ -17,34 +17,39 @@ import {
   type ReferenceDefinition,
   type ReferenceDefinitions,
 } from './reference-links.ts'
-import type { TypedMarkBuilders } from './schema.ts'
+import { getMarkBuilders } from './schema.ts'
+
+function formatAttrs(name: string, attrs: Record<string, unknown> | null): string {
+  if (!attrs || typeof attrs !== 'object') return name
+  const keys = Object.keys(attrs)
+  if (keys.length === 0) return name
+  const filtered = keys.filter((k) => attrs[k] !== '' && attrs[k] != null)
+  if (filtered.length === 0) return name
+  const attrStr = filtered
+    .map((k) => {
+      const value = attrs[k]
+      const rendered = typeof value === 'string' ? value : JSON.stringify(value)
+      return `${k}=${rendered}`
+    })
+    .join(',')
+  return `${name}(${attrStr})`
+}
 
 function formatMarkChunk([from, to, marks]: MarkChunk): [string, string] {
-  const body = marks
-    .map((mark) => {
-      const attrs = mark.attrs as Record<string, unknown>
-      const keys = Object.keys(attrs)
-      if (keys.length === 0) return mark.type.name
-      const filtered = keys.filter((k) => attrs[k] !== '' && attrs[k] != null)
-      if (filtered.length === 0) return mark.type.name
-      const attrStr = filtered
-        .map((k) => {
-          const value = attrs[k]
-          const rendered = typeof value === 'string' ? value : JSON.stringify(value)
-          return `${k}=${rendered}`
-        })
-        .join(',')
-      return `${mark.type.name}(${attrStr})`
-    })
-    .join(' + ')
+  const parts: string[] = []
+  for (const mark of marks) {
+    if (mark.type === MdPack && Array.isArray(mark.value)) {
+      for (const entry of mark.value) {
+        parts.push(formatAttrs(mark.type.name, entry as Record<string, unknown>))
+      }
+    } else {
+      parts.push(formatAttrs(mark.type.name, mark.value as Record<string, unknown> | null))
+    }
+  }
+  const body = parts.join(' + ')
   const head = `[${from}, ${to}]`
   return [head, body]
 }
-
-const getMarkBuilders = once((): TypedMarkBuilders => {
-  const schema = defineEditorExtension().schema!
-  return createMarkBuilders<EditorExtension>(schema)
-})
 
 function parse(
   text: string,
@@ -165,9 +170,9 @@ describe('emphasis and strong', () => {
     expect(parse('***foo***')).toMatchInlineSnapshot(`
       "
       [0, 1] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
-      [1, 3] mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
-      [3, 6] mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=bold,revealInFocus=true) + mdStrong
-      [6, 8] mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
+      [1, 3] mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm + mdMark
+      [3, 6] mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm
+      [6, 8] mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm + mdMark
       [8, 9] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       "
     `)
@@ -191,9 +196,9 @@ describe('emphasis and strong', () => {
       "
       [0, 2]   mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
       [2, 7]   mdPack(key=bold,revealInFocus=true) + mdStrong
-      [7, 8]   mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
-      [8, 14]  mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=italic,revealInFocus=true) + mdEm
-      [14, 15] mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
+      [7, 8]   mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm + mdMark
+      [8, 14]  mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm
+      [14, 15] mdPack(key=bold,revealInFocus=true) + mdPack(key=italic,revealInFocus=true) + mdStrong + mdEm + mdMark
       [15, 20] mdPack(key=bold,revealInFocus=true) + mdStrong
       [20, 22] mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
       "
@@ -290,9 +295,9 @@ describe('math', () => {
     expect(parse('**$x$**')).toMatchInlineSnapshot(`
       "
       [0, 2] mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
-      [2, 3] mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x) + mdMark
-      [3, 4] mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x)
-      [4, 5] mdPack(key=bold,revealInFocus=true) + mdStrong + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x) + mdMark
+      [2, 3] mdPack(key=bold,revealInFocus=true) + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x) + mdStrong + mdMark
+      [3, 4] mdPack(key=bold,revealInFocus=true) + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x) + mdStrong
+      [4, 5] mdPack(key=bold,revealInFocus=true) + mdPack(key=math,revealInFocus=true,revealInHide=true) + mdMath(formula=x) + mdStrong + mdMark
       [5, 7] mdPack(key=bold,revealInFocus=true) + mdStrong + mdMark
       "
     `)
@@ -328,11 +333,11 @@ describe('link', () => {
       [2, 4]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
       [4, 5]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkUri
       [5, 6]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
-      [6, 7]   mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkText(href=x) + mdMark
-      [7, 8]   mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkText(href=x)
-      [8, 10]  mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdMark
-      [10, 11] mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkUri
-      [11, 12] mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdMark
+      [6, 7]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true,slot=1) + mdLinkText(href=x) + mdMark
+      [7, 8]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true,slot=1) + mdLinkText(href=x)
+      [8, 10]  mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true,slot=1) + mdMark
+      [10, 11] mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true,slot=1) + mdLinkUri
+      [11, 12] mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true,slot=1) + mdMark
       "
     `)
   })
@@ -693,7 +698,7 @@ describe('image', () => {
     const image = chunks
       .flatMap(([, , marks]) => marks)
       .find((mark) => isMarkOfType(mark, 'mdImage'))
-    expect(image?.attrs.snapshot).toEqual(snapshot)
+    expect((image?.value as { snapshot?: unknown } | undefined)?.snapshot).toEqual(snapshot)
     expect(chunks.at(-1)?.[1]).toBe(text.length)
   })
 
@@ -701,7 +706,7 @@ describe('image', () => {
     expect(parse('[![a](u)<!-- {"width":320} -->](/target)')).toMatchInlineSnapshot(`
       "
       [0, 1]   mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkText(href=/target) + mdMark
-      [1, 30]  mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkText(href=/target) + mdPack(key=image) + mdImage(src=u,alt=a,width=320)
+      [1, 30]  mdPack(key=image) + mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdImage(src=u,alt=a,width=320) + mdLinkText(href=/target)
       [30, 32] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
       [32, 39] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkUri
       [39, 40] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
@@ -720,14 +725,14 @@ describe('image', () => {
   it('folds a stacked run of size comments inside a link label', () => {
     expect(parse('[![a](u)<!-- {"width":100} --><!-- {"width":320} -->](/target)'))
       .toMatchInlineSnapshot(`
-      "
-      [0, 1]   mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkText(href=/target) + mdMark
-      [1, 52]  mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkText(href=/target) + mdPack(key=image) + mdImage(src=u,alt=a,width=100)
-      [52, 54] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
-      [54, 61] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkUri
-      [61, 62] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
-      "
-    `)
+        "
+        [0, 1]   mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkText(href=/target) + mdMark
+        [1, 52]  mdPack(key=image) + mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdImage(src=u,alt=a,width=100) + mdLinkText(href=/target)
+        [52, 54] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
+        [54, 61] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdLinkUri
+        [61, 62] mdPack(key=link-inline,data={"href":"/target","title":""},revealInFocus=true) + mdMark
+        "
+      `)
   })
 
   it('stops the fold at a non-metadata comment', () => {
@@ -927,7 +932,7 @@ describe('autolink', () => {
     expect(parse('*https://example.com*')).toMatchInlineSnapshot(`
       "
       [0, 1]   mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
-      [1, 20]  mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=link-bare,data={"href":"https://example.com"}) + mdLinkText(href=https://example.com)
+      [1, 20]  mdPack(key=italic,revealInFocus=true) + mdPack(key=link-bare,data={"href":"https://example.com"}) + mdLinkText(href=https://example.com) + mdEm
       [20, 21] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       "
     `)
@@ -1132,7 +1137,7 @@ describe('tag', () => {
       "
       [0, 1]  mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       [1, 3]  mdPack(key=italic,revealInFocus=true) + mdEm
-      [3, 7]  mdPack(key=italic,revealInFocus=true) + mdEm + mdTag
+      [3, 7]  mdPack(key=italic,revealInFocus=true) + mdTag + mdEm
       [7, 9]  mdPack(key=italic,revealInFocus=true) + mdEm
       [9, 10] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       "
@@ -1144,7 +1149,7 @@ describe('tag', () => {
       "
       [0, 1]   mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdLinkText(href=http://x) + mdMark
       [1, 5]   mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdLinkText(href=http://x)
-      [5, 9]   mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdLinkText(href=http://x) + mdTag
+      [5, 9]   mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdTag + mdLinkText(href=http://x)
       [9, 11]  mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdMark
       [11, 19] mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdLinkUri
       [19, 20] mdPack(key=link-inline,data={"href":"http://x","title":""},revealInFocus=true) + mdMark
@@ -1223,7 +1228,7 @@ describe('wikilink', () => {
       "
       [0, 1]   mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       [1, 3]   mdPack(key=italic,revealInFocus=true) + mdEm
-      [3, 8]   mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=wikilink) + mdWikilink(target=n)
+      [3, 8]   mdPack(key=italic,revealInFocus=true) + mdPack(key=wikilink) + mdWikilink(target=n) + mdEm
       [8, 10]  mdPack(key=italic,revealInFocus=true) + mdEm
       [10, 11] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
       "
@@ -1235,7 +1240,7 @@ describe('wikilink', () => {
       "
       [0, 1]   mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdLinkText(href=http://y) + mdMark
       [1, 5]   mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdLinkText(href=http://y)
-      [5, 10]  mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdLinkText(href=http://y) + mdPack(key=wikilink) + mdWikilink(target=x)
+      [5, 10]  mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdPack(key=wikilink) + mdWikilink(target=x) + mdLinkText(href=http://y)
       [10, 12] mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdMark
       [12, 20] mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdLinkUri
       [20, 21] mdPack(key=link-inline,data={"href":"http://y","title":""},revealInFocus=true) + mdMark
@@ -1358,7 +1363,7 @@ describe('file link', () => {
       .toMatchInlineSnapshot(`
         "
         [0, 1]   mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
-        [1, 32]  mdPack(key=italic,revealInFocus=true) + mdEm + mdPack(key=file) + mdFile(href=assets/report.pdf,name=report.pdf)
+        [1, 32]  mdPack(key=file) + mdPack(key=italic,revealInFocus=true) + mdFile(href=assets/report.pdf,name=report.pdf) + mdEm
         [32, 33] mdPack(key=italic,revealInFocus=true) + mdEm + mdMark
         "
       `)

@@ -29,7 +29,7 @@ interface RevealState {
 
 const showDecoration = Decoration.Range.wrapper('span', {
   attributes: { class: SHOW_CLASS },
-  rank: 5,
+  rank: 95,
 })
 
 let activeRevealField: GardState.Field<RevealState> | undefined

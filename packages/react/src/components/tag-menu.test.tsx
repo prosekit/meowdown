@@ -9,7 +9,7 @@ import { MarkdownEditor } from './editor.tsx'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle, TagItem } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const menu = page.getByTestId('tag-menu')
 
 const TAGS: TagItem[] = [

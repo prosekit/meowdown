@@ -1,41 +1,48 @@
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
-import { pasteHTML, pasteText } from '@prosekit/core/test'
-import type { EditorNode } from '@prosekit/pm/model'
-import { TextSelection } from '@prosekit/pm/state'
 import { formatHTML } from 'diffable-html-snapshot'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { Slice, type Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
+import {
+  pasteHTML,
+  pasteText,
+  resolveWikilinkAlias,
+  setupFixture,
+  type Fixture,
+} from '../testing/index.ts'
 
-import { headingClipboardDOM, paragraphClipboardDOM } from './clipboard.ts'
+import { serializeClipboardSlice } from './clipboard.ts'
+import { getMarkMode } from './mark-mode-config.ts'
 import type { MarkMode } from './mark-mode.ts'
-import { isNodeOfType } from './node-names.ts'
 
 /**
- * The clipboard HTML of the whole document as a closed slice: the shape a
- * block copy (e.g. a block handle drag) produces, where `transformCopied`
- * (`unwrapListSlice`) does not fire.
+ * The clipboard HTML of the whole document as a closed slice.
  */
 function captureClipboardHTML(fixture: Fixture, markdown: string): string {
-  const { editor, view } = fixture
-  fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
-  const doc = view.state.doc
-  return view.serializeForClipboard(doc.slice(0, doc.content.size)).dom.innerHTML
+  const { schema, wg } = fixture
+  fixture.set(markdownToDoc(markdown, { schema }))
+  const doc = wg.state.doc
+  return serializeClipboardSlice(schema, Slice.get(doc, 0, doc.length), getMarkMode(wg.state)).html
 }
 
 /**
- * The clipboard HTML of a select-all text selection, `transformCopied` included.
+ * The clipboard HTML of a select-all text selection.
  */
 function captureSelectionHTML(fixture: Fixture, markdown: string): string {
-  const { editor, view } = fixture
-  fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
-  const doc = view.state.doc
-  const selection = TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size))
-  view.dispatch(view.state.tr.setSelection(selection))
-  return view.serializeForClipboard(view.state.selection.content()).dom.innerHTML
+  const { schema, wg } = fixture
+  fixture.set(markdownToDoc(markdown, { schema }))
+  const doc = wg.state.doc
+  const selection = GardSelection.range(0, doc.length)
+  wg.dispatch({ selection })
+  return serializeClipboardSlice(
+    schema,
+    wg.state.selection.toSlice(wg.state.doc),
+    getMarkMode(wg.state),
+  ).html
 }
 
 function pasteIntoEmptyDoc(html: string): string {
@@ -323,15 +330,16 @@ describe('selection copy', () => {
 
   it('keeps inline marks in a partial paragraph selection', () => {
     using source = setupFixture()
-    const { editor, view } = source
-    source.set(markdownToDoc('plain **bold** end', { nodes: editor.nodes }))
+    const { schema, wg } = source
+    source.set(markdownToDoc('plain **bold** end', { schema }))
     // 1..15 covers `lain **bold** e` inside the paragraph
-    const selection = TextSelection.create(view.state.doc, 2, 16)
-    view.dispatch(view.state.tr.setSelection(selection))
-    const html = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML
-    expect(html).toMatchInlineSnapshot(
-      `"<p data-md="lain **bold** " data-meowdown="" data-pm-slice="1 1 []">lain <strong>bold</strong> </p>"`,
-    )
+    const selection = GardSelection.range(2, 16)
+    wg.dispatch({ selection })
+    const html = serializeClipboardSlice(
+      schema,
+      wg.state.selection.toSlice(wg.state.doc),
+      getMarkMode(wg.state),
+    ).html
     expect(pasteIntoEmptyDoc(html)).toMatchInlineSnapshot(`
       """
       lain **bold** 
@@ -497,8 +505,9 @@ describe('plain text paste', () => {
 
       """
     `)
-    expect(view.state.doc.firstChild?.type.name).toBe('list')
-    expect(view.state.doc.firstChild?.attrs.kind).toBe('task')
+    const first = view.state.doc.content[0]
+    expect(first.type.name).toBe('list')
+    expect(first.isPlot && (first.tag.param as { kind: string }).kind).toBe('task')
   })
 
   it('parses pasted fenced code blocks', async () => {
@@ -611,7 +620,9 @@ describe('plain text paste', () => {
     )
     await pastePlain(fixture, 'aa\n\nbb')
     expect(docToMarkdown(view.state.doc).trim()).toBe('| A | B |\n| --- | --- |\n| caa bb1 | c2 |')
-    expect(view.state.doc.textBetween(0, view.state.doc.content.size, '|')).toContain('caa\nbb1')
+    expect(
+      view.state.doc.textContent({ from: 0, to: view.state.doc.length, blockSeparator: '|' }),
+    ).toContain('caa\nbb1')
   })
 })
 
@@ -640,8 +651,8 @@ function setupPlainText(mode: MarkMode, markdown: string): Fixture {
   const fixture = setupFixture({
     extensionOptions: { markMode: mode, resolveWikilink: resolveWikilinkAlias },
   })
-  const { editor } = fixture
-  fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
+  const { schema } = fixture
+  fixture.set(markdownToDoc(markdown, { schema }))
   return fixture
 }
 
@@ -650,19 +661,23 @@ function setupPlainText(mode: MarkMode, markdown: string): Fixture {
  */
 function copyText(mode: MarkMode, markdown: string): string {
   using fixture = setupPlainText(mode, markdown)
-  const { view } = fixture
-  const doc = view.state.doc
-  return view.serializeForClipboard(doc.slice(0, doc.content.size)).text
+  const { schema, wg } = fixture
+  const doc = wg.state.doc
+  return serializeClipboardSlice(schema, Slice.get(doc, 0, doc.length), getMarkMode(wg.state)).text
 }
 
 /**
  * The `text/plain` flavor of the selection marked by `<a>` and `<b>`.
  */
-function copySelectionText(mode: MarkMode, createDoc: (n: Fixture['n']) => EditorNode): string {
+function copySelectionText(mode: MarkMode, createDoc: (n: Fixture['n']) => Plot.Doc): string {
   using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-  const { view } = fixture
+  const { schema, wg } = fixture
   fixture.set(createDoc(fixture.n))
-  return view.serializeForClipboard(view.state.selection.content()).text
+  return serializeClipboardSlice(
+    schema,
+    wg.state.selection.toSlice(wg.state.doc),
+    getMarkMode(wg.state),
+  ).text
 }
 
 describe('plain text copy in show and focus mode', () => {
@@ -1062,224 +1077,5 @@ describe('native plain text copy', () => {
     await userEvent.copy()
 
     expect((await readClipboard()).text).toBe('value')
-  })
-})
-
-function firstTextblockDOM(fixture: Fixture, markdown: string): string {
-  const { editor, view } = fixture
-  fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
-  const textblock = view.state.doc.child(0)
-  const element = isNodeOfType(textblock, 'heading')
-    ? headingClipboardDOM(textblock)
-    : paragraphClipboardDOM(textblock)
-  return formatHTML(element.outerHTML)
-}
-
-describe('paragraphClipboardDOM', () => {
-  it('serializes plain text', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'hello')).toMatchInlineSnapshot(`
-      "
-      <p data-md="hello">
-        hello
-      </p>
-      "
-    `)
-  })
-
-  it('drops syntax characters and wraps semantic marks', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'a **b** *c* `d` ~~e~~ ==f==')).toMatchInlineSnapshot(`
-      "
-      <p data-md="a **b** *c* \`d\` ~~e~~ ==f==">
-        a
-        <strong>
-          b
-        </strong>
-        <em>
-          c
-        </em>
-        <code>
-          d
-        </code>
-        <del>
-          e
-        </del>
-        <mark>
-          f
-        </mark>
-      </p>
-      "
-    `)
-  })
-
-  it('keeps mark nesting', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, '**bold *italic* bold**')).toMatchInlineSnapshot(`
-      "
-      <p data-md="**bold *italic* bold**">
-        <strong>
-          bold
-          <em>
-            italic
-          </em>
-          bold
-        </strong>
-      </p>
-      "
-    `)
-  })
-
-  it('serializes a link with its href', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'see [docs](https://example.com)')).toMatchInlineSnapshot(`
-      "
-      <p data-md="see [docs](https://example.com)">
-        see
-        <a href="https://example.com">
-          docs
-        </a>
-      </p>
-      "
-    `)
-  })
-
-  it('serializes a bare autolink', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'visit https://example.com now')).toMatchInlineSnapshot(`
-      "
-      <p data-md="visit https://example.com now">
-        visit
-        <a href="https://example.com">
-          https://example.com
-        </a>
-        now
-      </p>
-      "
-    `)
-  })
-
-  it('replaces an image source with an img element', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'see ![cat](https://example.com/cat.png) end'))
-      .toMatchInlineSnapshot(`
-        "
-        <p data-md="see ![cat](https://example.com/cat.png) end">
-          see
-          <img
-            alt="cat"
-            src="https://example.com/cat.png"
-          >
-          end
-        </p>
-        "
-      `)
-  })
-
-  it('renders wikilink display text', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'see [[note]] end')).toMatchInlineSnapshot(`
-      "
-      <p data-md="see [[note]] end">
-        see note end
-      </p>
-      "
-    `)
-  })
-
-  it('keeps math source text', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'see $E=mc^2$ end')).toMatchInlineSnapshot(`
-      "
-      <p data-md="see $E=mc^2$ end">
-        see $E=mc^2$ end
-      </p>
-      "
-    `)
-  })
-
-  it('keeps a tag as plain text', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'hello #meow end')).toMatchInlineSnapshot(`
-      "
-      <p data-md="hello #meow end">
-        hello #meow end
-      </p>
-      "
-    `)
-  })
-
-  it('renders a soft break as br', () => {
-    using fixture = setupFixture()
-    const { n, view } = fixture
-    fixture.set(n.doc(n.paragraph('line1\nline2')))
-    const element = paragraphClipboardDOM(view.state.doc.child(0))
-    expect(formatHTML(element.outerHTML)).toMatchInlineSnapshot(`
-      "
-      <p data-md="line1
-      line2">
-        line1
-        <br>
-        line2
-      </p>
-      "
-    `)
-  })
-
-  it('serializes an empty paragraph', () => {
-    using fixture = setupFixture()
-    const { n, view } = fixture
-    fixture.set(n.doc(n.paragraph()))
-    const element = paragraphClipboardDOM(view.state.doc.child(0))
-    expect(formatHTML(element.outerHTML)).toMatchInlineSnapshot(`
-      "
-      <p data-md>
-      </p>
-      "
-    `)
-  })
-})
-
-describe('headingClipboardDOM', () => {
-  it('serializes an ATX heading with the source prefix in data-md', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, '### a **b**')).toMatchInlineSnapshot(`
-      "
-      <h3 data-md="a **b**">
-        a
-        <strong>
-          b
-        </strong>
-      </h3>
-      "
-    `)
-  })
-
-  it('keeps setext underline metadata', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, 'title\n=====')).toMatchInlineSnapshot(`
-      "
-      <h1
-        data-md="title"
-        data-setext-underline="5"
-      >
-        title
-      </h1>
-      "
-    `)
-  })
-
-  it('keeps closing hashes metadata', () => {
-    using fixture = setupFixture()
-    expect(firstTextblockDOM(fixture, '## title ##')).toMatchInlineSnapshot(`
-      "
-      <h2
-        data-closing-hashes="2"
-        data-md="title"
-      >
-        title
-      </h2>
-      "
-    `)
   })
 })

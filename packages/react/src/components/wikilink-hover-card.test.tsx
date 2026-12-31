@@ -15,7 +15,7 @@ import { MarkdownEditor } from './editor.tsx'
 import type { EditorHandle } from './types.ts'
 import { WikilinkHoverCard } from './wikilink-hover-card.tsx'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const card = page.getByTestId('wikilink-hover-card')
 
 function HostPreviewCard() {

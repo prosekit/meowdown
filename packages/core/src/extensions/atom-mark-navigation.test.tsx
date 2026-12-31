@@ -1,6 +1,7 @@
 import { noop } from '@ocavue/utils'
-import { isApple } from '@prosekit/core'
-import { TextSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
+
+import { isApple } from '../editor.ts'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -19,7 +20,7 @@ import {
 import type { ImageOptions } from './image.ts'
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 const WORD_MODIFIER = isApple ? 'Alt' : 'Control'
 
@@ -53,15 +54,13 @@ function setup(mode: MarkMode, paragraphs: string[]): Fixture {
 // command, an undo remap or, after `pressEditor`, the browser's own hit
 // testing does.
 function dropCaret(fixture: Fixture, pos: number): void {
-  fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
+  fixture.wg.dispatch({ selection: GardSelection.cursor(pos) })
 }
 
 // Drop a range selection the same way, from `anchor` to `head`. After
 // `pressEditor`, a drag arrives exactly like this.
 function dropRange(fixture: Fixture, anchor: number, head: number): void {
-  fixture.view.dispatch(
-    fixture.state.tr.setSelection(TextSelection.create(fixture.doc, anchor, head)),
-  )
+  fixture.wg.dispatch({ selection: GardSelection.range(anchor, head) })
 }
 
 // Press the pointer inside the editor, so the selections dropped next read as

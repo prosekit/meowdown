@@ -3,15 +3,15 @@ import '../testing/index.ts'
 import { getEditorConfig } from '@meowdown/core'
 import { dropFiles } from '@meowdown/vitest/file-events'
 import { noop } from '@ocavue/utils'
-import { pasteText } from '@prosekit/core/test'
-import { TextSelection } from '@prosekit/pm/state'
-import { useEditor } from '@prosekit/react'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
 import { ATOM_VIEW_CONTENT_CLASS, CONTENT_CLASS } from '../class-names.ts'
+import { useEditor } from '../context/editor-context.tsx'
 import { resolveWikilinkAlias } from '../testing/resolve-wikilink-alias.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
@@ -19,7 +19,21 @@ import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 import { MarkdownEditor } from './editor.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
+
+function pasteText(wg: Wordgard, text: string): void {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', text)
+  const event = new ClipboardEvent('paste', {
+    clipboardData,
+    bubbles: true,
+    cancelable: true,
+  })
+  if (event.clipboardData?.getData('text/plain') !== text) {
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+  }
+  wg.contentDOM.dispatchEvent(event)
+}
 
 // Renders only when it sits inside the editor's ProseKit context; `useEditor`
 // throws otherwise.
@@ -167,7 +181,7 @@ describe('MarkdownEditor', () => {
 
     await pmRoot.click()
     ref.current?.setSelection((doc) => {
-      const position = doc.child(0).nodeSize - 1
+      const position = doc.content[0].length - 1
       return { type: 'text', anchor: position, head: position }
     })
     await userEvent.keyboard('!')
@@ -185,7 +199,7 @@ describe('MarkdownEditor', () => {
         handleRef={ref}
         initialMarkdown={'# Hello\n\nWorld'}
         initialSelection={(doc) => {
-          const position = doc.child(0).nodeSize - 1
+          const position = doc.content[0].length - 1
           return { type: 'text', anchor: position, head: position }
         }}
       />,
@@ -297,7 +311,7 @@ describe('MarkdownEditor', () => {
       />,
     )
     await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
     pasteText(view, 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
     await expect
@@ -312,7 +326,7 @@ describe('MarkdownEditor', () => {
       <MarkdownEditor handleRef={ref} resolveImageUrl={(src) => src} embedPaste={false} />,
     )
     await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
     pasteText(view, url)
     await expect.element(screen.getByText(url)).toBeInTheDocument()
@@ -323,10 +337,10 @@ describe('MarkdownEditor', () => {
     const ref = createRef<EditorHandle>()
     await render(<MarkdownEditor handleRef={ref} bulletAfterHeading initialMarkdown="# Title" />)
     await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
-    const headingEnd = view.state.doc.child(0).nodeSize - 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, headingEnd)))
+    const headingEnd = view.state.doc.content[0].length - 1
+    view.dispatch({ selection: GardSelection.cursor(headingEnd) })
     view.focus()
     await userEvent.keyboard('{Enter}')
     await expect.element(pmRoot.locate('[data-list-kind="bullet"]')).toBeInTheDocument()
@@ -338,14 +352,12 @@ describe('MarkdownEditor', () => {
       <MarkdownEditor handleRef={ref} backspaceDeletesEmptyFirstBlock initialMarkdown="foo" />,
     )
     await pmRoot.click()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    view.dispatch({ selection: GardSelection.cursor(1) })
     view.focus()
     await userEvent.keyboard('{Enter}')
-    // Not ArrowUp: a native caret move reaches the editor state one
-    // `selectionchange` later, which an immediate Backspace would outrun.
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    view.dispatch({ selection: GardSelection.cursor(1) })
     await userEvent.keyboard('{Backspace}')
     expect(ref.current?.getMarkdown()).toBe('foo\n')
   })
@@ -363,10 +375,8 @@ describe('MarkdownEditor', () => {
     )
     await expect.element(screen.getByText('Drop zone')).toBeInTheDocument()
 
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
-    // Simulate a Finder drop: a synthetic `drop` carrying an image File, aimed
-    // at the paragraph so ProseKit's drop-indicator also claims the position.
     const file = new File(['cat'], 'cat.png', { type: 'image/png' })
     dropFiles(view, [file], 1)
 
@@ -375,7 +385,7 @@ describe('MarkdownEditor', () => {
   })
 
   it('shows placeholder text in an empty editor and hides it once typed', async () => {
-    const placeholder = page.locate('.prosekit-placeholder')
+    const placeholder = page.locate('[data-placeholder]')
     await render(<MarkdownEditor placeholder="Write something" />)
     await expect.element(placeholder).toHaveAttribute('data-placeholder', 'Write something')
 
@@ -385,7 +395,7 @@ describe('MarkdownEditor', () => {
   })
 
   it('does not show the placeholder when the document is not empty', async () => {
-    const placeholder = page.locate('.prosekit-placeholder')
+    const placeholder = page.locate('[data-placeholder]')
     const screen = await render(
       <MarkdownEditor placeholder="Write something" initialMarkdown="hello" />,
     )
@@ -412,7 +422,7 @@ describe('MarkdownEditor', () => {
     const screen = await render(<MarkdownEditor handleRef={ref} initialMarkdown="Hi" />)
     await expect.element(screen.getByText('Hi')).toBeInTheDocument()
     expect(ref.current?.getEditor()).toBeTruthy()
-    expect(ref.current?.getEditor()?.state.doc.textContent).toBe('Hi')
+    expect(ref.current?.getEditor()?.state.doc.textContent()).toBe('Hi')
   })
 
   it('applies editorClassName and wrapperClassName', async () => {
@@ -427,10 +437,7 @@ describe('MarkdownEditor', () => {
     await expect.element(page.locate('.test-wrap')).toBeInTheDocument()
   })
 
-  // React's `className` is a whole-attribute write, so letting it own the
-  // editable root would drop the `ProseMirror` class ProseMirror adds itself —
-  // silently unstyling the whole editor until it remounts.
-  it('keeps the ProseMirror class when editorClassName changes', async () => {
+  it('keeps the meowdown-content class when editorClassName changes', async () => {
     const screen = await render(
       <MarkdownEditor initialMarkdown="A [[link]]" editorClassName="first" />,
     )
@@ -439,7 +446,6 @@ describe('MarkdownEditor', () => {
 
     await screen.rerender(<MarkdownEditor initialMarkdown="A [[link]]" editorClassName="second" />)
 
-    await expect.element(pmRoot).toHaveClass('ProseMirror')
     await expect.element(pmRoot).toHaveClass(CONTENT_CLASS)
     await expect.element(pmRoot).toHaveClass('second')
     await expect.element(pmRoot).not.toHaveClass('first')
@@ -632,9 +638,9 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target-heading-1')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.before()).toBe(
-      editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize,
+    expect(editor.state.sel.from.textblockParent?.type.name).toBe('heading')
+    expect(editor.state.sel.from.textblockParent?.before).toBe(
+      editor.state.doc.content[0].length + editor.state.doc.content[1].length,
     )
   })
 
@@ -719,7 +725,7 @@ describe('file pill props', () => {
         onFilePaste={(file) => `assets/${file.name}`}
       />,
     )
-    const view = ref.current!.getEditor()!.view
+    const view = ref.current!.getEditor()!.wg!
     dropFiles(view, [new File(['%PDF'], 'report.pdf', { type: 'application/pdf' })], 1)
     await expect.element(pmRoot.getByTestId('file-pill')).toHaveTextContent('report.pdf')
     expect(ref.current!.getMarkdown()).toBe('[report.pdf](assets/report.pdf)\n')

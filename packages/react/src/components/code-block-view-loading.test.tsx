@@ -18,7 +18,9 @@ describe('code block Mermaid loading', () => {
       <ProseKitEditor initialMarkdown={'before\n\n```mermaid\nflowchart LR\n  A --> B\n```'} />,
     )
 
-    await expect.element(page.locate('.ProseMirror pre[data-language="mermaid"]')).toBeVisible()
+    await expect
+      .element(page.locate('.meowdown-content pre[data-language="mermaid"]'))
+      .toBeVisible()
     await expect.element(page.getByTestId('code-block-mermaid-preview')).not.toBeInTheDocument()
   })
 })

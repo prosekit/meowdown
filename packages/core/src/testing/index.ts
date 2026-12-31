@@ -2,8 +2,9 @@ import '../style.css'
 
 import './locator.ts'
 
-import type { EditorNode } from '@prosekit/pm/model'
 import { formatHTML } from 'diffable-html-snapshot'
+import type { Plot } from 'wordgard/doc'
+import type { Wordgard } from 'wordgard/editor'
 
 import type { EditorExtensionOptions } from '../extensions/extension.ts'
 import { defineVirtualCaret } from '../extensions/virtual-caret.ts'
@@ -52,7 +53,7 @@ export function setupFixture({
   if (mount) {
     container = getTestContainer(containerId)
     // Mirror the react host: the caret layer sits right before the editor
-    // element (`mount` turns `container` itself into the editable root).
+    // element.
     caretLayer = document.createElement('div')
     editor.mount(container)
     container.insertAdjacentElement('beforebegin', caretLayer)
@@ -67,6 +68,11 @@ export function setupFixture({
     container?.remove()
   }
 
+  const getWg = (): Wordgard => {
+    if (!editor.wg) throw new Error('Editor is not mounted')
+    return editor.wg
+  }
+
   return {
     editor,
     n,
@@ -76,8 +82,12 @@ export function setupFixture({
       return headless.schema
     },
 
+    get wg() {
+      return getWg()
+    },
+
     get view() {
-      return editor.view
+      return getWg()
     },
 
     get state() {
@@ -89,7 +99,9 @@ export function setupFixture({
     },
 
     get dom() {
-      return editor.view.dom
+      const wg = getWg()
+      wg.flush()
+      return wg.contentDOM
     },
 
     get selectionSnapshot() {
@@ -97,11 +109,13 @@ export function setupFixture({
     },
 
     get htmlSnapshot() {
-      return formatHTML(editor.view.dom.innerHTML)
+      const wg = getWg()
+      wg.flush()
+      return formatHTML(wg.contentDOM.innerHTML)
     },
 
-    set(doc: EditorNode) {
-      editor.set(doc)
+    set(doc: Plot.Doc) {
+      headless.set(doc)
     },
 
     [Symbol.dispose]() {
@@ -119,4 +133,29 @@ function getTestContainer(id: string): HTMLDivElement {
   div.id = id
   document.body.appendChild(div)
   return div
+}
+
+export function pasteText(target: HTMLElement | Wordgard, text: string): void {
+  const dom = target instanceof HTMLElement ? target : target.contentDOM
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  const event = new ClipboardEvent('paste', {
+    clipboardData: data,
+    bubbles: true,
+    cancelable: true,
+  })
+  dom.dispatchEvent(event)
+}
+
+export function pasteHTML(target: HTMLElement | Wordgard, html: string, plainText = ''): void {
+  const dom = target instanceof HTMLElement ? target : target.contentDOM
+  const data = new DataTransfer()
+  data.setData('text/html', html)
+  if (plainText) data.setData('text/plain', plainText)
+  const event = new ClipboardEvent('paste', {
+    clipboardData: data,
+    bubbles: true,
+    cancelable: true,
+  })
+  dom.dispatchEvent(event)
 }

@@ -1,30 +1,85 @@
+import { Menu } from '@base-ui/react/menu'
 import {
+  addTableColumnAfter,
+  addTableColumnBefore,
+  addTableRowAfter,
+  addTableRowBefore,
+  clearTableCells,
+  deleteTable,
+  deleteTableColumn,
+  deleteTableRow,
   getTableColumnAlign,
-  type EditorExtension,
+  setTableColumnAlign,
+  Table,
   type TableColumnAlign,
   type TypedEditor,
 } from '@meowdown/core'
-import { useEditor, useEditorDerivedValue } from '@prosekit/react'
-import { MenuItem, MenuPopup, MenuPositioner } from '@prosekit/react/menu'
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import type { Wordgard } from 'wordgard/editor'
+import { CellSelection, TableMap } from 'wordgard/table'
+
 import {
-  TableHandleColumnMenuRoot,
-  TableHandleColumnMenuTrigger,
-  TableHandleColumnPopup,
-  TableHandleColumnPositioner,
-  TableHandleDragPreview,
-  TableHandleDropIndicator,
-  TableHandleRoot,
-  TableHandleRowMenuRoot,
-  TableHandleRowMenuTrigger,
-  TableHandleRowPopup,
-  TableHandleRowPositioner,
-} from '@prosekit/react/table-handle'
-import type { MenuRootEvents } from '@prosekit/web/menu'
-import type { ReactElement, ReactNode } from 'react'
-import { useCallback, useState } from 'react'
+  canRunCommand,
+  runCommand,
+  useEditor,
+  useEditorDerivedValue,
+} from '../context/editor-context.tsx'
 
 import { Icon } from './icon.tsx'
 import styles from './table-handle.module.css'
+
+interface ActiveCellInfo {
+  cellPos: number
+  cellRect: DOMRect
+  tablePos: number
+  tableRect: DOMRect
+}
+
+function findCellInfoFromElement(
+  wg: Wordgard,
+  cellEl: HTMLTableCellElement,
+): ActiveCellInfo | null {
+  const tableEl = cellEl.closest('table')
+  if (!tableEl || !wg.contentDOM.contains(tableEl)) return null
+  const foundCell = wg.nodeFromDOM(cellEl)
+  const foundTable = wg.nodeFromDOM(tableEl)
+  if (!foundCell || !foundTable) return null
+  return {
+    cellPos: foundCell.pos,
+    cellRect: cellEl.getBoundingClientRect(),
+    tablePos: foundTable.pos,
+    tableRect: tableEl.getBoundingClientRect(),
+  }
+}
+
+function selectColumnForCell(editor: TypedEditor, info: ActiveCellInfo): void {
+  const tablePlot = editor.state.doc.resolvePlot(info.tablePos)
+  if (!tablePlot || tablePlot.type !== Table.type) return
+  const map = TableMap.get(tablePlot.node, tablePlot.start)
+  const rect = map.cellRect(info.cellPos, false)
+  if (!rect) return
+  const topCell = map.cellAt(rect.startCol, 0)
+  const bottomCell = map.cellAt(rect.startCol, map.height - 1)
+  if (topCell == null || bottomCell == null) return
+  editor.dispatch({
+    selection: CellSelection.create(editor.state.doc, topCell, bottomCell),
+  })
+}
+
+function selectRowForCell(editor: TypedEditor, info: ActiveCellInfo): void {
+  const tablePlot = editor.state.doc.resolvePlot(info.tablePos)
+  if (!tablePlot || tablePlot.type !== Table.type) return
+  const map = TableMap.get(tablePlot.node, tablePlot.start)
+  const rect = map.cellRect(info.cellPos, false)
+  if (!rect) return
+  const leftCell = map.cellAt(0, rect.startRow)
+  const rightCell = map.cellAt(map.width - 1, rect.startRow)
+  if (leftCell == null || rightCell == null) return
+  editor.dispatch({
+    selection: CellSelection.create(editor.state.doc, leftCell, rightCell),
+  })
+}
 
 function TableHandleItem({
   children,
@@ -40,65 +95,22 @@ function TableHandleItem({
   danger?: boolean
 }): ReactNode {
   return (
-    <MenuItem
+    <Menu.Item
       className={styles.MenuItem}
-      onSelect={onSelect}
+      onClick={onSelect}
       data-testid={testId}
       data-active={active ? '' : undefined}
       data-danger={danger ? '' : undefined}
     >
       {children}
-    </MenuItem>
+    </Menu.Item>
   )
 }
 
-// Insert Left
-function canInsertLeft(editor: TypedEditor): boolean {
-  return editor.commands.addTableColumnBefore.canExec()
-}
-function runInsertLeft(editor: TypedEditor): void {
-  editor.commands.addTableColumnBefore()
-}
-function TableMenuInsertLeft({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canInsertLeft)
-  const handler = useCallback(() => runInsertLeft(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-insert-left" onSelect={handler}>
-      <span>Insert Left</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Insert Right
-function canInsertRight(editor: TypedEditor): boolean {
-  return editor.commands.addTableColumnAfter.canExec()
-}
-function runInsertRight(editor: TypedEditor): void {
-  editor.commands.addTableColumnAfter()
-}
-function TableMenuInsertRight({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canInsertRight)
-  const handler = useCallback(() => runInsertRight(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-insert-right" onSelect={handler}>
-      <span>Insert Right</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Align
-function canAlign(editor: TypedEditor): boolean {
-  return editor.commands.setTableColumnAlign.canExec('left')
-}
 function getActiveAlign(editor: TypedEditor): TableColumnAlign | undefined {
   return getTableColumnAlign(editor.state)
 }
-function runAlign(editor: TypedEditor, align: TableColumnAlign, active: boolean): void {
-  // Selecting the current alignment again clears it back to `---`.
-  editor.commands.setTableColumnAlign(active ? null : align)
-}
+
 function TableMenuAlignItem({
   label,
   editor,
@@ -111,7 +123,9 @@ function TableMenuAlignItem({
   activeAlign?: TableColumnAlign
 }): ReactNode {
   const active = activeAlign === align
-  const handler = useCallback(() => runAlign(editor, align, active), [editor, align, active])
+  const handler = useCallback(() => {
+    runCommand(editor, setTableColumnAlign(active ? null : align))
+  }, [editor, align, active])
   return (
     <TableHandleItem testId={`table-align-${align}`} active={active} onSelect={handler}>
       <span>{label}</span>
@@ -119,10 +133,25 @@ function TableMenuAlignItem({
     </TableHandleItem>
   )
 }
-function TableMenuAlignItems({ editor }: { editor: TypedEditor }): ReactNode {
+
+function TableColumnMenuItems({ editor }: { editor: TypedEditor }): ReactNode {
   const activeAlign = useEditorDerivedValue(getActiveAlign)
+  const canClear = useEditorDerivedValue((ed) => canRunCommand(ed, clearTableCells))
+
   return (
     <>
+      <TableHandleItem
+        testId="table-insert-left"
+        onSelect={() => runCommand(editor, addTableColumnBefore)}
+      >
+        <span>Insert Left</span>
+      </TableHandleItem>
+      <TableHandleItem
+        testId="table-insert-right"
+        onSelect={() => runCommand(editor, addTableColumnAfter)}
+      >
+        <span>Insert Right</span>
+      </TableHandleItem>
       <TableMenuAlignItem
         align="left"
         label="Align Left"
@@ -141,235 +170,196 @@ function TableMenuAlignItems({ editor }: { editor: TypedEditor }): ReactNode {
         editor={editor}
         activeAlign={activeAlign}
       />
-    </>
-  )
-}
-function TableMenuAlign({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canAlign)
-  return canExec ? <TableMenuAlignItems editor={editor} /> : null
-}
-
-// Clear Contents
-function canClearContents(editor: TypedEditor): boolean {
-  return editor.commands.deleteCellSelection.canExec()
-}
-function runClearContents(editor: TypedEditor): void {
-  editor.commands.deleteCellSelection()
-}
-function TableMenuClearContents({
-  editor,
-  testId,
-}: {
-  editor: TypedEditor
-  testId: string
-}): ReactNode {
-  const canExec = useEditorDerivedValue(canClearContents)
-  const handler = useCallback(() => runClearContents(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId={testId} onSelect={handler}>
-      <span>Clear Contents</span>
-      <kbd>Del</kbd>
-    </TableHandleItem>
-  ) : null
-}
-
-// Delete Column
-function canDeleteColumn(editor: TypedEditor): boolean {
-  return editor.commands.deleteTableColumn.canExec()
-}
-function runDeleteColumn(editor: TypedEditor): void {
-  editor.commands.deleteTableColumn()
-}
-function TableMenuDeleteColumn({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canDeleteColumn)
-  const handler = useCallback(() => runDeleteColumn(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-delete-column" onSelect={handler}>
-      <span>Delete Column</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Insert Above
-function canInsertAbove(editor: TypedEditor): boolean {
-  return editor.commands.addTableRowAbove.canExec()
-}
-function runInsertAbove(editor: TypedEditor): void {
-  editor.commands.addTableRowAbove()
-}
-function TableMenuInsertAbove({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canInsertAbove)
-  const handler = useCallback(() => runInsertAbove(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-insert-above" onSelect={handler}>
-      <span>Insert Above</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Insert Below
-function canInsertBelow(editor: TypedEditor): boolean {
-  return editor.commands.addTableRowBelow.canExec()
-}
-function runInsertBelow(editor: TypedEditor): void {
-  editor.commands.addTableRowBelow()
-}
-function TableMenuInsertBelow({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canInsertBelow)
-  const handler = useCallback(() => runInsertBelow(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-insert-below" onSelect={handler}>
-      <span>Insert Below</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Delete Row
-function canDeleteRow(editor: TypedEditor): boolean {
-  return editor.commands.deleteTableRow.canExec()
-}
-function runDeleteRow(editor: TypedEditor): void {
-  editor.commands.deleteTableRow()
-}
-function TableMenuDeleteRow({ editor }: { editor: TypedEditor }): ReactNode {
-  const canExec = useEditorDerivedValue(canDeleteRow)
-  const handler = useCallback(() => runDeleteRow(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId="table-delete-row" onSelect={handler}>
-      <span>Delete Row</span>
-    </TableHandleItem>
-  ) : null
-}
-
-// Delete Table
-function canDeleteTable(editor: TypedEditor): boolean {
-  return editor.commands.deleteTable.canExec()
-}
-function runDeleteTable(editor: TypedEditor): void {
-  editor.commands.deleteTable()
-}
-function TableMenuDeleteTable({
-  editor,
-  testId,
-}: {
-  editor: TypedEditor
-  testId: string
-}): ReactNode {
-  const canExec = useEditorDerivedValue(canDeleteTable)
-  const handler = useCallback(() => runDeleteTable(editor), [editor])
-
-  return canExec ? (
-    <TableHandleItem testId={testId} danger onSelect={handler}>
-      <span>Delete Table</span>
-    </TableHandleItem>
-  ) : null
-}
-
-function TableColumnMenuItems({ editor }: { editor: TypedEditor }): ReactNode {
-  return (
-    <>
-      <TableMenuInsertLeft editor={editor} />
-      <TableMenuInsertRight editor={editor} />
-      <TableMenuAlign editor={editor} />
-      <TableMenuClearContents editor={editor} testId="table-clear-column" />
-      <TableMenuDeleteColumn editor={editor} />
-      <TableMenuDeleteTable editor={editor} testId="table-delete-table-column" />
+      {canClear && (
+        <TableHandleItem
+          testId="table-clear-column"
+          onSelect={() => runCommand(editor, clearTableCells)}
+        >
+          <span>Clear Contents</span>
+          <kbd>Del</kbd>
+        </TableHandleItem>
+      )}
+      <TableHandleItem
+        testId="table-delete-column"
+        onSelect={() => runCommand(editor, deleteTableColumn)}
+      >
+        <span>Delete Column</span>
+      </TableHandleItem>
+      <TableHandleItem
+        testId="table-delete-table-column"
+        danger
+        onSelect={() => runCommand(editor, deleteTable)}
+      >
+        <span>Delete Table</span>
+      </TableHandleItem>
     </>
   )
 }
 
 function TableRowMenuItems({ editor }: { editor: TypedEditor }): ReactNode {
+  const canClear = useEditorDerivedValue((ed) => canRunCommand(ed, clearTableCells))
+
   return (
     <>
-      <TableMenuInsertAbove editor={editor} />
-      <TableMenuInsertBelow editor={editor} />
-      <TableMenuClearContents editor={editor} testId="table-clear-row" />
-      <TableMenuDeleteRow editor={editor} />
-      <TableMenuDeleteTable editor={editor} testId="table-delete-table-row" />
+      <TableHandleItem
+        testId="table-insert-above"
+        onSelect={() => runCommand(editor, addTableRowBefore)}
+      >
+        <span>Insert Above</span>
+      </TableHandleItem>
+      <TableHandleItem
+        testId="table-insert-below"
+        onSelect={() => runCommand(editor, addTableRowAfter)}
+      >
+        <span>Insert Below</span>
+      </TableHandleItem>
+      {canClear && (
+        <TableHandleItem
+          testId="table-clear-row"
+          onSelect={() => runCommand(editor, clearTableCells)}
+        >
+          <span>Clear Contents</span>
+          <kbd>Del</kbd>
+        </TableHandleItem>
+      )}
+      <TableHandleItem
+        testId="table-delete-row"
+        onSelect={() => runCommand(editor, deleteTableRow)}
+      >
+        <span>Delete Row</span>
+      </TableHandleItem>
+      <TableHandleItem
+        testId="table-delete-table-row"
+        danger
+        onSelect={() => runCommand(editor, deleteTable)}
+      >
+        <span>Delete Table</span>
+      </TableHandleItem>
     </>
   )
 }
 
-/**
- * Mounts a menu's items only while the menu is shown, so a closed menu holds no
- * editor subscriptions. Opening is canceled and replayed through `open`, so the
- * items mount in the same commit that opens the menu. Closing keeps the items
- * until the close animation finishes.
- */
-function useLazyMenu() {
-  const [open, setOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
+export function TableHandle(): ReactElement | null {
+  const editor = useEditor()
+  const [activeCell, setActiveCell] = useState<ActiveCellInfo | null>(null)
+  const [colMenuOpen, setColMenuOpen] = useState(false)
+  const [rowMenuOpen, setRowMenuOpen] = useState(false)
 
-  const onOpenChange = (event: MenuRootEvents['openChange']) => {
-    if (event.detail) {
-      event.preventDefault()
-      setMounted(true)
+  useEffect(() => {
+    const wg = editor.wg
+    if (!wg) return
+    const { contentDOM } = wg
+
+    const handleMouseMove = (event: MouseEvent) => {
+      if (colMenuOpen || rowMenuOpen) return
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const cell = target.closest('td, th')
+      if (cell instanceof HTMLTableCellElement && contentDOM.contains(cell)) {
+        const info = findCellInfoFromElement(wg, cell)
+        if (info) setActiveCell(info)
+      }
     }
-    setOpen(event.detail)
-  }
 
-  const onOpenChangeComplete = (event: MenuRootEvents['openChangeComplete']) => {
-    if (!event.detail) setMounted(false)
-  }
+    contentDOM.addEventListener('mousemove', handleMouseMove)
+    const unsubscribe = editor.onUpdate(() => {
+      if (colMenuOpen || rowMenuOpen) return
+      const sel = editor.state.selection
+      const cellPos = sel instanceof CellSelection ? sel.anchorCell : undefined
+      let domNode: Element | null = null
+      if (cellPos != null) {
+        domNode = wg.nodeDOM(cellPos)
+      } else {
+        const { node } = wg.domAtPos(sel.from)
+        const el = node instanceof Element ? node : node.parentElement
+        domNode = el?.closest('td, th') ?? null
+      }
+      if (domNode instanceof HTMLTableCellElement && contentDOM.contains(domNode)) {
+        const info = findCellInfoFromElement(wg, domNode)
+        if (info) setActiveCell(info)
+      } else {
+        setActiveCell(null)
+      }
+    })
 
-  return { open, mounted, onOpenChange, onOpenChangeComplete }
-}
+    return () => {
+      contentDOM.removeEventListener('mousemove', handleMouseMove)
+      unsubscribe()
+    }
+  }, [editor, colMenuOpen, rowMenuOpen])
 
-export function TableHandle(): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const columnMenu = useLazyMenu()
-  const rowMenu = useLazyMenu()
+  if (!activeCell || typeof document === 'undefined') return null
 
-  return (
-    <TableHandleRoot>
-      <TableHandleDragPreview />
-      <TableHandleDropIndicator />
-
-      <TableHandleColumnPositioner className={styles.Positioner}>
-        <TableHandleColumnPopup className={styles.ColumnPopup}>
-          <TableHandleColumnMenuRoot
-            open={columnMenu.open}
-            onOpenChange={columnMenu.onOpenChange}
-            onOpenChangeComplete={columnMenu.onOpenChangeComplete}
+  return createPortal(
+    <>
+      <div
+        className={styles.Positioner}
+        style={{
+          position: 'fixed',
+          left: `${activeCell.cellRect.left + activeCell.cellRect.width / 2 - 12}px`,
+          top: `${activeCell.tableRect.top - 12}px`,
+        }}
+      >
+        <div className={styles.ColumnPopup} data-state="open">
+          <Menu.Root
+            open={colMenuOpen}
+            onOpenChange={(next) => {
+              if (next) selectColumnForCell(editor, activeCell)
+              setColMenuOpen(next)
+            }}
           >
-            <TableHandleColumnMenuTrigger
+            <Menu.Trigger
               className={styles.Trigger}
               data-testid="table-handle-column"
+              onMouseDown={(event) => event.preventDefault()}
             >
               <Icon name="grip-horizontal" />
-            </TableHandleColumnMenuTrigger>
-            <MenuPositioner className={styles.MenuPositioner}>
-              <MenuPopup className={styles.MenuPopup} data-testid="table-handle-column-menu">
-                {columnMenu.mounted && <TableColumnMenuItems editor={editor} />}
-              </MenuPopup>
-            </MenuPositioner>
-          </TableHandleColumnMenuRoot>
-        </TableHandleColumnPopup>
-      </TableHandleColumnPositioner>
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4}>
+                <Menu.Popup className={styles.MenuPopup} data-testid="table-handle-column-menu">
+                  {colMenuOpen && <TableColumnMenuItems editor={editor} />}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+      </div>
 
-      <TableHandleRowPositioner className={styles.Positioner}>
-        <TableHandleRowPopup className={styles.RowPopup}>
-          <TableHandleRowMenuRoot
-            open={rowMenu.open}
-            onOpenChange={rowMenu.onOpenChange}
-            onOpenChangeComplete={rowMenu.onOpenChangeComplete}
+      <div
+        className={styles.Positioner}
+        style={{
+          position: 'fixed',
+          left: `${activeCell.tableRect.left - 12}px`,
+          top: `${activeCell.cellRect.top + activeCell.cellRect.height / 2 - 12}px`,
+        }}
+      >
+        <div className={styles.RowPopup} data-state="open">
+          <Menu.Root
+            open={rowMenuOpen}
+            onOpenChange={(next) => {
+              if (next) selectRowForCell(editor, activeCell)
+              setRowMenuOpen(next)
+            }}
           >
-            <TableHandleRowMenuTrigger className={styles.Trigger} data-testid="table-handle-row">
+            <Menu.Trigger
+              className={styles.Trigger}
+              data-testid="table-handle-row"
+              onMouseDown={(event) => event.preventDefault()}
+            >
               <Icon name="grip-vertical" />
-            </TableHandleRowMenuTrigger>
-            <MenuPositioner className={styles.MenuPositioner}>
-              <MenuPopup className={styles.MenuPopup} data-testid="table-handle-row-menu">
-                {rowMenu.mounted && <TableRowMenuItems editor={editor} />}
-              </MenuPopup>
-            </MenuPositioner>
-          </TableHandleRowMenuRoot>
-        </TableHandleRowPopup>
-      </TableHandleRowPositioner>
-    </TableHandleRoot>
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4}>
+                <Menu.Popup className={styles.MenuPopup} data-testid="table-handle-row-menu">
+                  {rowMenuOpen && <TableRowMenuItems editor={editor} />}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+      </div>
+    </>,
+    document.body,
   )
 }

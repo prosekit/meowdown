@@ -27,14 +27,12 @@ export function paragraphMarkdownToDoc(markdown: string, schema?: Schema): Plot.
  */
 export function docToParagraphMarkdown(doc: Plot.Doc): string {
   const paragraphs: string[] = []
-  doc.iterate(0, doc.length, {
-    enter(node) {
-      if (node.isPlot && node.isTextblock) {
-        paragraphs.push(getPlotText(node))
-        return false
-      }
-      return undefined
-    },
+  doc.iterate(0, doc.length, (node) => {
+    if (node.isPlot && node.isTextblock) {
+      paragraphs.push(getPlotText(node))
+      return false
+    }
+    return undefined
   })
   return paragraphs.join('\n').replaceAll(/\n[ \t]*\n+/g, '\n')
 }

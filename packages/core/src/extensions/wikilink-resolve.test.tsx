@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
@@ -9,7 +10,7 @@ import { updateEditorConfig } from './editor-config.ts'
 import type { WikilinkClickHandler } from './wikilink-click.ts'
 import type { WikilinkResolver } from './wikilink.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const label = pmRoot.getByTestId('wikilink')
 
 // Splits `|` like a host would, then shows only the first ` // ` segment of a
@@ -62,12 +63,14 @@ describe('wikilink resolver', () => {
 
   it('feeds the resolved display into the display text', () => {
     using fixture = setup('see [[Tim MacCaw // Dad]] and [[Note|My Note]]')
-    expect(getTextblockDisplayText(fixture.doc.child(0))).toBe('see Tim MacCaw and My Note')
+    expect(getTextblockDisplayText(fixture.doc.content[0] as Plot)).toBe(
+      'see Tim MacCaw and My Note',
+    )
   })
 
   it('leaves the Markdown source untouched', () => {
     using fixture = setup('see [[Tim MacCaw // Dad|Dad]] here')
-    expect(fixture.doc.textContent).toBe('see [[Tim MacCaw // Dad|Dad]] here')
+    expect(fixture.doc.textContent()).toBe('see [[Tim MacCaw // Dad|Dad]] here')
     expect(docToMarkdown(fixture.doc)).toBe('see [[Tim MacCaw // Dad|Dad]] here\n')
   })
 })

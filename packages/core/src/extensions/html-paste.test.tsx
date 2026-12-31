@@ -1,9 +1,8 @@
-import { pasteHTML } from '@prosekit/core/test'
 import { NO_BREAK_SPACE } from 'unicode-by-name'
 import { describe, expect, it } from 'vitest'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { pasteHTML, setupFixture } from '../testing/index.ts'
 
 describe('paste rich-text HTML', () => {
   it('keeps bold and italic', () => {
@@ -44,7 +43,7 @@ describe('paste rich-text HTML', () => {
     fixture.set(n.doc(n.codeBlock('<a>')))
     pasteHTML(view, '<p><strong>bold</strong></p>')
     // The handler bails; the default path inserts the HTML's text, no `**`.
-    expect(editor.state.doc.textContent).not.toContain('**')
+    expect(editor.state.doc.textContent()).not.toContain('**')
   })
 
   it('leaves meowdown-native clipboard HTML to the default path', () => {
@@ -92,7 +91,8 @@ describe('paste rich-text HTML', () => {
         '</ul>',
     )
     expect(docToMarkdown(editor.state.doc).trim()).toBe('- [ ] one\n- [x] two')
-    expect(editor.state.doc.firstChild?.attrs.kind).toBe('task')
+    const first = editor.state.doc.content[0]
+    expect(first.isPlot && (first.tag.param as { kind: string }).kind).toBe('task')
   })
 
   it('keeps markdown punctuation in pasted prose unescaped', () => {
@@ -126,7 +126,8 @@ describe('paste styled plain text', () => {
       '<meta charset="utf-8"><div style="color:#abb2bf"><span>- [ ] one</span></div><div><span>- [x] two</span></div>',
     )
     expect(docToMarkdown(editor.state.doc).trim()).toBe('- [ ] one\n- [x] two')
-    expect(editor.state.doc.firstChild?.attrs.kind).toBe('task')
+    const first = editor.state.doc.content[0]
+    expect(first.isPlot && (first.tag.param as { kind: string }).kind).toBe('task')
   })
 
   it('keeps active markdown syntax literal in plain HTML prose', () => {
@@ -234,8 +235,8 @@ describe('paste styled plain text', () => {
     expect(docToMarkdown(editor.state.doc).trim()).toBe(
       '| A | B |\n| --- | --- |\n| caa bb1 | c2 |',
     )
-    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '|')).toContain(
-      'caa\nbb1',
-    )
+    expect(
+      editor.state.doc.textContent({ from: 0, to: editor.state.doc.length, blockSeparator: '|' }),
+    ).toContain('caa\nbb1')
   })
 })

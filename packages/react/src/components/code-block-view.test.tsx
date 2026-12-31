@@ -1,12 +1,12 @@
 import '../testing/index.ts'
 
 import { readClipboard } from '@meowdown/vitest/clipboard'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
@@ -16,7 +16,7 @@ import type { EditorHandle } from './types.ts'
 const selector = page.getByTestId('code-block-language')
 const search = page.getByTestId('code-block-language-search')
 const copyButton = page.getByTestId('code-block-copy')
-const tokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
+const tokens = page.locate('.meowdown-content pre code span[style*="light-dark("]')
 
 const CODE_BLOCK_MD = '```rust\nfn main() {}\n```'
 
@@ -90,7 +90,7 @@ describe('code block language selector', () => {
   })
 })
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const menuButton = page.getByTestId('code-block-menu')
 const menuPopup = page.getByTestId('code-block-menu-popup')
 const menuLanguageItem = page.getByTestId('code-block-menu-language')
@@ -244,7 +244,7 @@ describe('code block menu', () => {
 })
 
 const mathPreview = page.getByTestId('code-block-math-preview')
-const mathSource = page.locate('.ProseMirror pre[data-language="math"]')
+const mathSource = page.locate('.meowdown-content pre[data-language="math"]')
 
 // The leading paragraph keeps the initial caret outside the math block; a
 // document holding only the block would start with the caret inside it.
@@ -289,7 +289,7 @@ describe('code block math preview', () => {
 
   it('shows no preview for other languages', async () => {
     await render(<ProseKitEditor initialMarkdown={CODE_BLOCK_MD} />)
-    await expect.element(page.locate('.ProseMirror pre[data-language="rust"]')).toBeVisible()
+    await expect.element(page.locate('.meowdown-content pre[data-language="rust"]')).toBeVisible()
     await expect.element(mathPreview).not.toBeInTheDocument()
   })
 
@@ -320,7 +320,7 @@ describe('code block math preview', () => {
 })
 
 const mermaidPreview = page.getByTestId('code-block-mermaid-preview')
-const mermaidSource = page.locate('.ProseMirror pre[data-language="mermaid"]')
+const mermaidSource = page.locate('.meowdown-content pre[data-language="mermaid"]')
 
 const MERMAID_BLOCK_MD = 'before\n\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```'
 
@@ -495,15 +495,16 @@ describe('typing over code block selections', () => {
     )
     // The bug only triggers once highlight token spans wrap the code text.
     await expect.element(tokens.first(), { timeout: 15000 }).toBeInTheDocument()
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
     const codeStart = 1
-    const codeEnd = codeStart + view.state.doc.child(0).content.size
+    const first = view.state.doc.content[0]
+    const codeEnd = codeStart + (first.isPlot ? first.contentLength : 0)
     return { ref, view, codeStart, codeEnd }
   }
 
-  function selectCodeRange(view: EditorView, anchor: number, head: number) {
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+  function selectCodeRange(view: Wordgard, anchor: number, head: number) {
+    view.dispatch({ selection: GardSelection.range(anchor, head) })
     view.focus()
   }
 

@@ -11,7 +11,7 @@ import type { ImageOptions } from './image.ts'
 import type { WikiEmbedResolution } from './wiki-embed.ts'
 import type { WikilinkClickHandler } from './wikilink-click.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 function setup(
   markdown: string,

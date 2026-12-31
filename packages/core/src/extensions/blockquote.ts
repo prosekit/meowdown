@@ -23,7 +23,7 @@ function defineBlockquoteInputRule(): GardState.Extension {
     const block = match[0].from.textblockParent
     if (!block || match[0].from.pos !== block.start) return null
 
-    const wrappable = findWrappable(block.posBefore, block.posAfter, MeowdownBlockquote)
+    const wrappable = findWrappable(match[0].from, match[0].from, MeowdownBlockquote)
     if (!wrappable) return null
 
     const wrapChanges = wrapBlockRange(wrappable, MeowdownBlockquote)

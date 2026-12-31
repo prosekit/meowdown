@@ -159,10 +159,46 @@ function rangeHasDefinitionCandidate(doc: Plot.Doc, from: number, to: number): b
   return found
 }
 
+function isUnrelatedListTagChange(
+  oldDoc: Plot.Doc,
+  oldStart: number,
+  oldEnd: number,
+  newDoc: Plot.Doc,
+  newStart: number,
+  newEnd: number,
+): boolean {
+  if (oldEnd - oldStart !== 1 || newEnd - newStart !== 1) return false
+  const oldNode = oldDoc.resolve(oldStart).nodeAfter
+  const newNode = newDoc.resolve(newStart).nodeAfter
+  if (
+    !oldNode?.isPlot ||
+    oldNode.type !== MeowdownList ||
+    !newNode?.isPlot ||
+    newNode.type !== MeowdownList
+  ) {
+    return false
+  }
+  const oldIsTask = (oldNode.tag.param as MeowdownListParam).kind === 'task'
+  const newIsTask = (newNode.tag.param as MeowdownListParam).kind === 'task'
+  return oldIsTask === newIsTask
+}
+
 function transactionTouchesDefinitions(transaction: Transaction): boolean {
   let touched = false
   transaction.changes.iterChangedRanges((oldStart, oldEnd, newStart, newEnd) => {
     if (touched) return
+    if (
+      isUnrelatedListTagChange(
+        transaction.startState.doc,
+        oldStart,
+        oldEnd,
+        transaction.newDoc,
+        newStart,
+        newEnd,
+      )
+    ) {
+      return
+    }
     touched =
       rangeHasDefinitionCandidate(transaction.startState.doc, oldStart, oldEnd) ||
       rangeHasDefinitionCandidate(transaction.newDoc, newStart, newEnd)

@@ -2,24 +2,29 @@ import { GardState, Transaction } from 'wordgard/state'
 
 import type { EditorConfig } from './editor-config-types.ts'
 
-export const updateEditorConfigEffect = Transaction.Effect.define<Partial<EditorConfig>>({
+export interface EditorConfigBox {
+  current: EditorConfig
+}
+
+export const updateEditorConfigEffect = Transaction.Effect.define<EditorConfig>({
   name: 'meowdown-update-editor-config',
 })
 
-export const editorConfigField = GardState.Field.define<EditorConfig>({
+export const editorConfigField = GardState.Field.define<EditorConfigBox>({
   name: 'meowdown-editor-config',
-  create: () => ({}),
-  update(value, tr) {
-    let next = value
+  create: () => ({ current: {} }),
+  update(box, tr) {
+    let changed = false
     for (const effect of tr.effects) {
       if (effect.is(updateEditorConfigEffect)) {
-        next = { ...next, ...effect.value }
+        box.current = effect.value
+        changed = true
       }
     }
-    return next
+    return changed ? { current: box.current } : box
   },
 })
 
 export function getEditorConfig(state: GardState): EditorConfig {
-  return state.field(editorConfigField, false) ?? {}
+  return state.field(editorConfigField, false)?.current ?? {}
 }

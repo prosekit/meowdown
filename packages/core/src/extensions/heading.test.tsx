@@ -1,8 +1,9 @@
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { parse, serialize, type Plot } from 'wordgard/doc'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { getPlotText } from '../schema/index.ts'
 import { setupFixture } from '../testing/index.ts'
 
 const LEVELS = [1, 2, 3, 4, 5, 6] as const
@@ -13,7 +14,7 @@ describe('keymap', () => {
       using fixture = setupFixture()
       const { n } = fixture
       fixture.set(n.doc(n.paragraph('title<a>')))
-      fixture.view.focus()
+      fixture.wg.focus()
       await userEvent.keyboard(`{ControlOrMeta>}{Alt>}${level}{/Alt}{/ControlOrMeta}`)
       expect(docToMarkdown(fixture.doc)).toBe(`${'#'.repeat(level)} title\n`)
     })
@@ -23,7 +24,7 @@ describe('keymap', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.heading({ level: 1 }, 'title<a>')))
-    fixture.view.focus()
+    fixture.wg.focus()
     await userEvent.keyboard(`{ControlOrMeta>}{Alt>}1{/Alt}{/ControlOrMeta}`)
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
   })
@@ -32,7 +33,7 @@ describe('keymap', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('title<a>')))
-    fixture.view.focus()
+    fixture.wg.focus()
     await userEvent.keyboard(`{ControlOrMeta>}1{/ControlOrMeta}`)
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
   })
@@ -41,28 +42,23 @@ describe('keymap', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.heading({ level: 1 }, '<a>title')))
-    fixture.view.focus()
+    fixture.wg.focus()
     await userEvent.keyboard('{Backspace}')
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
   })
 })
 
 describe('soft line break', () => {
-  it('declares whitespace: pre', () => {
-    using fixture = setupFixture()
-    expect(fixture.schema.nodes.heading.spec.whitespace).toBe('pre')
-  })
-
   it('keeps a multi-line setext heading through a DOM round-trip', () => {
     using fixture = setupFixture()
     const { schema, n } = fixture
     const doc = n.doc(n.heading({ level: 1 }, 'Foo bar\nbaz qux'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM(document)
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).textContent).toBe('Foo bar\nbaz qux')
+    const parsed = parse(schema, container)
+    expect(getPlotText(parsed.content[0] as Plot)).toBe('Foo bar\nbaz qux')
   })
 })

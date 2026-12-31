@@ -12,7 +12,7 @@ import { MarkdownEditor } from './editor.tsx'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle, SelectionMenuContext, SelectionMenuItem } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const menu = page.getByTestId('selection-menu')
 const affordance = page.getByTestId('selection-menu-affordance')
 

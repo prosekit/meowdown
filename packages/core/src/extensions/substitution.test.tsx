@@ -30,10 +30,10 @@ describe('substitutions', () => {
       fixture.view.focus()
 
       await userEvent.keyboard(input)
-      expect(fixture.doc.textContent).toBe(`before ${input}after`)
+      expect(fixture.doc.textContent()).toBe(`before ${input}after`)
 
       await userEvent.keyboard(' ')
-      expect(fixture.doc.textContent).toBe(`before ${output} after`)
+      expect(fixture.doc.textContent()).toBe(`before ${output} after`)
     },
   )
 
@@ -61,10 +61,10 @@ describe('substitutions', () => {
       fixture.view.focus()
 
       await userEvent.keyboard(`${input} `)
-      expect(fixture.doc.textContent).toBe(`before ${output} after`)
+      expect(fixture.doc.textContent()).toBe(`before ${output} after`)
 
       await userEvent.keyboard('{Backspace}')
-      expect(fixture.doc.textContent).toBe(`before ${input} after`)
+      expect(fixture.doc.textContent()).toBe(`before ${input} after`)
     },
   )
 
@@ -75,7 +75,7 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('(c) x{Backspace}')
-    expect(fixture.doc.textContent).toBe('© ')
+    expect(fixture.doc.textContent()).toBe('© ')
   })
 
   it.each([
@@ -88,7 +88,7 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard(keys)
-    expect(fixture.doc.textContent).toBe(expected)
+    expect(fixture.doc.textContent()).toBe(expected)
   })
 
   it.each([
@@ -101,8 +101,8 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard(keys)
-    expect(fixture.doc.textContent).toContain('(c)')
-    expect(fixture.doc.textContent).not.toContain('©')
+    expect(fixture.doc.textContent()).toContain('(c)')
+    expect(fixture.doc.textContent()).not.toContain('©')
   })
 
   it('uses the matching suffix in `->>`', async () => {
@@ -112,7 +112,7 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('->> ')
-    expect(fixture.doc.textContent).toBe('-» ')
+    expect(fixture.doc.textContent()).toBe('-» ')
   })
 
   it.each([
@@ -178,7 +178,7 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('--- ')
-    expect(fixture.doc.textContent).toBe('x-— ')
+    expect(fixture.doc.textContent()).toBe('x-— ')
   })
 
   it('undoes only the latest replacement', async () => {
@@ -188,9 +188,9 @@ describe('substitutions', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('<- -> ')
-    expect(fixture.doc.textContent).toBe('← → ')
+    expect(fixture.doc.textContent()).toBe('← → ')
 
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('← -> ')
+    expect(fixture.doc.textContent()).toBe('← -> ')
   })
 })

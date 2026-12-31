@@ -1,6 +1,7 @@
-import { createEditor, type NodeJSON } from '@prosekit/core'
 import { test } from 'vitest'
+import type { Node, Plot } from 'wordgard/doc'
 
+import { createEditor } from '../editor.ts'
 import { defineEditorExtension } from '../extensions/extension.ts'
 
 import { docToMarkdown } from './pm-to-md.ts'
@@ -14,13 +15,14 @@ import { sampleContent } from './sample-content.ts'
 
 const editor = createEditor({ extension: defineEditorExtension() })
 
-const largeContent: NodeJSON = {
-  type: 'doc',
-  content: Array.from({ length: 200 }, () => sampleContent.content ?? []).flat(),
+const sample = sampleContent as { content?: Node.JSON[] }
+const largeContent: Node.JSON = {
+  type: 'Doc',
+  content: Array.from({ length: 200 }, () => sample.content ?? []).flat(),
 }
 
-const sampleNode = editor.schema.nodeFromJSON(sampleContent)
-const largeNode = editor.schema.nodeFromJSON(largeContent)
+const sampleNode = editor.schema.nodeFromJSON(sampleContent) as Plot.Doc
+const largeNode = editor.schema.nodeFromJSON(largeContent) as Plot.Doc
 
 test('docToMarkdown', async ({ bench }) => {
   await bench.compare(

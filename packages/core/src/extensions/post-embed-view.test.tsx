@@ -15,7 +15,7 @@ import type { EditorExtensionOptions } from './extension.ts'
 import type { ImageOptions } from './image.ts'
 import { formatMagicComment, parseMagicComment } from './magic-comment.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const xPostEmbed = pmRoot.getByTestId('x-post-embed')
 const xPostCard = xPostEmbed.locate('[data-meowdown-embed="x"]')
 const videoEmbed = pmRoot.getByTestId('youtube-video-embed')

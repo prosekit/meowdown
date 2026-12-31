@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { Plot } from 'wordgard/doc'
+
+import { getPlotText } from '../schema/index.ts'
 import { userEvent } from 'vitest/browser'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
@@ -61,8 +64,8 @@ describe('pending replacement', () => {
     editor.commands.appendPendingReplacementText('goodbye **friend**')
     expect(editor.commands.acceptPendingReplacement()).toBe(true)
 
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).textContent).toBe('say goodbye **friend** end')
+    expect(fixture.doc.content.length).toBe(1)
+    expect(getPlotText(fixture.doc.content[0] as Plot)).toBe('say goodbye **friend** end')
     expect(getPendingReplacement(fixture.state)).toBeNull()
   })
 
@@ -130,10 +133,10 @@ describe('pending replacement', () => {
 
     const pending = getPendingReplacement(fixture.state)
     expect(pending?.text).toBe('goodbye')
-    expect(pending && fixture.doc.textBetween(pending.from, pending.to)).toBe('hello')
+    expect(pending && fixture.doc.textContent({ from: pending.from, to: pending.to })).toBe('hello')
 
     editor.commands.acceptPendingReplacement()
-    expect(fixture.doc.child(0).textContent).toBe('Xsay goodbye end')
+    expect(getPlotText(fixture.doc.content[0] as Plot)).toBe('Xsay goodbye end')
   })
 
   it('discards a replace stage when its source range is deleted', () => {
@@ -147,7 +150,7 @@ describe('pending replacement', () => {
     editor.commands.insertText({ text: '!' })
 
     expect(getPendingReplacement(fixture.state)).toBeNull()
-    expect(fixture.doc.child(0).textContent).toBe('say ! end')
+    expect(getPlotText(fixture.doc.content[0] as Plot)).toBe('say ! end')
   })
 
   it('restarting the stage resets the accumulated text (retry)', () => {

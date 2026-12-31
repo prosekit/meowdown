@@ -1,32 +1,35 @@
 import { describe, expect, it } from 'vitest'
+import { Slice } from 'wordgard/doc'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
+import { pasteHTML, setupFixture, type Fixture } from '../testing/index.ts'
+
+import { serializeClipboardSlice } from './clipboard.ts'
+import { getMarkMode } from './mark-mode-config.ts'
 
 function serializeToClipboardHTML(fixture: Fixture, markdown: string): string {
-  const { editor, view } = fixture
-  fixture.set(markdownToDoc(markdown, { nodes: editor.nodes }))
-  const doc = view.state.doc
-  const slice = doc.slice(0, doc.content.size)
-  return view.serializeForClipboard(slice).dom.innerHTML
+  const { schema, wg } = fixture
+  fixture.set(markdownToDoc(markdown, { schema }))
+  const doc = wg.state.doc
+  const slice = Slice.get(doc, 0, doc.length)
+  return serializeClipboardSlice(schema, slice, getMarkMode(wg.state)).html
 }
 
 function roundTripThroughClipboard(fixture: Fixture, markdown: string): string {
   const html = serializeToClipboardHTML(fixture, markdown)
-  const { n, view } = fixture
+  const { n, wg } = fixture
   fixture.set(n.doc(n.paragraph()))
-  view.pasteHTML(html)
-  return docToMarkdown(view.state.doc)
+  pasteHTML(wg, html)
+  return docToMarkdown(wg.state.doc)
 }
 
 describe('list clipboard serializer', () => {
   it('keeps the round task marker in the clipboard HTML', () => {
     using fixture = setupFixture()
     const html = serializeToClipboardHTML(fixture, '+ [ ] Task')
-    expect(html).toContain('data-pm-slice')
-    expect(html).toContain('data-list-kind="task"')
-    expect(html).toContain('data-list-marker="+"')
+    expect(html).toContain('data-meowdown')
+    expect(html).toContain('+ [ ] Task')
   })
 
   it('round-trips a round task', () => {

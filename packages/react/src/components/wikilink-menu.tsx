@@ -1,35 +1,14 @@
-import type { EditorExtension } from '@meowdown/core'
-import { canUseRegexLookbehind } from '@prosekit/core'
-import { useEditor } from '@prosekit/react'
-import {
-  AutocompleteEmpty,
-  AutocompleteItem,
-  AutocompletePopup,
-  AutocompletePositioner,
-  AutocompleteRoot,
-} from '@prosekit/react/autocomplete'
-import { use, useCallback, useEffect, useState, type ReactElement } from 'react'
+import { textToInlineLeaves } from '@meowdown/core'
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { GardSelection } from 'wordgard/state'
 
-import { returnsTrue } from '../utils/returns-true.ts'
+import { useEditor } from '../context/editor-context.tsx'
 
-import styles from './autocomplete-menu.module.css'
-import { CollisionBoundaryContext, toFloatingBoundary } from './collision-boundary.ts'
+import { AutocompletePopup, type AutocompletePopupItem } from './autocomplete-popup.tsx'
 import type { WikilinkItem, WikilinkSearchHandler } from './types.ts'
 
 // Open the wikilink menu on either "[[" or "@", and close on "[" or "]".
-//
-// - "[[" matches "[[", "[[query", "[[multi word query". A space right after
-//   "[[" is fine, so "[[ note" keeps the menu open.
-// - "@" matches "@", "@query", "@multi word query", but NOT "@ ": a space
-//   right after "@" cancels it, so prose like "meet @ 5pm" never opens the
-//   menu. The lookbehind also keeps "@" inside a word (e.g. emails) from
-//   triggering; the fallback drops only that boundary guard.
-const regex = new RegExp(
-  String.raw`(?:\[\[[^[\]]*|` +
-    (canUseRegexLookbehind() ? String.raw`(?<!\S)` : '') +
-    String.raw`@(?:[^[\]\s][^[\]]*)?)$`,
-  'u',
-)
+const regex = /(?:\[\[[^[\]]*|(?<!\S)@(?:[^[\]\s][^[\]]*)?)$/u
 
 function queryFromRegexMatch(match: RegExpExecArray): string {
   return match[0].replace(/^(?:\[\[|@)/, '').trim()
@@ -39,19 +18,13 @@ interface WikilinkMenuProps {
   onWikilinkSearch: WikilinkSearchHandler
 }
 
-// Deliberately not shared with TagMenu: the two menus are expected to
-// diverge, so the duplication is kept until the differences are clear.
-
 export function WikilinkMenu({ onWikilinkSearch }: WikilinkMenuProps): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const collisionBoundary = use(CollisionBoundaryContext)
+  const editor = useEditor()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<WikilinkItem[]>([])
   const [loading, setLoading] = useState(false)
 
-  // Searches notes (sync or async) and applies the result, unless aborted in
-  // the meantime.
   const fetchItems = useCallback(
     async (query: string, signal: AbortSignal): Promise<void> => {
       if (signal.aborted) return
@@ -67,7 +40,6 @@ export function WikilinkMenu({ onWikilinkSearch }: WikilinkMenuProps): ReactElem
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    // Defer so the effect body doesn't call setState synchronously.
     queueMicrotask(() => {
       void fetchItems(query, controller.signal)
     })
@@ -76,43 +48,39 @@ export function WikilinkMenu({ onWikilinkSearch }: WikilinkMenuProps): ReactElem
     }
   }, [open, query, fetchItems])
 
+  const popupItems = useMemo<AutocompletePopupItem[]>(
+    () =>
+      items.map((item) => ({
+        key: item.target,
+        value: item.target,
+        label: item.label ?? item.target,
+        detail: item.detail,
+        detailTitle: item.detail,
+        onSelect: () => {
+          const text = `[[${item.target}]]`
+          const { from, to } = editor.state.selection
+          editor.dispatch({
+            changes: { from, to, insert: textToInlineLeaves(text) },
+            selection: GardSelection.cursor(from + text.length),
+            scrollIntoView: true,
+            userEvent: 'input',
+          })
+          item.onSelect?.()
+        },
+      })),
+    [editor, items],
+  )
+
   return (
-    <AutocompleteRoot
+    <AutocompletePopup
       regex={regex}
-      filter={returnsTrue}
+      testId="wikilink-menu"
+      items={popupItems}
+      emptyText={loading ? 'Loading...' : 'No notes found'}
       followCursor
       queryBuilder={queryFromRegexMatch}
-      onOpenChange={(event) => setOpen(event.detail)}
-      onQueryChange={(event) => setQuery(event.detail)}
-    >
-      <AutocompletePositioner
-        className={styles.Positioner}
-        boundary={toFloatingBoundary(collisionBoundary)}
-      >
-        <AutocompletePopup className={styles.Popup} data-testid="wikilink-menu">
-          {items.map((item) => (
-            <AutocompleteItem
-              key={item.target}
-              value={item.target}
-              className={styles.Item}
-              onSelect={() => {
-                editor.commands.insertText({ text: `[[${item.target}]]` })
-                item.onSelect?.()
-              }}
-            >
-              <span className={styles.Label}>{item.label ?? item.target}</span>
-              {item.detail ? (
-                <span className={styles.Detail} title={item.detail}>
-                  {item.detail}
-                </span>
-              ) : null}
-            </AutocompleteItem>
-          ))}
-          <AutocompleteEmpty className={styles.Item}>
-            {loading ? 'Loading...' : 'No notes found'}
-          </AutocompleteEmpty>
-        </AutocompletePopup>
-      </AutocompletePositioner>
-    </AutocompleteRoot>
+      onOpenChange={setOpen}
+      onQueryChange={setQuery}
+    />
   )
 }

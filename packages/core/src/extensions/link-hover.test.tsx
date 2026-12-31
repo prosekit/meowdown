@@ -1,15 +1,16 @@
-import { definePlugin, Priority, withPriority } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { Leaf } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
 
 import { LINK_TEXT_MARK_CLASS } from '../class-names.ts'
+import { Priority, withPriority } from '../editor.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { updateEditorConfig } from './editor-config.ts'
 import { defineLinkHoverHandler, dismissLinkHover, type LinkHoverHandler } from './link-hover.ts'
 
-const markdownLink = page.locate(`.ProseMirror .${LINK_TEXT_MARK_CLASS}`)
+const markdownLink = page.locate(`.meowdown-content .${LINK_TEXT_MARK_CLASS}`)
 
 function applyHoverable(markdown: string, onHoverChange: LinkHoverHandler) {
   const fixture = setupFixture()
@@ -25,17 +26,11 @@ function applyHoverable(markdown: string, onHoverChange: LinkHoverHandler) {
  */
 function recordPassedMouseDowns(fixture: ReturnType<typeof setupFixture>): boolean[] {
   const passed: boolean[] = []
-  const plugin = new Plugin({
-    props: {
-      handleDOMEvents: {
-        mousedown: (_view, event) => {
-          passed.push(event.defaultPrevented)
-          return false
-        },
-      },
-    },
+  const ext = Wordgard.domEventHandler('mousedown', (event) => {
+    passed.push(event.defaultPrevented)
+    return false
   })
-  fixture.editor.use(withPriority(definePlugin(plugin), Priority.lowest))
+  fixture.editor.use(withPriority(ext, Priority.lowest))
   return passed
 }
 
@@ -77,7 +72,7 @@ describe('Markdown-link hover callback', () => {
 
     await markdownLink.hover()
     await vi.waitFor(() => expect(onHoverChange).toHaveBeenCalled())
-    fixture.view.dispatch(fixture.state.tr.insertText('new ', 1))
+    fixture.wg.dispatch({ changes: { from: 1, to: 1, insert: [Leaf.text('new ')] } })
 
     expect(onHoverChange.mock.calls.map(([hit]) => hit?.payload.href)).toEqual([
       'https://example.com',

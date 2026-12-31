@@ -1,14 +1,16 @@
 import { Popover } from '@base-ui/react/popover'
 import {
+  acceptPendingReplacement,
   definePendingReplacementHandler,
+  discardPendingReplacement,
   getPendingReplacement,
   getVirtualElementFromRange,
-  type EditorExtension,
   type PendingReplacement,
   type VirtualElement,
 } from '@meowdown/core'
-import { useEditor, useExtension } from '@prosekit/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+
+import { runCommand, useEditor, useExtension } from '../context/editor-context.tsx'
 
 import styles from './pending-replacement-preview.module.css'
 import type { PendingReplacementResolveHandler } from './types.ts'
@@ -63,7 +65,7 @@ export function PendingReplacementPreview({
   actions,
   onResolve,
 }: PendingReplacementPreviewProps): ReactNode {
-  const editor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const [pending, setPending] = useState<PendingReplacement | null>(null)
 
   const extension = useMemo(() => {
@@ -84,33 +86,24 @@ export function PendingReplacementPreview({
   // the text it previews. The end caret keeps it by the last line.
   const to = pending?.to
   const anchor: VirtualElement | undefined = useMemo(() => {
-    if (to == null) return
-    return getVirtualElementFromRange(editor.view, { from: to, to })
+    if (to == null || !editor.wg) return
+    return getVirtualElementFromRange(editor.wg, { from: to, to })
   }, [to, editor])
 
-  // When a stage starts, make room for the preview: with the anchor scrolled
-  // out of view (a selection taller than the viewport) the popover would open
-  // where the user cannot see it, and with the anchor near the viewport bottom
-  // the popover would flip up over the very text it replaces. The anchor line
-  // is scrolled to where the popover fits below it. Keyed on whether a stage
-  // exists, not its value: streamed text and range remaps must not re-scroll,
-  // and a retry restages without ending, so it stays put too.
   const staged = pending !== null
   useEffect(() => {
-    if (!staged) return
-    const view = editor.view
-    const position = getPendingReplacement(view.state)?.to
+    if (!staged || !editor.wg) return
+    const wg = editor.wg
+    const position = getPendingReplacement(wg.state)?.to
     if (position == null) return
     const clearanceBottom = window.innerHeight - PREVIEW_CLEARANCE
-    let coords = view.coordsAtPos(position)
+    let coords = wg.coordsAtPos(position)
     if (coords.top >= 0 && coords.bottom <= clearanceBottom) return
-    const { node } = view.domAtPos(position)
+    const { node } = wg.domAtPos(position)
     const element = node instanceof Element ? node : node.parentElement
     if (!element) return
     element.scrollIntoView({ block: 'center' })
-    // Centering may still leave too little room in a short viewport; nudge the
-    // nearest scroller the rest of the way, without pushing the line off-top.
-    coords = view.coordsAtPos(position)
+    coords = wg.coordsAtPos(position)
     const overflow = coords.bottom - clearanceBottom
     const nudge = Math.min(overflow, Math.max(0, coords.top - SCROLL_TOP_MARGIN))
     if (nudge > 0) {
@@ -122,11 +115,11 @@ export function PendingReplacementPreview({
   if (!pending) return null
 
   const discard = (): void => {
-    editor.commands.discardPendingReplacement()
+    runCommand(editor, discardPendingReplacement())
     editor.focus()
   }
   const accept = (): void => {
-    editor.commands.acceptPendingReplacement()
+    runCommand(editor, acceptPendingReplacement())
     editor.focus()
   }
 

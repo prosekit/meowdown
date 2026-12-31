@@ -340,9 +340,6 @@ const ImageWidget = Widget.define<ImageWidgetParam>(
       a.from === b.from &&
       a.to === b.to &&
       sameImageAttrs(a.attrs, b.attrs) &&
-      a.options.resolveImageUrl === b.options.resolveImageUrl &&
-      a.options.resolveXPost === b.options.resolveXPost &&
-      a.options.resolveYouTubeVideo === b.options.resolveYouTubeVideo &&
       a.options.mediaUrlProtocols === b.options.mediaUrlProtocols,
     render: (param, wg) => {
       const { attrs, options, from, to } = param

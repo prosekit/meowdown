@@ -102,12 +102,7 @@ interface FileWidgetParam {
 
 const FileWidget = Widget.define<FileWidgetParam>(
   guardWidgetSpec({
-    eq: (a, b) =>
-      a.from === b.from &&
-      a.to === b.to &&
-      a.href === b.href &&
-      a.name === b.name &&
-      a.resolveFileInfo === b.resolveFileInfo,
+    eq: (a, b) => a.from === b.from && a.to === b.to && a.href === b.href && a.name === b.name,
     render: (value) => {
       const preview = document.createElement('span')
       preview.className = `${FILE_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS} ${FILE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`

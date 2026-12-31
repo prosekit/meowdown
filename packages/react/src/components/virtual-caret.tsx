@@ -1,6 +1,7 @@
 import { defineVirtualCaret } from '@meowdown/core'
-import { useExtension } from '@prosekit/react'
 import { useMemo, useState, type ReactElement } from 'react'
+
+import { useExtension } from '../context/editor-context.tsx'
 
 // A leaf that owns the caret layer: React renders the div and the extension
 // draws into it. `useExtension` reads the editor from context.

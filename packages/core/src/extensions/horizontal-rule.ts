@@ -40,7 +40,7 @@ export function insertHorizontalRule(attrs?: MeowdownHorizontalRuleAttrs): Comma
   }
 }
 
-const HORIZONTAL_RULE_REGEX = /^(?:---|___|\*\*\*)\s$/
+const HORIZONTAL_RULE_REGEX = /^(?:---|___|\*\*\*)$/
 
 function defineHorizontalRuleInputRule(): GardState.Extension {
   return defineBlockInputRule(HORIZONTAL_RULE_REGEX, (state, match): Transaction.Spec | null => {

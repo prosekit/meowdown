@@ -845,7 +845,7 @@ describe('soft breaks', () => {
     const doc2 = n.doc(n.paragraph('foo'), n.heading({ level: 1 }, 'bar'))
     const markdown = docToMarkdown(doc1)
     expect(markdown).toBe('foo\n# bar\n')
-    expect(markdownToDoc(markdown, { nodes: n }).eq(doc2)).toBe(true)
+    expect(markdownToDoc(markdown).eq(doc2)).toBe(true)
   })
 
   // A blank line ends a paragraph in CommonMark, so a paragraph can never hold
@@ -856,7 +856,7 @@ describe('soft breaks', () => {
     const doc2 = n.doc(n.paragraph('foo'), n.paragraph('bar'))
     const markdown = docToMarkdown(doc1)
     expect(markdown).toBe('foo\n\nbar\n')
-    expect(markdownToDoc(markdown, { nodes: n }).eq(doc2)).toBe(true)
+    expect(markdownToDoc(markdown).eq(doc2)).toBe(true)
   })
 
   it('drops a break with nothing after it', () => {

@@ -25,8 +25,6 @@ import type {
   YouTubeVideoClickHandler,
   YouTubeVideoResolver,
 } from '@meowdown/core'
-import type { SelectionJSON } from '@prosekit/core'
-import type { ReactNodeViewComponent } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
 import { useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
 
@@ -39,7 +37,9 @@ import type {
   EditorHandle,
   EditorStateSnapshot,
   PendingReplacementResolveHandler,
+  ReactNodeViewComponent,
   SelectionHint,
+  SelectionJSON,
   SelectionMenuSearchHandler,
   SlashMenuSearchHandler,
   TagSearchHandler,

@@ -1,20 +1,22 @@
 import '../testing/index.ts'
 
-import { isNodeOfType } from '@meowdown/core'
+import { Cell, insertTrigger } from '@meowdown/core'
 import { noop } from '@ocavue/utils'
-import type { EditorNode } from '@prosekit/pm/model'
-import { TextSelection } from '@prosekit/pm/state'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
+
+import { runCommand } from '../context/editor-context.tsx'
 
 import { setupCollisionBoundary } from '../testing/collision-boundary.ts'
 
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle, SlashMenuItem } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const menu = page.getByTestId('slash-menu')
 
 const LABELS = [
@@ -109,7 +111,7 @@ describe('SlashMenu', () => {
     await userEvent.keyboard('{Enter}')
 
     await expect.element(menu).not.toBeVisible()
-    await expect.element(page.locate('.ProseMirror table')).toBeInTheDocument()
+    await expect.element(page.locate('.meowdown-content table')).toBeInTheDocument()
     expect(ref.current?.getMarkdown()).not.toContain('/table')
   })
 
@@ -125,7 +127,7 @@ describe('SlashMenu', () => {
     await expect.element(menu).not.toBeVisible()
     await userEvent.keyboard('{Enter}')
 
-    await expect.element(page.locate('.ProseMirror table')).not.toBeInTheDocument()
+    await expect.element(page.locate('.meowdown-content table')).not.toBeInTheDocument()
     expect(ref.current?.getMarkdown()).toBe('Name // Table\n\n')
   })
 
@@ -358,7 +360,8 @@ describe('SlashMenu', () => {
     const ref = createRef<EditorHandle>()
     await render(<ProseKitEditor ref={ref} />)
     await pmRoot.click()
-    ref.current?.getEditor()?.commands.insertTrigger('/')
+    const editor = ref.current?.getEditor()
+    if (editor) runCommand(editor, insertTrigger('/'))
     await expect.element(menu).toBeVisible()
     expect(ref.current?.getMarkdown()).toBe('/\n')
   })
@@ -368,7 +371,8 @@ describe('SlashMenu', () => {
     await render(<ProseKitEditor ref={ref} />)
     await pmRoot.click()
     await userEvent.keyboard('Hello')
-    ref.current?.getEditor()?.commands.insertTrigger('/')
+    const editor = ref.current?.getEditor()
+    if (editor) runCommand(editor, insertTrigger('/'))
     await expect.element(menu).toBeVisible()
     expect(ref.current?.getMarkdown()).toBe('Hello /\n')
   })
@@ -397,13 +401,11 @@ describe('SlashMenu', () => {
     await render(<ProseKitEditor ref={ref} initialMarkdown={'| a | b |\n| --- | --- |\n|  |  |'} />)
     await pmRoot.click()
 
-    const view = ref.current?.getEditor()?.view
+    const view = ref.current?.getEditor()?.wg
     if (!view) throw new Error('editor not mounted')
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, firstBodyCellCaret(view.state.doc)),
-      ),
-    )
+    view.dispatch({
+      selection: GardSelection.cursor(firstBodyCellCaret(view.state.doc)),
+    })
     view.focus()
 
     await userEvent.keyboard('/')
@@ -426,11 +428,11 @@ describe('SlashMenu', () => {
 /**
  * A caret position inside the first body cell's paragraph.
  */
-function firstBodyCellCaret(doc: EditorNode): number {
+function firstBodyCellCaret(doc: Plot.Doc): number {
   let caret = -1
-  doc.descendants((node, pos) => {
-    if (caret < 0 && isNodeOfType(node, 'tableCell')) caret = pos + 2
-    return caret < 0
+  doc.iterate(0, doc.length, (node, pos) => {
+    if (caret < 0 && node.isPlot && node.type === Cell.type) caret = pos + 1
+    if (caret >= 0) return false
   })
   if (caret < 0) throw new Error('no body cell found')
   return caret

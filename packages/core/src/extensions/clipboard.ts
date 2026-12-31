@@ -66,7 +66,7 @@ function stripNodeForHideMode(node: Node): Node {
 
 function sliceToDoc(schema: Schema, slice: Slice): Plot.Doc | undefined {
   try {
-    const emptyDoc = schema.doc([])
+    const emptyDoc = schema.doc([MeowdownParagraph.create()])
     return ChangeSet.create(emptyDoc, { from: 0, to: emptyDoc.length, fit: slice }).apply(emptyDoc)
   } catch {
     return undefined

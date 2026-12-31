@@ -3,14 +3,11 @@ import { Menu } from '@base-ui/react/menu'
 import {
   codeBlockLanguages,
   deleteBlock,
-  isCodeBlockPreviewHiddenDecoration,
+  getPlotText,
+  isApple,
   type CodeBlockAttrs,
   type LanguageItem,
 } from '@meowdown/core'
-import { isApple } from '@prosekit/core'
-import { TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
-import type { ReactNodeViewProps } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
 import {
   memo,
@@ -20,10 +17,13 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type MouseEvent,
   type ReactElement,
 } from 'react'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
 import {
   ICON_BUTTON_CLASS,
@@ -35,7 +35,6 @@ import {
 import { setCaretCodeBlockMenu } from '../extensions/block-menu.ts'
 import { useKaTeX } from '../hooks/use-katex.ts'
 import { usePele } from '../hooks/use-pele.ts'
-import { NON_PROSE_PROPS } from '../utils/non-prose-props.ts'
 import { writeClipboardText } from '../utils/write-clipboard-text.ts'
 
 import { ActionMenuItem, ActionMenuPopup } from './action-menu.tsx'
@@ -51,17 +50,16 @@ import { CopyButton } from './copy-button.tsx'
 import { Icon } from './icon.tsx'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
+import type { CodeBlockViewProps } from './types.ts'
 
-export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
-  const { node, view, getPos, decorations, selected, setAttrs, contentRef } = props
+export function CodeBlockView(props: CodeBlockViewProps): ReactElement {
+  const { node, wg, getPos, caretInside, selected, setLanguage } = props
 
-  const attrs = node.attrs as CodeBlockAttrs
+  const attrs = node.tag.param as CodeBlockAttrs
   const language = attrs.language || ''
   const isMath = language === 'math'
   const isMermaid = language === 'mermaid'
-  const code = node.textContent
-
-  const caretInside = decorations.some(isCodeBlockPreviewHiddenDecoration)
+  const code = getPlotText(node)
 
   const katex = useKaTeX(isMath)
   const mermaid = usePele(isMermaid)
@@ -72,50 +70,42 @@ export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
 
   // The preview replaces the source only when the caret is elsewhere; with the
   // caret inside, the source stays on top and the preview updates live below.
-  // An empty or not-yet-rendered block keeps its source, so it never turns
-  // invisible and unclickable.
   const previewOnly = showPreview && !caretInside && code.trim() !== ''
+
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const wrapper = anchorRef.current?.closest(`.${styles.Root}`)
+    if (!wrapper) return
+    if (previewOnly) wrapper.setAttribute('data-preview', '')
+    else wrapper.removeAttribute('data-preview')
+  }, [previewOnly])
 
   const focusSource = useCallback(
     (event: MouseEvent) => {
       event.preventDefault()
       const pos = getPos()
       if (pos == null) return
-      const selection = TextSelection.near(view.state.doc.resolve(pos + 1), 1)
-      view.dispatch(view.state.tr.setSelection(selection))
-      view.focus()
+      wg.dispatch({
+        selection: GardSelection.cursor(pos + 1),
+      })
+      wg.focus()
     },
-    [view, getPos],
-  )
-
-  const setLanguage = useCallback(
-    (language: string) => {
-      setAttrs({ language } satisfies CodeBlockAttrs)
-    },
-    [setAttrs],
+    [wg, getPos],
   )
 
   return (
-    <div
-      className={styles.Root}
-      data-preview={previewOnly || undefined}
-      data-selected={selected || undefined}
-      data-testid="code-block"
-    >
-      <pre ref={contentRef} data-language={language} data-scroll-x {...NON_PROSE_PROPS}></pre>
-      {
-        /* Skip rendering the toolbar during dragging to improve the performance of rendering the drag preview image in Safari */
-        selected ? null : (
-          <CodeBlockToolbar
-            code={code}
-            language={language}
-            setLanguage={setLanguage}
-            view={view}
-            getPos={getPos}
-            caretInside={caretInside}
-          />
-        )
-      }
+    <>
+      <span ref={anchorRef} hidden />
+      {selected ? null : (
+        <CodeBlockToolbar
+          code={code}
+          language={language}
+          setLanguage={setLanguage}
+          wg={wg}
+          getPos={getPos}
+          caretInside={caretInside}
+        />
+      )}
       {showMathPreview && (
         <MathRender
           katex={katex}
@@ -137,7 +127,7 @@ export function CodeBlockView(props: ReactNodeViewProps): ReactElement {
           onMouseDown={focusSource}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -145,7 +135,7 @@ interface CodeBlockToolbarProps {
   code: string
   language: string
   setLanguage: (language: string) => void
-  view: EditorView
+  wg: Wordgard
   getPos: () => number | undefined
   caretInside: boolean
 }
@@ -154,7 +144,7 @@ function CodeBlockToolbar({
   code,
   language,
   setLanguage,
-  view,
+  wg,
   getPos,
   caretInside,
 }: CodeBlockToolbarProps) {
@@ -186,17 +176,17 @@ function CodeBlockToolbar({
 
   useEffect(() => {
     if (!caretInside) return
-    return setCaretCodeBlockMenu(view, () => {
+    return setCaretCodeBlockMenu(wg, () => {
       dispatch({ type: 'open', popup: 'menu', focusReturn: 'editor' })
     })
-  }, [caretInside, view])
+  }, [caretInside, wg])
 
   const finalFocus = getCodeBlockToolbarFinalFocus(state)
   const getFinalFocus = useCallback((): boolean => {
     if (finalFocus !== 'editor') return finalFocus === 'trigger'
-    view.focus()
+    wg.focus()
     return false
-  }, [finalFocus, view])
+  }, [finalFocus, wg])
 
   const handOverToLanguagePicker = useCallback(() => {
     dispatch({ type: 'handOver' })
@@ -209,12 +199,16 @@ function CodeBlockToolbar({
   const deleteCodeBlock = useCallback(() => {
     const pos = getPos()
     if (pos == null) return
-    deleteBlock(pos)(view.state, view.dispatch)
-    view.focus()
-  }, [getPos, view])
+    const result = deleteBlock(pos)(wg, null)
+    if (result !== false) wg.dispatch(result)
+    wg.focus()
+  }, [getPos, wg])
 
   // Read when the menu opens: a read-only switch does not re-render the view.
-  const canDeleteCodeBlock = useCallback(() => view.editable, [view])
+  const canDeleteCodeBlock = useCallback(
+    () => wg.contentDOM.getAttribute('contenteditable') !== 'false',
+    [wg],
+  )
 
   return (
     <div
@@ -258,9 +252,6 @@ interface CodeBlockMenuProps {
   onChangeLanguage: VoidFunction
   onCopyCode: VoidFunction
   onDelete: VoidFunction
-  /**
-   * Whether to offer `onDelete`, read each time the menu opens.
-   */
   canDelete: () => boolean
 }
 
@@ -354,8 +345,6 @@ function CodeBlockLanguagePicker({
   getFinalFocus,
 }: CodeBlockLanguagePickerProps): ReactElement {
   const collisionBoundary = use(CollisionBoundaryContext)
-  // Fall back to the raw value so an alias or unknown language still shows in
-  // the trigger instead of looking empty.
   const selected = useMemo<LanguageItem>(() => {
     return (
       codeBlockLanguages.find((item) => item.value === language) ?? {
@@ -367,7 +356,6 @@ function CodeBlockLanguagePicker({
 
   const [query, setQuery] = useState('')
 
-  // Offer the typed value as an option when it doesn't match a known one.
   const itemsForView = useMemo<readonly LanguageItem[]>(() => {
     const value = query.trim()
     if (!value) return codeBlockLanguages

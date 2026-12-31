@@ -1,8 +1,7 @@
-import { createMarkBuilders } from '@prosekit/core'
 import { test } from 'vitest'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
 import { inlineTextToMarkChunks } from './inline-text-to-mark-chunks.ts'
+import { getMarkBuilders } from './schema.ts'
 
 // Run with:  pnpm bench
 //
@@ -21,8 +20,7 @@ const mixedParagraph =
 const longParagraph = (mixedParagraph + ' ').repeat(50)
 
 test('inlineTextToMarkChunks', async ({ bench }) => {
-  const schema = defineEditorExtension().schema!
-  const markBuilders = createMarkBuilders<EditorExtension>(schema)
+  const markBuilders = getMarkBuilders()
 
   await bench.compare(
     bench('plain', () => {

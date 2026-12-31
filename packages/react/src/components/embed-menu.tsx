@@ -3,13 +3,11 @@ import {
   convertEmbedToLink,
   defineEmbedMenuHandler,
   deleteEmbed,
-  type EditorExtension,
   type TypedEditor,
 } from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
-import { useCallback, useEffect, useReducer, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, type ReactElement } from 'react'
 
+import { runCommand, useEditor, useExtension } from '../context/editor-context.tsx'
 import { writeClipboardText } from '../utils/write-clipboard-text.ts'
 
 import { ActionMenuItem, ActionMenuPopup } from './action-menu.tsx'
@@ -24,15 +22,17 @@ export interface EmbedMenuProps {
  * button or with `Mod-/` while one is selected. One instance serves them all.
  */
 export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor: TypedEditor = useEditor()
   const [state, dispatch] = useReducer(reduceEmbedMenu, EMBED_MENU_IDLE)
 
-  useEffect(() => {
-    const extension = defineEmbedMenuHandler((embed, button) => {
-      dispatch({ type: 'toggle', embed, button })
-    })
-    return queueExtension(editor, extension)
-  }, [editor])
+  const extension = useMemo(
+    () =>
+      defineEmbedMenuHandler((embed, button) => {
+        dispatch({ type: 'toggle', embed, button })
+      }),
+    [],
+  )
+  useExtension(extension)
 
   const open = state.phase === 'open'
   const button = state.phase === 'idle' ? undefined : state.button
@@ -75,7 +75,7 @@ export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
   }, [editor])
 
   const convertToLink = useCallback(() => {
-    if (embed) editor.exec(convertEmbedToLink(embed.from))
+    if (embed) runCommand(editor, convertEmbedToLink(embed.from))
   }, [editor, embed])
 
   const copyLink = useCallback(() => {
@@ -83,11 +83,11 @@ export function EmbedMenu({ readOnly = false }: EmbedMenuProps): ReactElement {
   }, [embed])
 
   const remove = useCallback(() => {
-    if (embed) editor.exec(deleteEmbed(embed.from))
+    if (embed) runCommand(editor, deleteEmbed(embed.from))
   }, [editor, embed])
 
   // Only X post and YouTube cards written as `![](url)` convert.
-  const canConvert = !readOnly && embed != null && convertEmbedToLink(embed.from)(editor.state)
+  const canConvert = !readOnly && embed != null && embed.kind !== 'image' && embed.syntax == null
 
   return (
     <Menu.Root open={open} onOpenChange={changeOpen} onOpenChangeComplete={completeOpenChange}>

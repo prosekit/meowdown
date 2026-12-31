@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
+import { DEFAULT_LIST_PARAM, MeowdownList } from '../schema/index.ts'
 import { setupHeadlessFixture } from '../testing/headless.ts'
 
 import {
@@ -137,28 +138,40 @@ describe('collectReferenceDefinitions', () => {
 })
 
 describe('updateReferenceDefinitions', () => {
-  it('rebuilds after a list kind AttrStep changes definition eligibility', () => {
+  it('rebuilds after a list kind change alters definition eligibility', () => {
     const fixture = setupHeadlessFixture()
     const { n } = fixture
     fixture.set(n.doc(n.list({ kind: 'task' }, n.paragraph('[doc]: /docs'))))
     const previous = collectReferenceDefinitions(fixture.doc)
     expect(previous.definitions.has('DOC')).toBe(false)
 
-    const transaction = fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet')
-    const current = updateReferenceDefinitions(previous, transaction, transaction.doc)
+    const transaction = fixture.state.update({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'bullet' })],
+      },
+    })
+    const current = updateReferenceDefinitions(previous, transaction, transaction.newDoc)
 
     expect(current).not.toBe(previous)
     expect(current.definitions.get('DOC')?.href).toBe('/docs')
   })
 
-  it('reuses the index after an unrelated list AttrStep', () => {
+  it('reuses the index after an unrelated list attribute change', () => {
     const fixture = setupHeadlessFixture()
     const { n } = fixture
     fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('[doc]: /docs'))))
     const previous = collectReferenceDefinitions(fixture.doc)
 
-    const transaction = fixture.state.tr.setNodeAttribute(0, 'checked', true)
-    const current = updateReferenceDefinitions(previous, transaction, transaction.doc)
+    const transaction = fixture.state.update({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'bullet', checked: true })],
+      },
+    })
+    const current = updateReferenceDefinitions(previous, transaction, transaction.newDoc)
 
     expect(current).toBe(previous)
   })

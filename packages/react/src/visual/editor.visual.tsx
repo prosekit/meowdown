@@ -28,7 +28,7 @@ import {
   type Scenario,
 } from './scenarios.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 const IMAGE_URLS: Record<string, string> = {
   'landscape.svg': createImageUrl(480, 270, '#4f86c6'),

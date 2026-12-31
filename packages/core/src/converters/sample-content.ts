@@ -1,20 +1,18 @@
-import type { NodeJSON } from '@prosekit/core'
+import type { Node } from 'wordgard/doc'
 
-export const sampleContent: NodeJSON = {
-  type: 'doc',
-  attrs: { frontmatter: null, frontmatterTight: false },
+export const sampleContent: Node.JSON = {
+  type: 'Doc',
   content: [
     {
       type: 'heading',
-      attrs: { level: 1, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Meowdown' }],
+      content: [{ type: 'Text', param: 'Meowdown' }],
     },
     {
       type: 'paragraph',
       content: [
         {
-          type: 'text',
-          text: 'A minimal markdown editor playground. Try editing this content.',
+          type: 'Text',
+          param: 'A minimal markdown editor playground. Try editing this content.',
         },
       ],
     },
@@ -22,25 +20,26 @@ export const sampleContent: NodeJSON = {
       type: 'paragraph',
       content: [
         {
-          type: 'text',
-          text: 'This paragraph has *italic*, **bold**, ~~strikethrough~~, and `inline code`. Also a [link to Lezer](https://lezer.codemirror.net).',
+          type: 'Text',
+          param:
+            'This paragraph has *italic*, **bold**, ~~strikethrough~~, and `inline code`. Also a [link to Lezer](https://lezer.codemirror.net).',
         },
       ],
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Headings' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Headings' }],
     },
     {
       type: 'heading',
-      attrs: { level: 3, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'This is an H3' }],
+      param: { level: 3, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'This is an H3' }],
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Blockquote' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Blockquote' }],
     },
     {
       type: 'blockquote',
@@ -49,8 +48,8 @@ export const sampleContent: NodeJSON = {
           type: 'paragraph',
           content: [
             {
-              type: 'text',
-              text: 'In markdown, a line starting with > becomes a blockquote.',
+              type: 'Text',
+              param: 'In markdown, a line starting with > becomes a blockquote.',
             },
           ],
         },
@@ -58,12 +57,12 @@ export const sampleContent: NodeJSON = {
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Bullet list' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Bullet list' }],
     },
     {
       type: 'list',
-      attrs: {
+      param: {
         kind: 'bullet',
         order: null,
         checked: false,
@@ -75,13 +74,13 @@ export const sampleContent: NodeJSON = {
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'First item' }],
+          content: [{ type: 'Text', param: 'First item' }],
         },
       ],
     },
     {
       type: 'list',
-      attrs: {
+      param: {
         kind: 'bullet',
         order: null,
         checked: false,
@@ -93,11 +92,11 @@ export const sampleContent: NodeJSON = {
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Second item' }],
+          content: [{ type: 'Text', param: 'Second item' }],
         },
         {
           type: 'list',
-          attrs: {
+          param: {
             kind: 'bullet',
             order: null,
             checked: false,
@@ -109,7 +108,7 @@ export const sampleContent: NodeJSON = {
           content: [
             {
               type: 'paragraph',
-              content: [{ type: 'text', text: 'A nested bullet' }],
+              content: [{ type: 'Text', param: 'A nested bullet' }],
             },
           ],
         },
@@ -117,12 +116,12 @@ export const sampleContent: NodeJSON = {
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Ordered list' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Ordered list' }],
     },
     {
       type: 'list',
-      attrs: {
+      param: {
         kind: 'ordered',
         order: 1,
         checked: false,
@@ -134,13 +133,13 @@ export const sampleContent: NodeJSON = {
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Step one' }],
+          content: [{ type: 'Text', param: 'Step one' }],
         },
       ],
     },
     {
       type: 'list',
-      attrs: {
+      param: {
         kind: 'ordered',
         order: null,
         checked: false,
@@ -152,105 +151,70 @@ export const sampleContent: NodeJSON = {
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Step two' }],
+          content: [{ type: 'Text', param: 'Step two' }],
         },
       ],
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Code block' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Code block' }],
     },
     {
       type: 'codeBlock',
-      attrs: { language: 'ts', fenceStyle: null, fenceLength: null },
+      param: { language: 'ts', fenceStyle: null, fenceLength: null },
       content: [
-        {
-          type: 'text',
-          text: 'function hello(name: string) {\n  console.log(`Hello, ${name}!`)\n}',
-        },
+        { type: 'Text', param: 'function hello(name: string) {' },
+        { type: 'LineBreak' },
+        { type: 'Text', param: '  console.log(`Hello, ${name}!`)' },
+        { type: 'LineBreak' },
+        { type: 'Text', param: '}' },
       ],
     },
     {
       type: 'heading',
-      attrs: { level: 2, setextUnderline: null, closingHashes: null },
-      content: [{ type: 'text', text: 'Table' }],
+      param: { level: 2, setextUnderline: null, closingHashes: null },
+      content: [{ type: 'Text', param: 'Table' }],
     },
     {
-      type: 'table',
+      type: 'Table',
       content: [
         {
-          type: 'tableRow',
+          type: 'TableRow',
           content: [
             {
-              type: 'tableHeaderCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: 'Syntax' }],
-                },
-              ],
+              type: 'HeaderCell',
+              content: [{ type: 'Text', param: 'Syntax' }],
             },
             {
-              type: 'tableHeaderCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: 'Description' }],
-                },
-              ],
+              type: 'HeaderCell',
+              content: [{ type: 'Text', param: 'Description' }],
             },
           ],
         },
         {
-          type: 'tableRow',
+          type: 'TableRow',
           content: [
             {
-              type: 'tableCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: '# Heading' }],
-                },
-              ],
+              type: 'Cell',
+              content: [{ type: 'Text', param: '# Heading' }],
             },
             {
-              type: 'tableCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: 'Creates a heading' }],
-                },
-              ],
+              type: 'Cell',
+              content: [{ type: 'Text', param: 'Creates a heading' }],
             },
           ],
         },
         {
-          type: 'tableRow',
+          type: 'TableRow',
           content: [
             {
-              type: 'tableCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: '- item' }],
-                },
-              ],
+              type: 'Cell',
+              content: [{ type: 'Text', param: '- item' }],
             },
             {
-              type: 'tableCell',
-              attrs: { colspan: 1, rowspan: 1, colwidth: null, align: null },
-              content: [
-                {
-                  type: 'paragraph',
-                  content: [{ type: 'text', text: 'Creates a bullet list' }],
-                },
-              ],
+              type: 'Cell',
+              content: [{ type: 'Text', param: 'Creates a bullet list' }],
             },
           ],
         },
@@ -258,14 +222,13 @@ export const sampleContent: NodeJSON = {
     },
     {
       type: 'horizontalRule',
-      attrs: { marker: null },
     },
     {
       type: 'paragraph',
       content: [
         {
-          type: 'text',
-          text: 'Above is a horizontal rule. Happy editing!',
+          type: 'Text',
+          param: 'Above is a horizontal rule. Happy editing!',
         },
       ],
     },

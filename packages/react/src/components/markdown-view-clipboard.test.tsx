@@ -14,7 +14,7 @@ import { MarkdownEditor } from './editor.tsx'
 import { MarkdownView } from './markdown-view.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const selectAll = '{ControlOrMeta>}a{/ControlOrMeta}'
 
 type Source = 'editor' | 'view'

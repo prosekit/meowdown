@@ -1,39 +1,35 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
+import type { MeowdownHorizontalRuleParam } from '../schema/index.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 import { setupFixture } from '../testing/index.ts'
-
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
 
 describe('horizontal rule marker', () => {
   it('keeps a non-canonical marker through a DOM round-trip', () => {
-    const { schema, n } = setupEditor()
+    const { schema, n } = setupHeadlessFixture()
     const doc = n.doc(n.horizontalRule({ marker: '***' }))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM(document)
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs.marker).toBe('***')
+    const parsed = parse(schema, container)
+    const first = parsed.content[0]
+    expect(first.isLeaf && (first.param as MeowdownHorizontalRuleParam).marker).toBe('***')
   })
 
   it('parses a bare foreign hr as a default rule', () => {
-    const { schema } = setupEditor()
+    const { schema } = setupHeadlessFixture()
     const container = document.createElement('div')
     container.innerHTML = '<hr>'
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).type.name).toBe('horizontalRule')
-    expect(parsed.child(0).attrs.marker).toBe(null)
+    const parsed = parse(schema, container)
+    const first = parsed.content[0]
+    expect(first.type.name).toBe('horizontalRule')
+    expect(first.isLeaf && (first.param as MeowdownHorizontalRuleParam).marker).toBe(null)
   })
 })
 

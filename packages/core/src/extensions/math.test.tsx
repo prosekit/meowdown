@@ -7,7 +7,7 @@ import { setupFixture, traceKeySelection, type Fixture } from '../testing/index.
 
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const preview = pmRoot.getByTestId('math-preview')
 const mathContent = pmRoot.locate(`.${MATH_VIEW_CONTENT_CLASS}`)
 
@@ -48,7 +48,7 @@ describe('math preview rendering', () => {
     using fixture = setup('focus', String.raw`A<a> $\frac{$ B`)
     await expect.element(preview.locate('.katex-error')).toBeInTheDocument()
     await userEvent.keyboard('ok')
-    expect(fixture.doc.textContent).toContain('Aok')
+    expect(fixture.doc.textContent()).toContain('Aok')
   })
 
   it('re-renders the preview after the formula is edited', async () => {
@@ -152,7 +152,7 @@ describe('math caret behavior', () => {
   it('typing at the revealed boundary grows the formula', async () => {
     using fixture = setup('focus', 'A $x<a>$ B')
     await userEvent.keyboard('yz')
-    expect(fixture.doc.textContent).toBe('A $xyz$ B')
+    expect(fixture.doc.textContent()).toBe('A $xyz$ B')
     const pos = findText(fixture.doc, 'xyz')
     const markNames = fixture.doc
       .nodeAt(pos)
@@ -164,7 +164,7 @@ describe('math caret behavior', () => {
   it('Backspace at the closing dollar dissolves the unit into plain text', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
+    expect(fixture.doc.textContent()).toBe('A x B')
     const pos = findText(fixture.doc, 'x')
     expect(fixture.doc.nodeAt(pos)?.marks).toEqual([])
   })
@@ -172,9 +172,9 @@ describe('math caret behavior', () => {
   it('undo restores a dissolved unit', async () => {
     using fixture = setup('hide', 'A $x$<a> B')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.textContent).toBe('A x B')
+    expect(fixture.doc.textContent()).toBe('A x B')
     fixture.editor.commands.undo()
-    expect(fixture.doc.textContent).toBe('A $x$ B')
+    expect(fixture.doc.textContent()).toBe('A $x$ B')
     const pos = findText(fixture.doc, 'x')
     const markNames = fixture.doc
       .nodeAt(pos)

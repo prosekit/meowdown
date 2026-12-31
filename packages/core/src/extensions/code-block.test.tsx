@@ -1,7 +1,8 @@
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { parse, serialize, type Plot } from 'wordgard/doc'
 
+import type { MeowdownCodeBlockParam } from '../schema/index.ts'
 import { setupFixture } from '../testing/index.ts'
 
 describe('codeBlock attrs', () => {
@@ -10,12 +11,12 @@ describe('codeBlock attrs', () => {
     const { schema, n } = fixture
     const doc = n.doc(n.codeBlock({ language: 'js', fenceStyle: 'tilde', fenceLength: 4 }, 'code'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM(document)
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
+    const parsed = parse(schema, container)
+    expect((parsed.content[0] as Plot).tag.param as MeowdownCodeBlockParam).toMatchObject({
       language: 'js',
       fenceStyle: 'tilde',
       fenceLength: 4,
@@ -63,12 +64,12 @@ describe('dollar fence rules', () => {
     const { schema, n } = fixture
     const doc = n.doc(n.codeBlock({ language: 'math', fenceStyle: 'dollar' }, 'E=mc^2'))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM(document)
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
+    const parsed = parse(schema, container)
+    expect((parsed.content[0] as Plot).tag.param as MeowdownCodeBlockParam).toMatchObject({
       language: 'math',
       fenceStyle: 'dollar',
       fenceLength: null,
@@ -92,11 +93,11 @@ describe('dollar fence rules', () => {
     fixture.set(n.doc(n.paragraph('price $$<a>')))
     fixture.view.focus()
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
+    expect(fixture.doc.content[0].type.name).toBe('paragraph')
   })
 })
 
-const codeTokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
+const codeTokens = page.locate('.meowdown-content pre code span[style*="light-dark("]')
 
 describe('typing over code block selections', () => {
   it('keeps the typed text over a partial selection', async () => {

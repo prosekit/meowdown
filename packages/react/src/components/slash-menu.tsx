@@ -1,210 +1,65 @@
 import {
   buildFileMarkdown,
+  insertMarkdown,
+  insertTable,
   isSelectionInTableCell,
-  type EditorExtension,
+  setCodeBlock,
+  setHeading,
+  textToInlineLeaves,
+  turnIntoText,
+  wrapInBlockquote,
+  wrapInCircleTask,
+  wrapInList,
+  wrapInSquareTask,
   type FilePasteOptions,
   type FileSaveErrorHandler,
   type TypedEditor,
 } from '@meowdown/core'
-import { canUseRegexLookbehind } from '@prosekit/core'
-import { useEditor, useEditorDerivedValue } from '@prosekit/react'
 import {
-  AutocompleteEmpty,
-  AutocompleteItem,
-  AutocompletePopup,
-  AutocompletePositioner,
-  AutocompleteRoot,
-} from '@prosekit/react/autocomplete'
-import {
-  memo,
-  use,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
   type ReactElement,
 } from 'react'
+import { GardSelection } from 'wordgard/state'
 
+import { runCommand, useEditor, useEditorDerivedValue } from '../context/editor-context.tsx'
 import { formatNowTime, type TimeFormat } from '../utils/date-format.ts'
 
-import styles from './autocomplete-menu.module.css'
-import { CollisionBoundaryContext, toFloatingBoundary } from './collision-boundary.ts'
+import { AutocompletePopup, type AutocompletePopupItem } from './autocomplete-popup.tsx'
 import type { SlashMenuItem, SlashMenuSearchHandler } from './types.ts'
 
 // Match inputs like "/", "/table", "/heading 1" etc. Do not match "/ heading"
 // or "//", so double-slash text like "Name // Table" never runs a command.
-const regex = new RegExp(
-  (canUseRegexLookbehind() ? String.raw`(?<!\S)` : '') + String.raw`\/(?!\/)(\S.*)?$`,
-  'u',
-)
+const regex = /(?<!\S)\/(?!\/)(\S.*)?$/u
 
 const defaultOnFileSaveError: FileSaveErrorHandler = (error) => {
   console.error('[meowdown] failed to save attached file:', error)
 }
 
-interface SlashMenuItemProps {
-  label: string
-  keywords?: string[]
-  detail?: string
-  kbd?: string
-  onSelect: VoidFunction
-}
-
-function SlashMenuItem({ label, keywords, detail, kbd, onSelect }: SlashMenuItemProps) {
-  return (
-    <AutocompleteItem
-      value={[label, ...(keywords ?? [])].join(' ')}
-      className={styles.Item}
-      onSelect={onSelect}
-    >
-      <span className={detail ? styles.Label : undefined}>{label}</span>
-      {detail ? <span className={styles.Detail}>{detail}</span> : null}
-      {kbd && <kbd>{kbd}</kbd>}
-    </AutocompleteItem>
-  )
+function insertPlainText(editor: TypedEditor, text: string): void {
+  const { from, to } = editor.state.selection
+  editor.dispatch({
+    changes: { from, to, insert: textToInlineLeaves(text) },
+    selection: GardSelection.cursor(from + text.length),
+    scrollIntoView: true,
+    userEvent: 'input',
+  })
 }
 
 interface SlashMenuProps {
-  /**
-   * The clock format the "Now" item inserts. Defaults to '12'.
-   */
   timeFormat?: TimeFormat
-
-  /**
-   * Adds host items after the built-in ones. See `EditorProps.onSlashMenuSearch`.
-   */
   onSlashMenuSearch?: SlashMenuSearchHandler
-
-  /**
-   * Persists files selected from the "Attach file" item. See `EditorProps.onFilePaste`.
-   */
   onFilePaste?: FilePasteOptions['onFilePaste']
-
-  /**
-   * Called when an attached file fails to persist. See `EditorProps.onFileSaveError`.
-   */
   onFileSaveError?: FilePasteOptions['onFileSaveError']
 }
 
-// Hoisted so its identity is stable across renders, as useEditorDerivedValue
-// requires.
 function selectionInTableCell(editor: TypedEditor): boolean {
   return isSelectionInTableCell(editor.state)
 }
-
-interface BuiltinSlashMenuItemsProps {
-  editor: TypedEditor
-  timeFormat: TimeFormat
-  /**
-   * Opens the file picker. The "Attach file" item is hidden when undefined.
-   */
-  onAttachFile: VoidFunction | undefined
-}
-
-function BuiltinSlashMenuItems({
-  editor,
-  timeFormat,
-  onAttachFile,
-}: BuiltinSlashMenuItemsProps): ReactElement {
-  // A table cell holds inline content only, so the block-creating items below
-  // are no-ops there. Hide them and offer only inline items.
-  const inTableCell = useEditorDerivedValue(selectionInTableCell)
-
-  return (
-    <>
-      {!inTableCell && (
-        <>
-          <SlashMenuItem
-            label="Text"
-            keywords={['paragraph', 'plain']}
-            onSelect={() => editor.commands.turnIntoText()}
-          />
-          <SlashMenuItem
-            label="Heading 1"
-            keywords={['h1']}
-            kbd="#"
-            onSelect={() => editor.commands.setHeading({ level: 1 })}
-          />
-          <SlashMenuItem
-            label="Heading 2"
-            keywords={['h2']}
-            kbd="##"
-            onSelect={() => editor.commands.setHeading({ level: 2 })}
-          />
-          <SlashMenuItem
-            label="Heading 3"
-            keywords={['h3']}
-            kbd="###"
-            onSelect={() => editor.commands.setHeading({ level: 3 })}
-          />
-          <SlashMenuItem
-            label="Heading 4"
-            keywords={['h4']}
-            kbd="####"
-            onSelect={() => editor.commands.setHeading({ level: 4 })}
-          />
-          <SlashMenuItem
-            label="Blockquote"
-            kbd=">"
-            onSelect={() => editor.commands.setBlockquote()}
-          />
-          <SlashMenuItem
-            label="Bullet list"
-            kbd="-"
-            onSelect={() => editor.commands.wrapInList({ kind: 'bullet' })}
-          />
-          <SlashMenuItem
-            label="Ordered list"
-            kbd="1."
-            onSelect={() => editor.commands.wrapInList({ kind: 'ordered' })}
-          />
-          {/* The user-facing copy ("Task list" / "Checkbox list") intentionally
-              differs from the internal command names (`wrapInCircleTask` /
-              `wrapInSquareTask`, "circle / square checkbox task"). */}
-          <SlashMenuItem
-            label="Task list"
-            kbd="+ [ ] "
-            onSelect={() => editor.commands.wrapInCircleTask()}
-          />
-          <SlashMenuItem
-            label="Checkbox list"
-            kbd="- [ ] "
-            onSelect={() => editor.commands.wrapInSquareTask()}
-          />
-          <SlashMenuItem
-            label="Code block"
-            kbd="```"
-            onSelect={() => editor.commands.setCodeBlock()}
-          />
-          <SlashMenuItem
-            label="Math"
-            keywords={['latex']}
-            kbd="```math"
-            onSelect={() => editor.commands.insertMarkdown('```math\n```')}
-          />
-          <SlashMenuItem
-            label="Table"
-            onSelect={() => editor.commands.insertTable({ row: 3, col: 3, header: true })}
-          />
-        </>
-      )}
-      <SlashMenuItem
-        label="Now"
-        onSelect={() => editor.commands.insertText({ text: formatNowTime(timeFormat) })}
-      />
-      {onAttachFile ? (
-        <SlashMenuItem
-          label="Attach file"
-          keywords={['attachment', 'file', 'upload']}
-          onSelect={onAttachFile}
-        />
-      ) : null}
-    </>
-  )
-}
-
-const BuiltinSlashMenuItemsMemo = /* @__PURE__ */ memo(BuiltinSlashMenuItems)
 
 export function SlashMenu({
   timeFormat = '12',
@@ -212,8 +67,8 @@ export function SlashMenu({
   onFilePaste,
   onFileSaveError,
 }: SlashMenuProps): ReactElement {
-  const editor = useEditor<EditorExtension>()
-  const collisionBoundary = use(CollisionBoundaryContext)
+  const editor = useEditor()
+  const inTableCell = useEditorDerivedValue(selectionInTableCell)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [open, setOpen] = useState(false)
@@ -233,7 +88,6 @@ export function SlashMenu({
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    // Defer so the effect body doesn't call setState synchronously.
     queueMicrotask(() => {
       void fetchHostItems(query, controller.signal)
     })
@@ -266,16 +120,141 @@ export function SlashMenu({
 
       if (markdown.length === 0) return
       editor.focus()
-      editor.commands.insertText({ text: markdown.join('\n') })
+      insertPlainText(editor, markdown.join('\n'))
     },
     [editor, onFilePaste, onFileSaveError],
   )
 
+  const items = useMemo<AutocompletePopupItem[]>(() => {
+    const list: AutocompletePopupItem[] = []
+    if (!inTableCell) {
+      list.push(
+        {
+          key: 'text',
+          value: 'Text paragraph plain',
+          label: 'Text',
+          onSelect: () => runCommand(editor, turnIntoText()),
+        },
+        {
+          key: 'h1',
+          value: 'Heading 1 h1',
+          label: 'Heading 1',
+          kbd: '#',
+          onSelect: () => runCommand(editor, setHeading({ level: 1 })),
+        },
+        {
+          key: 'h2',
+          value: 'Heading 2 h2',
+          label: 'Heading 2',
+          kbd: '##',
+          onSelect: () => runCommand(editor, setHeading({ level: 2 })),
+        },
+        {
+          key: 'h3',
+          value: 'Heading 3 h3',
+          label: 'Heading 3',
+          kbd: '###',
+          onSelect: () => runCommand(editor, setHeading({ level: 3 })),
+        },
+        {
+          key: 'h4',
+          value: 'Heading 4 h4',
+          label: 'Heading 4',
+          kbd: '####',
+          onSelect: () => runCommand(editor, setHeading({ level: 4 })),
+        },
+        {
+          key: 'blockquote',
+          value: 'Blockquote',
+          label: 'Blockquote',
+          kbd: '>',
+          onSelect: () => runCommand(editor, wrapInBlockquote()),
+        },
+        {
+          key: 'bullet',
+          value: 'Bullet list',
+          label: 'Bullet list',
+          kbd: '-',
+          onSelect: () => runCommand(editor, wrapInList({ kind: 'bullet' })),
+        },
+        {
+          key: 'ordered',
+          value: 'Ordered list',
+          label: 'Ordered list',
+          kbd: '1.',
+          onSelect: () => runCommand(editor, wrapInList({ kind: 'ordered' })),
+        },
+        {
+          key: 'task',
+          value: 'Task list',
+          label: 'Task list',
+          kbd: '+ [ ] ',
+          onSelect: () => runCommand(editor, wrapInCircleTask()),
+        },
+        {
+          key: 'checkbox',
+          value: 'Checkbox list',
+          label: 'Checkbox list',
+          kbd: '- [ ] ',
+          onSelect: () => runCommand(editor, wrapInSquareTask()),
+        },
+        {
+          key: 'code',
+          value: 'Code block',
+          label: 'Code block',
+          kbd: '```',
+          onSelect: () => runCommand(editor, setCodeBlock()),
+        },
+        {
+          key: 'math',
+          value: 'Math latex',
+          label: 'Math',
+          kbd: '```math',
+          onSelect: () => runCommand(editor, insertMarkdown('```math\n```')),
+        },
+        {
+          key: 'table',
+          value: 'Table',
+          label: 'Table',
+          onSelect: () => runCommand(editor, insertTable({ row: 3, column: 3, header: true })),
+        },
+      )
+    }
+    list.push({
+      key: 'now',
+      value: 'Now',
+      label: 'Now',
+      onSelect: () => insertPlainText(editor, formatNowTime(timeFormat)),
+    })
+    if (onFilePaste) {
+      list.push({
+        key: 'attach-file',
+        value: 'Attach file attachment file upload',
+        label: 'Attach file',
+        onSelect: openFilePicker,
+      })
+    }
+    for (const item of hostItems) {
+      list.push({
+        key: `host-${item.id ?? item.label}`,
+        value: [item.label, ...(item.keywords ?? [])].join(' '),
+        label: item.label,
+        detail: item.detail,
+        onSelect: item.onSelect,
+      })
+    }
+    return list
+  }, [editor, inTableCell, timeFormat, onFilePaste, openFilePicker, hostItems])
+
   return (
-    <AutocompleteRoot
+    <AutocompletePopup
       regex={regex}
-      onOpenChange={(event) => setOpen(event.detail)}
-      onQueryChange={(event) => setQuery(event.detail)}
+      testId="slash-menu"
+      items={items}
+      emptyText="No results"
+      filter
+      onOpenChange={setOpen}
+      onQueryChange={setQuery}
     >
       {onFilePaste ? (
         <input
@@ -287,28 +266,6 @@ export function SlashMenu({
           onChange={handleFileInputChange}
         />
       ) : null}
-      <AutocompletePositioner
-        className={styles.Positioner}
-        boundary={toFloatingBoundary(collisionBoundary)}
-      >
-        <AutocompletePopup className={styles.Popup} data-testid="slash-menu">
-          <BuiltinSlashMenuItemsMemo
-            editor={editor}
-            timeFormat={timeFormat}
-            onAttachFile={onFilePaste ? openFilePicker : undefined}
-          />
-          {hostItems.map((item) => (
-            <SlashMenuItem
-              key={item.id ?? item.label}
-              label={item.label}
-              keywords={item.keywords}
-              detail={item.detail}
-              onSelect={item.onSelect}
-            />
-          ))}
-          <AutocompleteEmpty className={styles.Item}>No results</AutocompleteEmpty>
-        </AutocompletePopup>
-      </AutocompletePositioner>
-    </AutocompleteRoot>
+    </AutocompletePopup>
   )
 }

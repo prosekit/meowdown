@@ -1,13 +1,10 @@
-import { createEditor } from '@prosekit/core'
 import { describe, expect, it } from 'vitest'
 
-import { defineEditorExtension } from './extension.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 
 describe('defineEditorExtension', () => {
   it('builds a document covering every node type', () => {
-    const extension = defineEditorExtension()
-    const editor = createEditor({ extension })
-    const n = editor.nodes
+    const { n } = setupHeadlessFixture()
 
     const doc = n.doc(
       n.heading({ level: 1 }, 'Title'),
@@ -18,8 +15,8 @@ describe('defineEditorExtension', () => {
       n.list({ kind: 'task', checked: false }, n.paragraph('A task item.')),
       n.codeBlock({ language: 'ts' }, 'const x = 1'),
       n.table(
-        n.tableRow(n.tableHeaderCell(n.paragraph('H1')), n.tableHeaderCell(n.paragraph('H2'))),
-        n.tableRow(n.tableCell(n.paragraph('A1')), n.tableCell(n.paragraph('B1'))),
+        n.tableRow(n.tableHeaderCell('H1'), n.tableHeaderCell('H2')),
+        n.tableRow(n.tableCell('A1'), n.tableCell('B1')),
       ),
       n.horizontalRule(),
       n.htmlComment({ content: '<!-- a comment -->' }),
@@ -27,21 +24,12 @@ describe('defineEditorExtension', () => {
 
     expect(doc.toJSON()).toMatchInlineSnapshot(`
       {
-        "attrs": {
-          "frontmatter": null,
-          "frontmatterTight": false,
-        },
         "content": [
           {
-            "attrs": {
-              "closingHashes": null,
-              "level": 1,
-              "setextUnderline": null,
-            },
             "content": [
               {
-                "text": "Title",
-                "type": "text",
+                "param": "Title",
+                "type": "Text",
               },
             ],
             "type": "heading",
@@ -49,8 +37,8 @@ describe('defineEditorExtension', () => {
           {
             "content": [
               {
-                "text": "A paragraph.",
-                "type": "text",
+                "param": "A paragraph.",
+                "type": "Text",
               },
             ],
             "type": "paragraph",
@@ -60,8 +48,8 @@ describe('defineEditorExtension', () => {
               {
                 "content": [
                   {
-                    "text": "A quote.",
-                    "type": "text",
+                    "param": "A quote.",
+                    "type": "Text",
                   },
                 ],
                 "type": "paragraph",
@@ -70,21 +58,12 @@ describe('defineEditorExtension', () => {
             "type": "blockquote",
           },
           {
-            "attrs": {
-              "checked": false,
-              "collapsed": false,
-              "kind": "bullet",
-              "marker": null,
-              "markerGap": 1,
-              "order": null,
-              "taskMarker": null,
-            },
             "content": [
               {
                 "content": [
                   {
-                    "text": "A bullet item.",
-                    "type": "text",
+                    "param": "A bullet item.",
+                    "type": "Text",
                   },
                 ],
                 "type": "paragraph",
@@ -93,7 +72,18 @@ describe('defineEditorExtension', () => {
             "type": "list",
           },
           {
-            "attrs": {
+            "content": [
+              {
+                "content": [
+                  {
+                    "param": "An ordered item.",
+                    "type": "Text",
+                  },
+                ],
+                "type": "paragraph",
+              },
+            ],
+            "param": {
               "checked": false,
               "collapsed": false,
               "kind": "ordered",
@@ -102,21 +92,21 @@ describe('defineEditorExtension', () => {
               "order": 1,
               "taskMarker": null,
             },
+            "type": "list",
+          },
+          {
             "content": [
               {
                 "content": [
                   {
-                    "text": "An ordered item.",
-                    "type": "text",
+                    "param": "A task item.",
+                    "type": "Text",
                   },
                 ],
                 "type": "paragraph",
               },
             ],
-            "type": "list",
-          },
-          {
-            "attrs": {
+            "param": {
               "checked": false,
               "collapsed": false,
               "kind": "task",
@@ -125,31 +115,20 @@ describe('defineEditorExtension', () => {
               "order": null,
               "taskMarker": null,
             },
-            "content": [
-              {
-                "content": [
-                  {
-                    "text": "A task item.",
-                    "type": "text",
-                  },
-                ],
-                "type": "paragraph",
-              },
-            ],
             "type": "list",
           },
           {
-            "attrs": {
+            "content": [
+              {
+                "param": "const x = 1",
+                "type": "Text",
+              },
+            ],
+            "param": {
               "fenceLength": null,
               "fenceStyle": null,
               "language": "ts",
             },
-            "content": [
-              {
-                "text": "const x = 1",
-                "type": "text",
-              },
-            ],
             "type": "codeBlock",
           },
           {
@@ -157,110 +136,63 @@ describe('defineEditorExtension', () => {
               {
                 "content": [
                   {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
                     "content": [
                       {
-                        "content": [
-                          {
-                            "text": "H1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
+                        "param": "H1",
+                        "type": "Text",
                       },
                     ],
-                    "type": "tableHeaderCell",
+                    "type": "HeaderCell",
                   },
                   {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
                     "content": [
                       {
-                        "content": [
-                          {
-                            "text": "H2",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
+                        "param": "H2",
+                        "type": "Text",
                       },
                     ],
-                    "type": "tableHeaderCell",
+                    "type": "HeaderCell",
                   },
                 ],
-                "type": "tableRow",
+                "type": "TableRow",
               },
               {
                 "content": [
                   {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
                     "content": [
                       {
-                        "content": [
-                          {
-                            "text": "A1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
+                        "param": "A1",
+                        "type": "Text",
                       },
                     ],
-                    "type": "tableCell",
+                    "type": "Cell",
                   },
                   {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
                     "content": [
                       {
-                        "content": [
-                          {
-                            "text": "B1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
+                        "param": "B1",
+                        "type": "Text",
                       },
                     ],
-                    "type": "tableCell",
+                    "type": "Cell",
                   },
                 ],
-                "type": "tableRow",
+                "type": "TableRow",
               },
             ],
-            "type": "table",
+            "type": "Table",
           },
           {
-            "attrs": {
-              "marker": null,
-            },
             "type": "horizontalRule",
           },
           {
-            "attrs": {
+            "param": {
               "content": "<!-- a comment -->",
             },
             "type": "htmlComment",
           },
         ],
-        "type": "doc",
+        "type": "Doc",
       }
     `)
   })

@@ -197,7 +197,8 @@ export class MeowdownEditor {
     const current = this.state
     this.dispatch({
       changes: { from: 0, to: current.doc.length, insert: doc.content },
-      selection: GardSelection.atStart(doc),
+      selection: (cx) => GardSelection.atStart(cx),
+      annotations: Transaction.addToHistory.of(false),
     })
   }
 

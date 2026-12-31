@@ -11,7 +11,7 @@ import type { FileLinkResolver } from './inline-text-to-mark-chunks.ts'
 import type { LinkClickHandler } from './link-click.ts'
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const pill = pmRoot.getByTestId('file-pill')
 const pillSize = pmRoot.getByTestId('file-pill-size')
 
@@ -38,7 +38,7 @@ describe('file pill rendering', () => {
     await expect.element(pill).toBeInTheDocument()
     await expect.element(pill).toHaveTextContent('report.pdf')
     // The pill is a view only: the markdown text is untouched.
-    expect(fixture.doc.textContent).toBe('[report.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](assets/report.pdf)')
   })
 
   it('leaves an unclaimed link as a regular link', async () => {
@@ -136,7 +136,7 @@ describe('file pill update', () => {
     replaceText(fixture.view, 'report.pdf', '123456.pdf')
     await expect.element(pill).toHaveTextContent('123456.pdf')
     expect(pill.element()).toBe(pillBefore)
-    expect(fixture.doc.textContent).toBe('[123456.pdf](assets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[123456.pdf](assets/report.pdf)')
   })
 
   it('rebuilds the pill when the href is edited', async () => {
@@ -159,7 +159,7 @@ describe('file pill update', () => {
     await vi.waitFor(() => {
       expect(pill.query()).toBeNull()
     })
-    expect(fixture.doc.textContent).toBe('[report.pdf](ssets/report.pdf)')
+    expect(fixture.doc.textContent()).toBe('[report.pdf](ssets/report.pdf)')
   })
 })
 

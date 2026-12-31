@@ -1,4 +1,4 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -107,14 +107,16 @@ describe('defineMoveBlock', () => {
     using fixture = setupFixture()
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('p1'), n.horizontalRule(), n.paragraph('p2')))
-    const hrPos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    const hrPos = view.state.doc.content[0].length
+    view.dispatch({
+      selection: GardSelection.node(hrPos, view.state.doc.resolve(hrPos).nodeAfter!),
+    })
     view.focus()
     await pressAltUp()
     expect(docToMarkdown(fixture.doc)).toBe('---\n\np1\n\np2\n')
     const { selection } = fixture.state
-    expect(selection).toBeInstanceOf(NodeSelection)
-    expect((selection as NodeSelection).node.type.name).toBe('horizontalRule')
+    expect(selection).toBeInstanceOf(GardSelection.Node)
+    expect((selection as GardSelection.Node).node.type.name).toBe('horizontalRule')
   })
 
   it('moves the whole blockquote when the caret sits inside it', async () => {
@@ -168,6 +170,6 @@ describe('defineMoveBlock', () => {
     using fixture = setupFixture()
     const { n } = fixture
     fixture.set(n.doc(n.paragraph('p<a>1'), n.paragraph('p<b>2'), n.paragraph('p3')))
-    expect(swapTopLevelBlock(1)(fixture.state)).toBe(false)
+    expect(fixture.editor.exec(swapTopLevelBlock(1))).toBe(false)
   })
 })

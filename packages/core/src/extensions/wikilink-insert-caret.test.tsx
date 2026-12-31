@@ -10,7 +10,7 @@ import {
 
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const label = pmRoot.getByTestId('wikilink')
 
 const ALL_MODES: MarkMode[] = ['hide', 'focus', 'show']
@@ -49,7 +49,7 @@ describe.each(ALL_MODES)('typing after an inserted wikilink in %s mode', (mode) 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[Note]]B')
+    expect(fixture.doc.textContent()).toBe('A[[Note]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[Note]]B┃"`)
   })
 
@@ -59,7 +59,7 @@ describe.each(ALL_MODES)('typing after an inserted wikilink in %s mode', (mode) 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('Bar')
-    expect(fixture.doc.textContent).toBe('A[[Note]]Bar')
+    expect(fixture.doc.textContent()).toBe('A[[Note]]Bar')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[Note]]Bar┃"`)
   })
 
@@ -69,7 +69,7 @@ describe.each(ALL_MODES)('typing after an inserted wikilink in %s mode', (mode) 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[target|Alias]]B')
+    expect(fixture.doc.textContent()).toBe('A[[target|Alias]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[target|Alias]]B┃"`)
   })
 
@@ -79,7 +79,7 @@ describe.each(ALL_MODES)('typing after an inserted wikilink in %s mode', (mode) 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A[[One]][[Two]]B')
+    expect(fixture.doc.textContent()).toBe('A[[One]][[Two]]B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A[[One]][[Two]]B┃"`)
   })
 })
@@ -95,7 +95,7 @@ describe.each(ALL_MODES)('typing before an inserted wikilink in %s mode', (mode)
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('X')
-    expect(fixture.doc.textContent).toBe('AX[[Note]]C')
+    expect(fixture.doc.textContent()).toBe('AX[[Note]]C')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"AX┃[[Note]]C"`)
   })
 })
@@ -118,7 +118,7 @@ describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B[[Note]]')
+    expect(fixture.doc.textContent()).toBe('B[[Note]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃[[Note]]"`)
   })
 
@@ -127,7 +127,7 @@ describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('Bar')
-    expect(fixture.doc.textContent).toBe('Bar[[Note]]')
+    expect(fixture.doc.textContent()).toBe('Bar[[Note]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"Bar┃[[Note]]"`)
   })
 
@@ -136,7 +136,7 @@ describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B[[Note]]C')
+    expect(fixture.doc.textContent()).toBe('B[[Note]]C')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃[[Note]]C"`)
   })
 
@@ -145,7 +145,7 @@ describe.each(ALL_MODES)('typing before a wikilink at the paragraph start in %s 
     await expect.element(pmRoot).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('[[One]]B[[Two]]')
+    expect(fixture.doc.textContent()).toBe('[[One]]B[[Two]]')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"[[One]]B┃[[Two]]"`)
   })
 })
@@ -161,7 +161,7 @@ describe.each(ALL_MODES)('typing over a selected wikilink in %s mode', (mode) =>
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"❰[[Note]]❱"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('B')
+    expect(fixture.doc.textContent()).toBe('B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃"`)
   })
 
@@ -173,7 +173,7 @@ describe.each(ALL_MODES)('typing over a selected wikilink in %s mode', (mode) =>
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"❰[[Note]]❱C"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('BC')
+    expect(fixture.doc.textContent()).toBe('BC')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"B┃C"`)
   })
 
@@ -185,7 +185,7 @@ describe.each(ALL_MODES)('typing over a selected wikilink in %s mode', (mode) =>
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A❰[[Note]]❱C"`)
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('ABC')
+    expect(fixture.doc.textContent()).toBe('ABC')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"AB┃C"`)
   })
 })

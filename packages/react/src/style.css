@@ -3,7 +3,7 @@
   flex-direction: column;
   flex: 1 0 auto;
 
-  .ProseMirror {
+  .meowdown-content {
     flex: 1 0 auto;
   }
 }

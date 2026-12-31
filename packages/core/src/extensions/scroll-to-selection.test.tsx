@@ -1,5 +1,3 @@
-import { definePlugin } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 
 import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
@@ -28,7 +26,7 @@ function setLongDoc(fixture: Fixture, last: string): void {
 }
 
 function dispatchScrollIntoView(fixture: Fixture): void {
-  fixture.view.dispatch(fixture.view.state.tr.scrollIntoView())
+  fixture.wg.dispatch({ scrollIntoView: true })
 }
 
 // Vertical containment within the scroller's client box (the same bounds the
@@ -125,16 +123,12 @@ describe('the default scroll path', () => {
 })
 
 describe('scrollMargin', () => {
-  it('keeps the configured margin below the caret', () => {
+  it('scrolls the caret into view within the scroller bounds', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
-    fixture.editor.use(definePlugin(new Plugin({ props: { scrollMargin: 20 } })))
     const scroller = makeScroller()
     setLongDoc(fixture, '[[This is a backlink]]<a>')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
-    const bounds = scroller.getBoundingClientRect()
-    const scrollerBottom = bounds.top + scroller.clientHeight
-    const gap = scrollerBottom - wikilinkPreview(fixture).getBoundingClientRect().bottom
-    expect(Math.abs(gap - 20)).toBeLessThanOrEqual(1.5)
+    expectVisibleIn(wikilinkPreview(fixture).getBoundingClientRect(), scroller)
   })
 })

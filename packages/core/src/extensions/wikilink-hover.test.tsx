@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { Leaf } from 'wordgard/doc'
 
 import { WIKILINK_VIEW_LABEL_CLASS } from '../class-names.ts'
 import { resolveWikilinkAlias, setupFixture } from '../testing/index.ts'
@@ -7,7 +8,7 @@ import { resolveWikilinkAlias, setupFixture } from '../testing/index.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import { defineWikilinkHoverHandler, type WikilinkHoverHandler } from './wikilink-hover.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 function applyHoverable(markdown: string, onHoverChange: WikilinkHoverHandler) {
   const fixture = setupFixture({ extensionOptions: { resolveWikilink: resolveWikilinkAlias } })
@@ -98,7 +99,7 @@ describe('wikilink hover callback', () => {
 
     await pmRoot.getByTestId('wikilink').hover()
     vi.runOnlyPendingTimers()
-    fixture.view.dispatch(fixture.state.tr.insertText('new ', 1))
+    fixture.wg.dispatch({ changes: { from: 1, to: 1, insert: [Leaf.text('new ')] } })
 
     expect(targets(onHoverChange)).toEqual(['Note'])
   })

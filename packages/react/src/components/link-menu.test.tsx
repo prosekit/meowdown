@@ -15,7 +15,7 @@ import { focusOtherWindow, OtherWindow } from '../testing/other-window.tsx'
 import { MarkdownEditor } from './editor.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const popover = page.getByTestId('link-popover')
 
 describe('LinkMenu', () => {

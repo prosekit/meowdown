@@ -509,24 +509,19 @@ describe('deleteBlock', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code'), n.paragraph('After')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
     expect(editor.exec(deleteBlock(pos))).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toBe('Before\n\nAfter\n')
-    expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
-      Before
-      ┃After
-      "
-    `)
+    expect(fixture.selectionSnapshot).toBe('Before\n┃After')
   })
 
   it('puts the caret at the end of the previous block after deleting the last block', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
     expect(editor.exec(deleteBlock(pos))).toBe(true)
 
@@ -541,9 +536,10 @@ describe('deleteBlock', () => {
 
     expect(editor.exec(deleteBlock(0))).toBe(true)
 
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
-    expect(fixture.doc.child(0).content.size).toBe(0)
+    expect(fixture.doc.content.length).toBe(1)
+    const first = fixture.doc.content[0]
+    expect(first.type.name).toBe('paragraph')
+    expect(first.isPlot && first.content.length).toBe(0)
   })
 
   it('leaves an empty paragraph inside a container that would be left empty', () => {
@@ -553,11 +549,14 @@ describe('deleteBlock', () => {
 
     expect(editor.exec(deleteBlock(1))).toBe(true)
 
-    const blockquote = fixture.doc.child(0)
+    const blockquote = fixture.doc.content[0]
+    expect(blockquote.isPlot).toBe(true)
+    if (!blockquote.isPlot) return
     expect(blockquote.type.name).toBe('blockquote')
-    expect(blockquote.childCount).toBe(1)
-    expect(blockquote.child(0).type.name).toBe('paragraph')
-    expect(blockquote.child(0).content.size).toBe(0)
+    expect(blockquote.content.length).toBe(1)
+    const first = blockquote.content[0]
+    expect(first.type.name).toBe('paragraph')
+    expect(first.isPlot && first.content.length).toBe(0)
   })
 
   it('does nothing when no block starts at the position', () => {
@@ -566,7 +565,7 @@ describe('deleteBlock', () => {
     fixture.set(n.doc(n.paragraph('Text')))
     const doc = fixture.doc
 
-    expect(editor.exec(deleteBlock(doc.content.size))).toBe(false)
+    expect(editor.exec(deleteBlock(doc.length))).toBe(false)
     expect(fixture.doc).toBe(doc)
   })
 })

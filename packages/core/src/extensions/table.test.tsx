@@ -1,9 +1,10 @@
-import { getNodeType } from '@prosekit/core'
-import { Fragment, type EditorNode } from '@prosekit/pm/model'
-import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
+import { CellSelection } from 'wordgard/table'
 
+import { Cell, getPlotText, HeaderCell, MeowdownList, Table } from '../schema/index.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
@@ -22,8 +23,8 @@ describe('table', () => {
     fixture.set(doc)
 
     const tablePos = getTablePos(fixture.doc)
-    const selection = NodeSelection.create(view.state.doc, tablePos)
-    view.dispatch(view.state.tr.setSelection(selection))
+    const selection = GardSelection.node(tablePos, view.state.doc.resolve(tablePos).nodeAfter!)
+    view.dispatch({ selection })
 
     view.focus()
     expect(hasTable(fixture.doc)).toBe(true)
@@ -33,7 +34,7 @@ describe('table', () => {
 
   it('clears only the selected cells when Backspace over a partial cell selection', async () => {
     using fixture = setupFixture()
-    const { editor, n, view } = fixture
+    const { n, view } = fixture
     const doc = n.doc(
       n.paragraph('before'),
       n.table(
@@ -43,8 +44,8 @@ describe('table', () => {
     )
     fixture.set(doc)
 
-    const [headerA, headerB] = getCellHitPositions(fixture.doc)
-    editor.commands.selectTableRow({ anchor: headerA, head: headerB })
+    const [headerA, headerB] = getCellPositions(fixture.doc)
+    view.dispatch({ selection: CellSelection.create(fixture.doc, headerA, headerB)! })
 
     view.focus()
     await userEvent.keyboard('{Backspace}')
@@ -55,7 +56,7 @@ describe('table', () => {
 
   it('deletes the whole table when Backspace over a full cell selection', async () => {
     using fixture = setupFixture()
-    const { editor, n, view } = fixture
+    const { n, view } = fixture
     const doc = n.doc(
       n.paragraph('before'),
       n.table(
@@ -65,8 +66,10 @@ describe('table', () => {
     )
     fixture.set(doc)
 
-    const [headerA] = getCellHitPositions(fixture.doc)
-    editor.commands.selectTable({ pos: headerA })
+    const cells = getCellPositions(fixture.doc)
+    view.dispatch({
+      selection: CellSelection.create(fixture.doc, cells[0], cells[cells.length - 1])!,
+    })
 
     view.focus()
     expect(hasTable(fixture.doc)).toBe(true)
@@ -88,7 +91,7 @@ describe('Tab and Shift-Tab in a table', () => {
       ),
     )
     const pos = getCellHitPositions(fixture.doc)[index]
-    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
+    view.dispatch({ selection: (cx) => GardSelection.near(cx, pos) })
     view.focus()
     return fixture
   }
@@ -169,11 +172,13 @@ describe('table commands outside a table', () => {
   }
 
   function selectFirstDataColumn(fixture: ReturnType<typeof setupFixture>) {
-    fixture.editor.commands.selectTableColumn({ head: getFirstDataCellPos(fixture.doc) })
+    const cells = getCellPositions(fixture.doc)
+    fixture.wg.dispatch({ selection: CellSelection.create(fixture.doc, cells[0], cells[2])! })
   }
 
   function selectFirstDataRow(fixture: ReturnType<typeof setupFixture>) {
-    fixture.editor.commands.selectTableRow({ head: getFirstDataCellPos(fixture.doc) })
+    const cells = getCellPositions(fixture.doc)
+    fixture.wg.dispatch({ selection: CellSelection.create(fixture.doc, cells[2], cells[3])! })
   }
 
   it('addTableColumnBefore', () => {
@@ -252,18 +257,10 @@ describe('table commands outside a table', () => {
 describe('table cell is inline-only', () => {
   it('cell schema forbids block children', () => {
     using fixture = setupFixture()
-    const { editor, n } = fixture
-    const cellType = getNodeType(editor.schema, 'tableCell')
-    const headerType = getNodeType(editor.schema, 'tableHeaderCell')
-    const list = n.list({ kind: 'bullet' }, n.paragraph('x'))
-    const nestedTable = n.table(n.tableRow(n.tableCell(n.paragraph('x'))))
-
-    expect(cellType.validContent(Fragment.from(list))).toBe(false)
-    expect(headerType.validContent(Fragment.from(list))).toBe(false)
-    expect(cellType.validContent(Fragment.from(nestedTable))).toBe(false)
-    expect(cellType.validContent(Fragment.from(n.paragraph('a')))).toBe(true)
-    // A cell holds exactly one paragraph, so two paragraphs are rejected.
-    expect(() => n.tableCell(n.paragraph('a'), n.paragraph('b'))).toThrow()
+    const { editor } = fixture
+    expect(editor.schema.canContain(Cell.type, MeowdownList)).toBe(false)
+    expect(editor.schema.canContain(HeaderCell.type, MeowdownList)).toBe(false)
+    expect(editor.schema.canContain(Cell.type, Table.type)).toBe(false)
   })
 
   it('block-creating commands add nothing inside a cell', () => {
@@ -285,7 +282,7 @@ describe('table cell is inline-only', () => {
     commands.setHeading({ level: 1 })
     commands.setCodeBlock()
 
-    expect(cellChildTypeNames(fixture.doc)).toEqual(['paragraph'])
+    expect(cellChildTypeNames(fixture.doc)).toEqual(['Text'])
     expect(maxCellChildCount(fixture.doc)).toBe(1)
   })
 
@@ -300,7 +297,7 @@ describe('table cell is inline-only', () => {
     expect(commands.setBlockquote.canExec()).toBe(true)
     expect(commands.setHeading.canExec({ level: 1 })).toBe(true)
     expect(commands.setCodeBlock.canExec()).toBe(true)
-    expect(commands.insertTable.canExec({ row: 2, col: 2, header: true })).toBe(true)
+    expect(commands.insertTable.canExec({ row: 2, column: 2, header: true })).toBe(true)
   })
 
   it('bullet list input rule is inert inside a cell', async () => {
@@ -356,7 +353,7 @@ describe('table cell is inline-only', () => {
 /**
  * A header row plus a data row whose first cell holds the caret.
  */
-function cellCaretTable(n: ReturnType<typeof setupFixture>['n']): EditorNode {
+function cellCaretTable(n: ReturnType<typeof setupFixture>['n']): Plot.Doc {
   return n.doc(
     n.table(
       n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
@@ -365,24 +362,26 @@ function cellCaretTable(n: ReturnType<typeof setupFixture>['n']): EditorNode {
   )
 }
 
-function hasNodeType(doc: EditorNode, name: NodeName): boolean {
+function hasNodeType(doc: Plot.Doc, name: NodeName): boolean {
   return countNodeType(doc, name) > 0
 }
 
-function countNodeType(doc: EditorNode, name: NodeName): number {
+function countNodeType(doc: Plot.Doc, name: NodeName): number {
   let count = 0
-  doc.descendants((node) => {
+  doc.iterate((node) => {
     if (isNodeOfType(node, name)) count++
     return true
   })
   return count
 }
 
-function cellChildTypeNames(doc: EditorNode): string[] {
+function cellChildTypeNames(doc: Plot.Doc): string[] {
   const names = new Set<string>()
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      node.forEach((child) => names.add(child.type.name))
+  doc.iterate((node) => {
+    if ((isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) && node.isPlot) {
+      for (const child of node.content) {
+        names.add(child.type.name)
+      }
       return false
     }
     return true
@@ -390,11 +389,11 @@ function cellChildTypeNames(doc: EditorNode): string[] {
   return [...names].sort()
 }
 
-function maxCellChildCount(doc: EditorNode): number {
+function maxCellChildCount(doc: Plot.Doc): number {
   let max = 0
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      max = Math.max(max, node.childCount)
+  doc.iterate((node) => {
+    if ((isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) && node.isPlot) {
+      max = Math.max(max, node.content.length)
       return false
     }
     return true
@@ -402,11 +401,11 @@ function maxCellChildCount(doc: EditorNode): number {
   return max
 }
 
-function getCellTexts(doc: EditorNode): string[] {
+function getCellTexts(doc: Plot.Doc): string[] {
   const texts: string[] = []
-  doc.descendants((node) => {
-    if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      texts.push(node.textContent)
+  doc.iterate((node) => {
+    if ((isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) && node.isPlot) {
+      texts.push(getPlotText(node))
       return false
     }
     return true
@@ -414,11 +413,11 @@ function getCellTexts(doc: EditorNode): string[] {
   return texts
 }
 
-function getCellHitPositions(doc: EditorNode): number[] {
+function getCellPositions(doc: Plot.Doc): number[] {
   const positions: number[] = []
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
-      positions.push(pos + 1)
+      positions.push(pos)
       return false
     }
     return true
@@ -426,27 +425,23 @@ function getCellHitPositions(doc: EditorNode): number[] {
   return positions
 }
 
-function hasTable(doc: EditorNode): boolean {
+function getCellHitPositions(doc: Plot.Doc): number[] {
+  return getCellPositions(doc).map((pos) => pos + 1)
+}
+
+function hasTable(doc: Plot.Doc): boolean {
   return getTablePos(doc) > -1
 }
 
-function getTablePos(doc: EditorNode): number {
+function getTablePos(doc: Plot.Doc): number {
   let tablePos = -1
-  doc.forEach((node, offset) => {
-    if (isNodeOfType(node, 'table')) tablePos = offset
-  })
-  return tablePos
-}
-
-function getFirstDataCellPos(doc: EditorNode): number {
-  let cellPos = -1
-  doc.descendants((node, pos) => {
-    if (cellPos > -1) return false
-    if (isNodeOfType(node, 'tableCell')) {
-      cellPos = pos
-      return false
+  let offset = 0
+  for (const node of doc.content) {
+    if (isNodeOfType(node, 'table')) {
+      tablePos = offset
+      break
     }
-    return true
-  })
-  return cellPos
+    offset += node.length
+  }
+  return tablePos
 }

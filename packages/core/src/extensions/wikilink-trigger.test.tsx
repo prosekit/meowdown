@@ -1,6 +1,6 @@
-import { AutocompleteRule, defineAutocomplete } from '@prosekit/extensions/autocomplete'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { Wordgard } from 'wordgard/editor'
 
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
@@ -20,15 +20,17 @@ function setup(): Fixture {
 function trackWikilinkMatches(fixture: Fixture): string[] {
   const matches: string[] = []
   fixture.editor.use(
-    defineAutocomplete(
-      new AutocompleteRule({
-        regex: /\[\[[^[\]]*$/u,
-        followCursor: true,
-        onEnter: ({ match }) => {
-          matches.push(match[0])
-        },
-      }),
-    ),
+    Wordgard.updateListener.of((update) => {
+      if (!update.docChanged && !update.selectionSet) return
+      const { state } = update
+      if (!state.selection.isCursor) return
+      const pos = state.sel.from
+      const block = pos.textblockParent
+      if (!block) return
+      const before = state.doc.textContent({ from: block.start, to: pos.pos })
+      const match = /\[\[[^[\]]*$/u.exec(before)
+      if (match) matches.push(match[0])
+    }),
   )
   return matches
 }

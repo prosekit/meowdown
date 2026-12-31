@@ -1,5 +1,6 @@
 import { isFirefox } from '@meowdown/vitest/helpers'
-import { TextSelection } from '@prosekit/pm/state'
+import { Leaf } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -9,7 +10,7 @@ import { setupFixture, traceKeySelection, traceShiftKeySelection } from '../test
 import { updateEditorConfig } from './editor-config.ts'
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 /**
  * Mount one paragraph in `mode` (caret at `<a>`) and freeze the rendered HTML.
@@ -185,9 +186,9 @@ describe('focus mode', () => {
     // left-to-right typist: the bold pack lands first and the italic pack is
     // added by a later reparse. The reveal must not depend on that history.
     fixture.set(n.doc(n.paragraph('***bold_and_italic**')))
-    fixture.view.dispatch(fixture.state.tr.insertText('*', 21))
+    fixture.wg.dispatch({ changes: { from: 21, to: 21, insert: [Leaf.text('*')] } })
     const caret = findText(fixture.doc, 'bold_and_italic') + 'bold_and_italic'.length
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, caret)))
+    fixture.wg.dispatch({ selection: GardSelection.cursor(caret) })
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
       <p>
@@ -1265,7 +1266,7 @@ describe('focus mode', () => {
     `)
 
     const twoPos = findText(fixture.doc, 'two')
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, twoPos)))
+    fixture.wg.dispatch({ selection: GardSelection.cursor(twoPos) })
     expect(fixture.htmlSnapshot).toMatchInlineSnapshot(`
       "
       <p>
@@ -1508,10 +1509,10 @@ describe('mark mode lifecycle', () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('hello')))
-    fixture.view.dispatch(fixture.state.tr.insertText(' world', 6))
+    fixture.wg.dispatch({ changes: { from: 6, to: 6, insert: [Leaf.text(' world')] } })
     updateEditorConfig(editor, { markMode: 'hide' })
     expect(editor.commands.undo()).toBe(true)
-    expect(fixture.doc.textContent).toBe('hello')
+    expect(fixture.doc.textContent()).toBe('hello')
     expect(fixture.dom.getAttribute('data-mark-mode')).toBe('hide')
   })
 

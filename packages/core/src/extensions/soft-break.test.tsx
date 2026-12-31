@@ -6,7 +6,7 @@ import { findText } from '../testing/find-text.ts'
 import { setupFixture, type SetupFixtureOptions } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 function setupEditor(options?: SetupFixtureOptions) {
   const fixture = setupFixture(options)

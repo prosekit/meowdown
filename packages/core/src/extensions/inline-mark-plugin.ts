@@ -472,10 +472,16 @@ export function defineInlineMarkPlugin(
       return {
         changes,
         sequential: true,
-        annotations: [inlineMarksAppliedAnnotation.of(true), Transaction.addToHistory.of(false)],
+        annotations: tr.docChanged
+          ? inlineMarksAppliedAnnotation.of(true)
+          : [inlineMarksAppliedAnnotation.of(true), Transaction.addToHistory.of(false)],
       }
     } catch (error) {
-      reportError(error)
+      if (typeof reportError === 'function') {
+        reportError(error)
+      } else {
+        console.error(error)
+      }
       return null
     }
   })

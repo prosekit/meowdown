@@ -26,10 +26,13 @@ export {
 } from './hooks/use-lightbox.ts'
 export type { TimeFormat } from './utils/date-format.ts'
 export type {
+  CodeBlockViewProps,
   EditorHandle,
   EditorStateSnapshot,
   PendingReplacementResolveHandler,
+  ReactNodeViewComponent,
   SelectionHint,
+  SelectionJSON,
   SelectionMenuContext,
   SelectionMenuItem,
   SelectionMenuSearchHandler,
@@ -40,12 +43,16 @@ export type {
   WikilinkItem,
   WikilinkSearchHandler,
 } from './components/types.ts'
-
-export type { SelectionJSON } from '@prosekit/core'
 export type {
   LinkPreview,
   LinkPreviewResolver,
   XPostResolver,
   YouTubeVideoResolver,
 } from '@meowdown/core'
-export { useEditor, useExtension, useKeymap, type ReactNodeViewComponent } from '@prosekit/react'
+export {
+  EditorProvider,
+  useEditor,
+  useEditorDerivedValue,
+  useExtension,
+  useKeymap,
+} from './context/editor-context.tsx'

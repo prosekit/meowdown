@@ -1,20 +1,27 @@
-import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { Leaf, type Plot } from 'wordgard/doc'
 
+import { DEFAULT_LIST_PARAM, MdEm, MeowdownList, type MdLinkTextAttrs } from '../schema/index.ts'
 import { findText } from '../testing/find-text.ts'
 import { setupFixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
 
-import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
+import {
+  flushPendingRestyle,
+  getCacheStats,
+  resetCacheStats,
+  triggerInlineMarksEffect,
+} from './inline-mark-plugin.ts'
 import { isMarkOfType } from './mark-names.ts'
 
-function getLinkHref(doc: EditorNode, label: string): string | undefined {
+function getLinkHref(doc: Plot.Doc, label: string): string | undefined {
   const position = findText(doc, label)
   const link = doc
     .resolve(position + 1)
     .marks()
     .find((mark) => isMarkOfType(mark, 'mdLinkText'))
-  return typeof link?.attrs.href === 'string' ? link.attrs.href : undefined
+  const attrs = link?.value as MdLinkTextAttrs | undefined
+  return typeof attrs?.href === 'string' ? attrs.href : undefined
 }
 
 describe('inlineMarkPlugin', () => {
@@ -89,7 +96,7 @@ describe('inlineMarkPlugin', () => {
 
     const dollar = findText(fixture.doc, '$')
     expect(dollar).toBeGreaterThan(0)
-    fixture.view.dispatch(fixture.state.tr.delete(dollar, dollar + 1))
+    fixture.wg.dispatch({ changes: { from: dollar, to: dollar + 1 } })
     const pos = findText(fixture.doc, 'x')
     expect(marksAt(fixture.doc, pos + 1)).toEqual([])
   })
@@ -114,7 +121,7 @@ describe('inlineMarkPlugin', () => {
     const $pos = fixture.doc.resolve(pos + 1)
     const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
     expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('http://x.test')
+    expect((linkText!.value as MdLinkTextAttrs).href).toBe('http://x.test')
   })
 
   it('keeps a definition label literal while autolinking its URL', () => {
@@ -136,7 +143,7 @@ describe('inlineMarkPlugin', () => {
     const $pos = fixture.doc.resolve(pos + 1)
     const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
     expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('https://example.com')
+    expect((linkText!.value as MdLinkTextAttrs).href).toBe('https://example.com')
   })
 
   it('applies mdLinkText with an https href on a bare domain', () => {
@@ -149,7 +156,7 @@ describe('inlineMarkPlugin', () => {
     const $pos = fixture.doc.resolve(pos + 1)
     const linkText = $pos.marks().find((m) => isMarkOfType(m, 'mdLinkText'))
     expect(linkText).toBeTruthy()
-    expect(linkText!.attrs.href).toBe('https://google.com')
+    expect((linkText!.value as MdLinkTextAttrs).href).toBe('https://google.com')
   })
 
   it('leaves a bare host off the TLD list as plain text', () => {
@@ -190,7 +197,7 @@ describe('inlineMarkPlugin', () => {
 
     // Waking the plugin again must NOT re-append yet another step on top.
     const before = fixture.doc
-    fixture.view.dispatch(fixture.state.tr)
+    fixture.wg.dispatch({})
     expect(fixture.doc.toJSON()).toEqual(before.toJSON())
   })
 
@@ -203,8 +210,8 @@ describe('inlineMarkPlugin', () => {
     const stars = findText(fixture.doc, '**')
     expect(stars).toBeGreaterThan(0)
     // Delete the leading "**".
-    fixture.view.dispatch(fixture.state.tr.delete(stars, stars + 2))
-    const text = fixture.doc.textContent
+    fixture.wg.dispatch({ changes: { from: stars, to: stars + 2 } })
+    const text = fixture.doc.textContent()
     expect(text).not.toContain('**bold**')
     const boldPos = findText(fixture.doc, 'bold')
     expect(marksAt(fixture.doc, boldPos + 1)).toEqual([])
@@ -220,10 +227,10 @@ describe('inlineMarkPlugin', () => {
     )
     fixture.set(doc)
     // Warm the cache for the current (already-marked) node instances.
-    fixture.view.dispatch(fixture.state.tr.setMeta('inline-marks-trigger', true))
+    fixture.wg.dispatch({ effects: triggerInlineMarksEffect.of(null) })
     resetCacheStats()
     // Same node instances: every textblock cache-hits.
-    fixture.view.dispatch(fixture.state.tr.setMeta('inline-marks-trigger', true))
+    fixture.wg.dispatch({ effects: triggerInlineMarksEffect.of(null) })
     const stats = getCacheStats()
     expect(stats.hits).toBeGreaterThanOrEqual(3)
     expect(stats.parses).toBe(0)
@@ -242,7 +249,7 @@ describe('inlineMarkPlugin', () => {
     const here = findText(fixture.doc, 'here')
     resetCacheStats()
     // Replace one character inside paragraph 2.
-    fixture.view.dispatch(fixture.state.tr.insertText('X', here, here + 1))
+    fixture.wg.dispatch({ changes: { from: here, to: here + 1, insert: [Leaf.text('X')] } })
     const stats = getCacheStats()
     // Exactly one textblock should have been re-parsed (the edited one).
     expect(stats.parses).toBe(1)
@@ -337,7 +344,7 @@ describe('inlineMarkPlugin', () => {
     // the inner `[note]` as a shortcut reference link, which meowdown renders
     // as plain text, so all marks disappear.
     const firstBracket = findText(fixture.doc, ']')
-    fixture.view.dispatch(fixture.state.tr.delete(firstBracket + 1, firstBracket + 2))
+    fixture.wg.dispatch({ changes: { from: firstBracket + 1, to: firstBracket + 2 } })
     const after = findText(fixture.doc, 'note')
     expect(marksAt(fixture.doc, after + 1)).toEqual([])
   })
@@ -351,7 +358,7 @@ describe('inlineMarkPlugin', () => {
     const pos = findText(fixture.doc, '#tag')
     expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdTag'])
     // Delete the space before the '#': "a#tag b" is no longer a tag.
-    fixture.view.dispatch(fixture.state.tr.delete(pos - 1, pos))
+    fixture.wg.dispatch({ changes: { from: pos - 1, to: pos } })
     const glued = findText(fixture.doc, '#tag')
     expect(marksAt(fixture.doc, glued + 1)).toEqual([])
   })
@@ -370,9 +377,13 @@ describe('inlineMarkPlugin', () => {
 
     resetCacheStats()
     const destination = findText(fixture.doc, '/old-alpha')
-    fixture.view.dispatch(
-      fixture.state.tr.insertText('/new-alpha', destination, destination + '/old-alpha'.length),
-    )
+    fixture.wg.dispatch({
+      changes: {
+        from: destination,
+        to: destination + '/old-alpha'.length,
+        insert: [Leaf.text('/new-alpha')],
+      },
+    })
     flushPendingRestyle(fixture.view)
 
     expect(getLinkHref(fixture.doc, 'Alpha')).toBe('/new-alpha')
@@ -388,7 +399,13 @@ describe('inlineMarkPlugin', () => {
     expect(getLinkHref(fixture.doc, 'Plan')).toBeUndefined()
 
     const definition = findText(fixture.doc, '[doc] /new')
-    fixture.view.dispatch(fixture.state.tr.insertText(':', definition + '[doc]'.length))
+    fixture.wg.dispatch({
+      changes: {
+        from: definition + '[doc]'.length,
+        to: definition + '[doc]'.length,
+        insert: [Leaf.text(':')],
+      },
+    })
     flushPendingRestyle(fixture.view)
 
     expect(getLinkHref(fixture.doc, 'Plan')).toBe('/new')
@@ -400,7 +417,7 @@ describe('inlineMarkPlugin', () => {
     fixture.set(n.doc(n.paragraph('Read [Plan][doc].'), n.paragraph('[doc]: /docs')))
 
     const colon = findText(fixture.doc, ':')
-    fixture.view.dispatch(fixture.state.tr.delete(colon, colon + 1))
+    fixture.wg.dispatch({ changes: { from: colon, to: colon + 1 } })
     flushPendingRestyle(fixture.view)
 
     expect(getLinkHref(fixture.doc, 'Plan')).toBeUndefined()
@@ -418,9 +435,9 @@ describe('inlineMarkPlugin', () => {
       ),
     )
 
-    const from = fixture.doc.child(0).nodeSize
-    const to = from + fixture.doc.child(1).nodeSize
-    fixture.view.dispatch(fixture.state.tr.delete(from, to))
+    const from = fixture.doc.content[0].length
+    const to = from + fixture.doc.content[1].length
+    fixture.wg.dispatch({ changes: { from, to } })
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Plan')).toBe('/second')
   })
@@ -438,9 +455,13 @@ describe('inlineMarkPlugin', () => {
 
     resetCacheStats()
     const destination = findText(fixture.doc, '/second')
-    fixture.view.dispatch(
-      fixture.state.tr.insertText('/ignored', destination, destination + '/second'.length),
-    )
+    fixture.wg.dispatch({
+      changes: {
+        from: destination,
+        to: destination + '/second'.length,
+        insert: [Leaf.text('/ignored')],
+      },
+    })
 
     expect(getLinkHref(fixture.doc, 'Plan')).toBe('/first')
     expect(getCacheStats().parses).toBe(1)
@@ -452,13 +473,13 @@ describe('inlineMarkPlugin', () => {
     fixture.set(n.doc(n.paragraph('[doc]: /real'), n.paragraph('Read [Doc].')))
 
     const definition = findText(fixture.doc, '[doc]:')
-    fixture.view.dispatch(
-      fixture.state.tr.addMark(
-        definition,
-        definition + '[doc]'.length,
-        fixture.schema.marks.mdEm.create(),
-      ),
-    )
+    fixture.wg.dispatch({
+      changes: {
+        from: definition,
+        to: definition + '[doc]'.length,
+        add: MdEm,
+      },
+    })
 
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/real')
   })
@@ -469,8 +490,12 @@ describe('inlineMarkPlugin', () => {
     fixture.set(n.doc(n.paragraph('start'), n.paragraph('end')))
 
     const end = findText(fixture.doc, 'end')
-    const tr = fixture.state.tr.insertText('**bold** ', end).insertText('x'.repeat(50), 1)
-    fixture.view.dispatch(tr)
+    fixture.wg.dispatch({
+      changes: [
+        { from: 1, to: 1, insert: [Leaf.text('x'.repeat(50))] },
+        { from: end, to: end, insert: [Leaf.text('**bold** ')] },
+      ],
+    })
 
     const pos = findText(fixture.doc, 'bold')
     expect(marksAt(fixture.doc, pos + 1)).toEqual(['mdPack', 'mdStrong'])
@@ -483,7 +508,13 @@ describe('inlineMarkPlugin', () => {
       n.doc(n.list({ kind: 'task' }, n.paragraph('[doc]: /new')), n.paragraph('Read [Doc].')),
     )
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
+    fixture.wg.dispatch({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'bullet' })],
+      },
+    })
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/new')
   })
@@ -496,7 +527,9 @@ describe('inlineMarkPlugin', () => {
 
     resetCacheStats()
     const last = findText(fixture.doc, 'line 999')
-    fixture.view.dispatch(fixture.state.tr.insertText('X', last, last + 1))
+    fixture.wg.dispatch({
+      changes: { from: last, to: last + 1, insert: [Leaf.text('X')] },
+    })
 
     expect(getCacheStats().parses).toBe(1)
   })
@@ -519,11 +552,23 @@ describe('inlineMarkPlugin', () => {
     )
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'task'))
+    fixture.wg.dispatch({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'task' })],
+      },
+    })
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Doc')).toBeUndefined()
 
-    fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
+    fixture.wg.dispatch({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, kind: 'bullet' })],
+      },
+    })
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
   })

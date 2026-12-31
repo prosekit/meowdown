@@ -24,9 +24,10 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     fixture.view.focus()
     await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
     const selection = fixture.state.selection
+    const head = fixture.state.sel.head
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('todo one')
-    expect(selection.$head.parentOffset).toBe(0)
+    expect(head.parent.node.textContent()).toBe('todo one')
+    expect(head.pos - head.parent.start).toBe(0)
   })
 
   it('moves the caret to the document start when the document begins with a bullet list', async () => {
@@ -42,9 +43,10 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     fixture.view.focus()
     await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
     const selection = fixture.state.selection
+    const head = fixture.state.sel.head
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('bullet one')
-    expect(selection.$head.parentOffset).toBe(0)
+    expect(head.parent.node.textContent()).toBe('bullet one')
+    expect(head.pos - head.parent.start).toBe(0)
   })
 
   it('moves the caret to the document start in a plain paragraph document, even right after focus', async () => {
@@ -82,9 +84,10 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     fixture.view.focus()
     await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
     const selection = fixture.state.selection
+    const head = fixture.state.sel.head
     expect(selection.empty).toBe(true)
-    expect(selection.$head.parent.textContent).toBe('todo two')
-    expect(selection.$head.parentOffset).toBe(selection.$head.parent.content.size)
+    expect(head.parent.node.textContent()).toBe('todo two')
+    expect(head.pos).toBe(head.parent.end)
   })
 
   it('extends the selection to the document start on Mod-Shift-ArrowUp', async () => {
@@ -108,7 +111,7 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     await userEvent.keyboard('{Shift>}{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}{/Shift}')
     const selection = fixture.state.selection
     expect(selection.anchor).toBe(anchor)
-    expect(selection.head).toBe(fixture.doc.content.size - 1)
+    expect(selection.head).toBe(fixture.doc.length - 1)
   })
 
   it('does not fire the exit-boundary handler from the document start', async () => {

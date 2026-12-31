@@ -3,7 +3,7 @@ import { page } from 'vitest/browser'
 
 import { setupFixture } from '../testing/index.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 describe('autolink rendering', () => {
   it('renders a scheme autolink as a link', async () => {

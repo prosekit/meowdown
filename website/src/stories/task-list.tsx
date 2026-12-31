@@ -7,10 +7,10 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useMounted } from '../lib/use-mounted.ts'
 
-// Both the preview and the one-line editor render a .ProseMirror root; the
+// Both the preview and the one-line editor render a .meowdown-content root; the
 // zeroed reading gutter keeps the row compact and the swap jump-free.
 const taskContentClass =
-  'min-w-0 flex-1 cursor-pointer text-sm leading-6 [&_p]:m-0 [&_.ProseMirror]:p-0!'
+  'min-w-0 flex-1 cursor-pointer text-sm leading-6 [&_p]:m-0 [&_.meowdown-content]:p-0!'
 
 interface Task {
   id: number

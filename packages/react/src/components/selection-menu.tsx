@@ -1,13 +1,10 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Popover } from '@base-ui/react/popover'
-import {
-  getVirtualElementFromRange,
-  type EditorExtension,
-  type VirtualElement,
-} from '@meowdown/core'
-import type { EditorView } from '@prosekit/pm/view'
-import { useEditor } from '@prosekit/react'
+import { getVirtualElementFromRange, type VirtualElement } from '@meowdown/core'
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { Wordgard } from 'wordgard/editor'
+
+import { useEditor } from '../context/editor-context.tsx'
 
 import menuStyles from './autocomplete-menu.module.css'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
@@ -51,7 +48,7 @@ export function SelectionMenu({
   onClose,
   affordance = true,
 }: SelectionMenuProps): ReactNode {
-  const editor = useEditor<EditorExtension>()
+  const editor = useEditor()
   const collisionBoundary = use(CollisionBoundaryContext)
 
   const close = useCallback(() => {
@@ -60,8 +57,8 @@ export function SelectionMenu({
   }, [onClose, editor])
 
   const menuAnchor: VirtualElement | undefined = useMemo(() => {
-    if (!context) return
-    return getMenuAnchor(editor.view, context.from, context.to)
+    if (!context || !editor.wg) return
+    return getMenuAnchor(editor.wg, context.from, context.to)
   }, [context, editor])
 
   return (
@@ -102,17 +99,17 @@ export function SelectionMenu({
  * is taller than a third of the visible height: such a range leaves no room
  * for the menu above or below it.
  */
-function getMenuAnchor(view: EditorView, from: number, to: number): VirtualElement {
-  const range = getVirtualElementFromRange(view, { from, to })
+function getMenuAnchor(wg: Wordgard, from: number, to: number): VirtualElement {
+  const range = getVirtualElementFromRange(wg, { from, to })
   if (from === to) return range
-  const end = getVirtualElementFromRange(view, { from: to, to })
+  const end = getVirtualElementFromRange(wg, { from: to, to })
   return {
     getBoundingClientRect: () => {
       const rect = range.getBoundingClientRect()
-      const visibleHeight = view.dom.ownerDocument.defaultView?.visualViewport?.height ?? Infinity
+      const visibleHeight = wg.dom.ownerDocument.defaultView?.visualViewport?.height ?? Infinity
       return rect.height > visibleHeight / 3 ? end.getBoundingClientRect() : rect
     },
-    contextElement: view.dom,
+    contextElement: wg.dom,
   }
 }
 

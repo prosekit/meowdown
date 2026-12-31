@@ -5,8 +5,37 @@ import type {
   StartPendingReplacementOptions,
   TypedEditor,
 } from '@meowdown/core'
-import type { SelectionJSON } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
+import type { Wordgard } from 'wordgard/editor'
+
+/**
+ * A serialized selection snapshot.
+ */
+export interface SelectionJSON {
+  type?: string | undefined
+  anchor?: number | undefined
+  head?: number | undefined
+  [key: string]: unknown
+}
+
+/**
+ * Props passed to a custom code block view component.
+ */
+export interface CodeBlockViewProps {
+  node: Plot
+  wg: Wordgard
+  getPos: () => number | undefined
+  caretInside: boolean
+  selected: boolean
+  setLanguage: (language: string) => void
+}
+
+/**
+ * Component type for custom code block views.
+ */
+export type ReactNodeViewComponent = (
+  props: CodeBlockViewProps,
+) => import('react').ReactElement | null
 
 /**
  * A selection to restore: an exact JSON selection, a document edge, or a
@@ -16,7 +45,7 @@ export type SelectionHint =
   | SelectionJSON
   | 'start'
   | 'end'
-  | ((doc: EditorNode) => SelectionJSON | 'start' | 'end')
+  | ((doc: Plot.Doc) => SelectionJSON | 'start' | 'end')
 
 /**
  * The current Markdown and selection. Selection positions are in the mounted

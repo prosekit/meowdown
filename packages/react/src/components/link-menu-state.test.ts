@@ -1,7 +1,6 @@
-import type { LinkEditOptions, LinkUnit } from '@meowdown/core'
-import { Schema } from '@prosekit/pm/model'
-import { EditorState } from '@prosekit/pm/state'
+import { getMeowdownSchema, type LinkEditOptions, type LinkUnit } from '@meowdown/core'
 import { describe, expect, it } from 'vitest'
+import { GardState } from 'wordgard/state'
 
 import {
   getLinkMenuView,
@@ -10,8 +9,8 @@ import {
   type LinkMenuState,
 } from './link-menu-state.ts'
 
-const schema = new Schema({ nodes: { doc: { content: 'text*' }, text: {} } })
-const editorState = EditorState.create({ schema })
+const schema = getMeowdownSchema()
+const editorState = GardState.create({ doc: schema.doc([]) })
 
 function buildLink(href: string): LinkUnit {
   return {

@@ -1,6 +1,11 @@
-import { isNodeOfType, serializeClipboardSlice, type MarkMode } from '@meowdown/core'
-import { getNodeType } from '@prosekit/core'
-import { DOMParser, Fragment, Slice, type ProseMirrorNode, type Schema } from '@prosekit/pm/model'
+import {
+  getPlotText,
+  MeowdownCodeBlock,
+  MeowdownParagraph,
+  serializeClipboardSlice,
+  type MarkMode,
+} from '@meowdown/core'
+import { Node, parse, Plot, Slice, type Leaf, type Schema } from 'wordgard/doc'
 
 import {
   ATOM_VIEW_CLASS,
@@ -11,14 +16,15 @@ import {
 
 const PREVIEW_SELECTOR = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
 const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}, [data-code]`
-const EDITABLE_SELECTOR = '.ProseMirror, [contenteditable]:not([contenteditable=false])'
+const EDITABLE_SELECTOR =
+  '.meowdown-content[contenteditable="true"], [contenteditable]:not([contenteditable=false])'
 const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
 const INLINE_ANCESTOR_TAGS = new Set(['STRONG', 'EM', 'DEL', 'MARK', 'A', 'CODE'])
 
 export interface ViewCopyTarget {
   schema: Schema
   markMode: MarkMode
-  parseInline: (text: string) => ProseMirrorNode[]
+  parseInline: (text: string) => Leaf[]
 }
 
 const documentTargets = new WeakMap<Document, Map<HTMLElement, { current: ViewCopyTarget }>>()
@@ -44,7 +50,11 @@ function isOwnRange(root: HTMLElement, range: Range): boolean {
   return true
 }
 
-function findEnclosing(node: Node, selector: string, root: HTMLElement): Element | undefined {
+function findEnclosing(
+  node: globalThis.Node,
+  selector: string,
+  root: HTMLElement,
+): Element | undefined {
   const element = node instanceof Element ? node : node.parentElement
   const matched = element?.closest(selector)
   return matched && root.contains(matched) ? matched : undefined
@@ -94,22 +104,19 @@ function coversEntireRoot(root: HTMLElement, range: Range): boolean {
   return !hasCopyableContent(after)
 }
 
-function attachInlineMarks(
-  fragment: Fragment,
-  parseInline: (text: string) => ProseMirrorNode[],
-): Fragment {
-  return Fragment.from(
-    fragment.content.map((node) => {
-      if (node.isTextblock) {
-        if (node.type.spec.code || !node.textContent) return node
-        const parsed = parseInline(node.textContent)
-        const hasParsedMarks = parsed.some((child) => child.marks.length > 0)
-        const hasExistingMarks = node.content.content.some((child) => child.marks.length > 0)
-        return hasParsedMarks || !hasExistingMarks ? node.copy(Fragment.from(parsed)) : node
-      }
-      return node.childCount > 0 ? node.copy(attachInlineMarks(node.content, parseInline)) : node
-    }),
-  )
+function attachInlineMarksToNode(node: Node, parseInline: (text: string) => Leaf[]): Node {
+  if (node.isLeaf) return node
+  if (node.isTextblock) {
+    if (node.type.hasRole(Node.Role.Code)) return node
+    const text = getPlotText(node)
+    if (!text) return node
+    const parsed = parseInline(text)
+    const hasParsedMarks = parsed.some((child) => child.marks.length > 0)
+    const hasExistingMarks = node.content.some((child) => child.marks.length > 0)
+    return hasParsedMarks || !hasExistingMarks ? node.tag.create(parsed) : node
+  }
+  if (node.content.length === 0) return node
+  return node.tag.create(node.content.map((child) => attachInlineMarksToNode(child, parseInline)))
 }
 
 function clampRangeToRoot(
@@ -123,13 +130,13 @@ function clampRangeToRoot(
   if (coversAll) {
     clamped.selectNodeContents(root)
   } else if (clamped.endOffset === 0 && clamped.endContainer !== root) {
-    let boundary: Node = clamped.endContainer
+    let boundary: globalThis.Node = clamped.endContainer
     while (boundary.parentNode && boundary.parentNode !== root && !boundary.previousSibling) {
       boundary = boundary.parentNode
     }
     while (
       boundary.previousSibling instanceof Element &&
-      boundary.previousSibling.matches('.prosekit-horizontal-rule')
+      boundary.previousSibling.matches('.meowdown-hr')
     ) {
       boundary = boundary.previousSibling
     }
@@ -150,7 +157,6 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
   const wrap = doc.createElement('div')
   wrap.append(range.cloneContents())
   for (const preview of wrap.querySelectorAll(PREVIEW_SELECTOR)) preview.remove()
-  for (const trailing of wrap.querySelectorAll('br.ProseMirror-trailingBreak')) trailing.remove()
   for (const rendered of wrap.querySelectorAll('[data-code]')) {
     const pre = doc.createElement('pre')
     pre.setAttribute('data-code-block', '')
@@ -163,7 +169,7 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
   }
   const isSingleTextblock =
     findEnclosing(range.commonAncestorContainer, 'p, h1, h2, h3, h4, h5, h6, pre', root) != null
-  let ancestor: Node | null = range.commonAncestorContainer
+  let ancestor: globalThis.Node | null = range.commonAncestorContainer
   while (ancestor && ancestor !== root) {
     if (
       ancestor instanceof Element &&
@@ -187,39 +193,46 @@ function parseRangeToSlice(
 ): Slice | undefined {
   const result = clampRangeToRoot(root, range)
   if (!result) return undefined
-  const { range: clamped, coversAll } = result
+  const { range: clamped } = result
   const wrap = cloneCleanedDOM(root, clamped)
-  const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, {
+  const parsed = parse.slice(target.schema, wrap, {
     preserveWhitespace: 'full',
   })
-  if (parsed.content.childCount === 0) return undefined
+  if (parsed.length === 0) return undefined
 
-  let content = parsed.content
-  let openStart = parsed.openStart
-  let openEnd = parsed.openEnd
   const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
-  if (content.firstChild?.isInline) {
-    if (codePre) {
-      const codeBlock = getNodeType(target.schema, 'codeBlock')
-      const language = codePre.getAttribute('data-language') ?? ''
-      content = Fragment.from(codeBlock.create({ language }, content))
-    } else {
-      const paragraph = getNodeType(target.schema, 'paragraph')
-      content = Fragment.from(paragraph.create(undefined, content))
+  const nodes: Node[] = []
+  let hasInline = false
+  for (const token of parsed.tokens) {
+    if (token instanceof Node) {
+      if (token.isLeaf) hasInline = true
+      nodes.push(token)
     }
-    openStart = 1
-    openEnd = 1
   }
 
-  if (!codePre) content = attachInlineMarks(content, target.parseInline)
+  if (nodes.length === 0) return parsed
 
-  const isSingleParagraph = content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-  if (!isSingleParagraph && coversAll) {
-    return new Slice(content, 0, 0)
+  if (hasInline && nodes.every((n) => n.isLeaf)) {
+    if (codePre) {
+      const language = codePre.getAttribute('data-language') ?? ''
+      const block = MeowdownCodeBlock.tag({
+        language,
+        fenceStyle: null,
+        fenceLength: null,
+      }).create(nodes)
+      return Slice.of([block])
+    }
+    const para = MeowdownParagraph.create(nodes)
+    const marked = attachInlineMarksToNode(para, target.parseInline)
+    return Slice.of([marked])
   }
-  if (content.firstChild?.isTextblock) openStart = Math.max(openStart, 1)
-  if (content.lastChild?.isTextblock) openEnd = Math.max(openEnd, 1)
-  return new Slice(content, openStart, openEnd)
+
+  if (!codePre) {
+    const mapped = nodes.map((n) => attachInlineMarksToNode(n, target.parseInline))
+    return Slice.of(mapped)
+  }
+
+  return parsed
 }
 
 function handleDocumentCopy(event: ClipboardEvent): void {

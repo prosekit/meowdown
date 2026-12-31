@@ -56,7 +56,7 @@ describe('MarkdownView', () => {
 
   it('reserves one line for each empty bullet without block padding', async () => {
     await renderView('- First\n-\n-\n- Last')
-    view.locate('.ProseMirror').element().style.setProperty('--meowdown-block-padding', '0px')
+    view.locate('.meowdown-content').element().style.setProperty('--meowdown-block-padding', '0px')
     expectEqualLineHeights('p', 4)
   })
 
@@ -500,12 +500,12 @@ describe('MarkdownView', () => {
 
   it('applies a custom mark mode to the root', async () => {
     await renderView('hello', { markMode: 'show' })
-    await expect.element(view.locate('.ProseMirror')).toHaveAttribute('data-mark-mode', 'show')
+    await expect.element(view.locate('.meowdown-content')).toHaveAttribute('data-mark-mode', 'show')
   })
 
   it('defaults to hide mark mode', async () => {
     await renderView('hello')
-    await expect.element(view.locate('.ProseMirror')).toHaveAttribute('data-mark-mode', 'hide')
+    await expect.element(view.locate('.meowdown-content')).toHaveAttribute('data-mark-mode', 'hide')
   })
 
   it('renders headings, lists and blockquotes', async () => {
@@ -855,8 +855,8 @@ describe('MarkdownView parity with the editor', () => {
     await expect.element(editorHost.locate(richSelector).first()).toBeInTheDocument()
     await expect.element(staticHost.locate(richSelector).first()).toBeInTheDocument()
 
-    const editorRoot = editorHost.locate('.ProseMirror').element()
-    const staticRoot = staticHost.locate('.ProseMirror').element()
+    const editorRoot = editorHost.locate('.meowdown-content').element()
+    const staticRoot = staticHost.locate('.meowdown-content').element()
     expect(canonicalize(staticRoot)).toBe(canonicalize(editorRoot))
   })
 
@@ -876,8 +876,8 @@ describe('MarkdownView parity with the editor', () => {
     await expect.element(editorHost.locate('.katex').first()).toBeInTheDocument()
     await expect.element(staticHost.locate('.katex').first()).toBeInTheDocument()
 
-    const editorRoot = editorHost.locate('.ProseMirror').element()
-    const staticRoot = staticHost.locate('.ProseMirror').element()
+    const editorRoot = editorHost.locate('.meowdown-content').element()
+    const staticRoot = staticHost.locate('.meowdown-content').element()
     expect(canonicalize(staticRoot)).toBe(canonicalize(editorRoot))
   })
 

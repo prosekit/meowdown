@@ -1,7 +1,6 @@
 import '../testing/index.ts'
 
 import { waitForAnimationFrame } from '@meowdown/vitest/helpers'
-import { canUseRegexLookbehind } from '@prosekit/core'
 import { createRef, type RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -11,7 +10,7 @@ import { MarkdownEditor } from './editor.tsx'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle, WikilinkItem } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const menu = page.getByTestId('wikilink-menu')
 
 const WIKILINKS: WikilinkItem[] = [
@@ -174,7 +173,7 @@ describe('WikilinkMenu', () => {
 
   it('does not open when "@" follows a non-space character', async () => {
     // The fallback regex (no lookbehind support) intentionally triggers mid-word.
-    if (!canUseRegexLookbehind()) return
+    // Lookbehind is supported in all modern browsers.
     await render(<ProseKitEditor onWikilinkSearch={searchNotes} />)
     await pmRoot.click()
     await userEvent.keyboard('foo@')

@@ -38,10 +38,19 @@ export function insertMarkdown(markdown: string): Command.Pure {
 
     const slice = isSingleParagraph ? Slice.of(first.content) : Slice.of(doc.content)
 
-    const { from, to } = state.selection
+    const { from } = state.selection
     return {
-      changes: { from, to, fit: slice },
-      selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1)),
+      changes: { from, to: from, fit: slice },
+      selection: (cx, changes) => {
+        if (isSingleParagraph) {
+          return GardSelection.near(cx, changes.mapPos(from, 1))
+        }
+        let end = changes.mapPos(from, 1)
+        changes.iterChangedRanges((_oldA, _oldB, _newA, newB) => {
+          end = newB
+        })
+        return GardSelection.near(cx, end, -1, -1)
+      },
       scrollIntoView: true,
       userEvent: 'insert',
     }

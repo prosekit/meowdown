@@ -1,4 +1,4 @@
-import { TextSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
@@ -9,7 +9,7 @@ import type { MarkMode } from './mark-mode.ts'
 import { defineVirtualCaret } from './virtual-caret.ts'
 
 const caret = page.getByTestId('virtual-caret')
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 function setupMode(mode: MarkMode, text: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { markMode: mode } })
@@ -567,8 +567,8 @@ describe('virtual caret glide animation', () => {
     const afterTypeTransform = getCaretElement().style.transform
 
     // Move inside the second pack so it becomes the sole revealed pack.
-    const posInBar = view.state.doc.textContent.indexOf('bar') + 1
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posInBar)))
+    const posInBar = view.state.doc.textContent().indexOf('bar') + 1
+    view.dispatch({ selection: GardSelection.cursor(posInBar) })
     await expect.poll(() => fixture.selectionSnapshot).toBe('**foxo** **┃bar**')
     await expect.poll(() => getCaretElement().style.transform).not.toBe(afterTypeTransform)
 

@@ -6,7 +6,7 @@ import { setupFixture } from '../testing/index.ts'
 
 import { defineViewAttributes } from './view-attributes.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 describe('defineViewAttributes', () => {
   it('gives the editable root the content class from the first paint', async () => {
@@ -22,16 +22,15 @@ describe('defineViewAttributes', () => {
 
   it('adds a host class alongside the built-in ones', async () => {
     using fixture = setupFixture()
-    fixture.editor.use(defineViewAttributes({ class: 'host-class' }))
+    fixture.editor.use(defineViewAttributes(() => ({ class: 'host-class' })))
 
-    await expect.element(pmRoot).toHaveClass('ProseMirror')
     await expect.element(pmRoot).toHaveClass(CONTENT_CLASS)
     await expect.element(pmRoot).toHaveClass('host-class')
   })
 
   it('drops the host class when the extension is removed', async () => {
     using fixture = setupFixture()
-    const dispose = fixture.editor.use(defineViewAttributes({ class: 'host-class' }))
+    const dispose = fixture.editor.use(defineViewAttributes(() => ({ class: 'host-class' })))
     await expect.element(pmRoot).toHaveClass('host-class')
 
     dispose()

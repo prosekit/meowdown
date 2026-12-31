@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
 
+import { DEFAULT_LIST_PARAM, MeowdownList, type MeowdownListParam } from '../schema/index.ts'
 import { setupFixture } from '../testing/index.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 describe('toggleListCollapsed', () => {
   it('folds and unfolds a bullet that has children', () => {
@@ -21,9 +23,9 @@ describe('toggleListCollapsed', () => {
 
     expect(editor.commands.toggleListCollapsed.canExec()).toBe(true)
     editor.commands.toggleListCollapsed()
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(true)
+    expect(((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).collapsed).toBe(true)
     editor.commands.toggleListCollapsed()
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(false)
+    expect(((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).collapsed).toBe(false)
   })
 
   it('cannot fold a leaf bullet', () => {
@@ -48,7 +50,7 @@ describe('toggleListCollapsed', () => {
 describe('bullet fold rendering', () => {
   it('hides descendants when collapsed and shows them when expanded', async () => {
     using fixture = setupFixture()
-    const { editor, n } = fixture
+    const { n } = fixture
     fixture.set(
       n.doc(
         n.list(
@@ -62,7 +64,13 @@ describe('bullet fold rendering', () => {
     await expect.element(pmRoot.getByText('child')).not.toBeVisible()
 
     // Expand the top-level bullet (its node starts at position 0).
-    editor.view.dispatch(editor.view.state.tr.setNodeAttribute(0, 'collapsed', false))
+    fixture.wg.dispatch({
+      changes: {
+        from: 0,
+        to: 1,
+        insert: [MeowdownList.of({ ...DEFAULT_LIST_PARAM, collapsed: false })],
+      },
+    })
     await expect.element(pmRoot.getByText('child')).toBeVisible()
   })
 
@@ -81,7 +89,7 @@ describe('bullet fold rendering', () => {
     await expect.element(pmRoot.getByText('child')).toBeVisible()
 
     await userEvent.click(pmRoot.locate('.list-marker-click-target').first())
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(true)
+    expect(((fixture.doc.content[0] as Plot).tag.param as MeowdownListParam).collapsed).toBe(true)
     await expect.element(pmRoot.getByText('child')).not.toBeVisible()
   })
 })
@@ -89,7 +97,7 @@ describe('bullet fold rendering', () => {
 describe('deleting a selection that contains a folded bullet', () => {
   it('expands hidden content before deleting', async () => {
     using fixture = setupFixture()
-    const { editor, n } = fixture
+    const { n } = fixture
 
     const doc1 = n.doc(
       n.paragraph('alpha'),
@@ -122,7 +130,7 @@ describe('deleting a selection that contains a folded bullet', () => {
     )
 
     fixture.set(doc1)
-    editor.view.focus()
+    fixture.wg.focus()
 
     await userEvent.keyboard('{Backspace}')
     expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
@@ -147,7 +155,7 @@ describe('deleting a selection that contains a folded bullet', () => {
     const doc2 = n.doc(n.paragraph())
 
     fixture.set(doc1)
-    editor.view.focus()
+    fixture.wg.focus()
     editor.commands.selectAll()
 
     await userEvent.keyboard('{Backspace}')

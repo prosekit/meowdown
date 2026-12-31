@@ -6,7 +6,7 @@ import { setupFixture, type Fixture } from '../testing/index.ts'
 import { findNativeCaretRect } from './caret-rect.ts'
 
 const caret = page.getByTestId('virtual-caret')
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const codeBlock = pmRoot.locate('pre code')
 const codeToken = codeBlock.locate('span[style*="light-dark("]').first()
 const paragraph = pmRoot.locate('p').first()

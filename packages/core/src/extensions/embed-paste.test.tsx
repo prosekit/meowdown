@@ -1,16 +1,15 @@
-import { pasteText } from '@prosekit/core/test'
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
+import { pasteText, setupFixture, type Fixture } from '../testing/index.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
 import { createYouTubeVideo } from '../testing/youtube-fixture.ts'
 
 import { detectEmbedUrl } from './embed-paste.ts'
 import type { ImageOptions } from './image.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const youtubeEmbed = pmRoot.getByTestId('youtube-video-embed')
 const xPostEmbed = pmRoot.getByTestId('x-post-embed')
 
@@ -71,7 +70,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('<a>')))
     pasteText(view, 'https://twitter.com/jack/status/20')
-    expect(editor.state.doc.textContent).toBe('![](https://twitter.com/jack/status/20)')
+    expect(editor.state.doc.textContent()).toBe('![](https://twitter.com/jack/status/20)')
     await expect.element(xPostEmbed).toBeInTheDocument()
   })
 
@@ -80,7 +79,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('<a>drop me<b>')))
     pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(EMBED)
+    expect(editor.state.doc.textContent()).toBe(EMBED)
     await expect.element(youtubeEmbed).toBeInTheDocument()
   })
 
@@ -89,7 +88,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('<a>')))
     pasteText(view, 'https://example.com')
-    expect(editor.state.doc.textContent).toBe('https://example.com')
+    expect(editor.state.doc.textContent()).toBe('https://example.com')
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
   })
 
@@ -98,7 +97,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('<a>')))
     pasteText(view, `see ${YT}`)
-    expect(editor.state.doc.textContent).toBe(`see ${YT}`)
+    expect(editor.state.doc.textContent()).toBe(`see ${YT}`)
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
   })
 
@@ -107,7 +106,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.codeBlock({ language: 'js' }, 'const x = 1<a>')))
     pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(`const x = 1${YT}`)
+    expect(editor.state.doc.textContent()).toBe(`const x = 1${YT}`)
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
   })
 
@@ -116,7 +115,7 @@ describe('paste a lone embed link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('one <a>two'), n.paragraph('three<b> four')))
     pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(`one ${EMBED} four`)
+    expect(editor.state.doc.textContent()).toBe(`one ${EMBED} four`)
     await expect.element(youtubeEmbed).toBeInTheDocument()
   })
 })
@@ -128,26 +127,26 @@ describe('undo restores the raw link', () => {
     fixture.set(n.doc(n.paragraph('<a>')))
 
     pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(EMBED)
+    expect(editor.state.doc.textContent()).toBe(EMBED)
     await expect.element(youtubeEmbed).toBeInTheDocument()
 
     // First undo: embed -> raw link. The iframe is gone; the URL text remains.
     editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe(YT)
+    expect(editor.state.doc.textContent()).toBe(YT)
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
 
     // Second undo: link -> empty (pre-paste).
     editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe('')
+    expect(editor.state.doc.textContent()).toBe('')
 
     // Redo mirrors it: link, then embed. The second redo restores what the
     // first undo removed: the embed together with the snapshot that had been
     // written behind it.
     editor.commands.redo()
-    expect(editor.state.doc.textContent).toBe(YT)
+    expect(editor.state.doc.textContent()).toBe(YT)
     editor.commands.redo()
-    expect(editor.state.doc.textContent.startsWith(EMBED)).toBe(true)
-    expect(editor.state.doc.textContent).toContain('"snapshot"')
+    expect(editor.state.doc.textContent().startsWith(EMBED)).toBe(true)
+    expect(editor.state.doc.textContent()).toContain('"snapshot"')
     await expect.element(youtubeEmbed).toBeInTheDocument()
   })
 
@@ -158,7 +157,7 @@ describe('undo restores the raw link', () => {
     pasteText(view, YT)
     editor.commands.undo()
     // Still the raw link, not empty: one undo must not jump straight to pre-paste.
-    expect(editor.state.doc.textContent).toBe(YT)
+    expect(editor.state.doc.textContent()).toBe(YT)
   })
 
   it('keeps the surrounding text, removing only the pasted link', () => {
@@ -166,11 +165,11 @@ describe('undo restores the raw link', () => {
     const { editor, n, view } = fixture
     fixture.set(n.doc(n.paragraph('before <a>')))
     pasteText(view, YT)
-    expect(editor.state.doc.textContent).toBe(`before ${EMBED}`)
+    expect(editor.state.doc.textContent()).toBe(`before ${EMBED}`)
     editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe(`before ${YT}`)
+    expect(editor.state.doc.textContent()).toBe(`before ${YT}`)
     editor.commands.undo()
-    expect(editor.state.doc.textContent).toBe('before ')
+    expect(editor.state.doc.textContent()).toBe('before ')
   })
 
   it('reverts via the real Ctrl-z / Cmd-z shortcut', async () => {
@@ -183,7 +182,7 @@ describe('undo restores the raw link', () => {
     view.focus()
     // `Mod-z` is bound to undo by defineHistory; exercise the actual binding.
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}')
-    expect(editor.state.doc.textContent).toBe(YT)
+    expect(editor.state.doc.textContent()).toBe(YT)
     await expect.element(youtubeEmbed).not.toBeInTheDocument()
   })
 })

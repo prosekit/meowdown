@@ -10,7 +10,7 @@
   background: var(--meowdown-node-selection);
 }
 
-:global(.prosekit-dragging) .Root[data-selected] {
+:global(.meowdown-dragging) .Root[data-selected] {
   background: transparent;
 }
 

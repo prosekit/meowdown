@@ -1,7 +1,7 @@
-import type { EditorNode } from '@prosekit/pm/model'
-import { Selection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { GardSelection } from 'wordgard/state'
 
 import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
@@ -9,7 +9,7 @@ import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
 
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 vi.setConfig({ testTimeout: 300_000 })
 
@@ -17,11 +17,11 @@ vi.setConfig({ testTimeout: 300_000 })
 // stays an empty text selection. Positions inside a wikilink's hidden `[[` /
 // `]]` source qualify: the editor should keep the caret out of them, but
 // nothing in the schema forbids it.
-function findCaretPositions(doc: EditorNode): number[] {
+function findCaretPositions(doc: Plot.Doc): number[] {
   const positions: number[] = []
-  for (let pos = 0; pos <= doc.content.size; pos++) {
-    const selection = Selection.near(doc.resolve(pos))
-    if (selection instanceof TextSelection && selection.empty && selection.from === pos) {
+  for (let pos = 0; pos <= doc.length; pos++) {
+    const resolved = doc.resolve(pos)
+    if (resolved.parent.node.isTextblock) {
       positions.push(pos)
     }
   }
@@ -44,9 +44,9 @@ async function run(mode: MarkMode, markdown: string, key: string): Promise<strin
   const cases: string[] = []
   for (const pos of findCaretPositions(markdownToDoc(markdown))) {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    fixture.set(markdownToDoc(markdown, { nodes: fixture.editor.nodes }))
-    fixture.view.dispatch(fixture.state.tr.setSelection(TextSelection.create(fixture.doc, pos)))
-    fixture.view.focus()
+    fixture.set(markdownToDoc(markdown, { schema: fixture.schema }))
+    fixture.wg.dispatch({ selection: GardSelection.cursor(pos) })
+    fixture.wg.focus()
 
     await expect.element(pmRoot).toBeVisible()
 

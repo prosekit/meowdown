@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 
 import { getSelectionSnapshot, setupFixture } from '../testing/index.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 async function clickBelowLastBlock(): Promise<void> {
   const rect = pmRoot.element().getBoundingClientRect()

@@ -11,7 +11,7 @@ import { hover, unhover } from '../testing/mouse.ts'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const columnHandle = page.getByTestId('table-handle-column')
 const rowHandle = page.getByTestId('table-handle-row')
 const columnMenu = page.getByTestId('table-handle-column-menu')
@@ -25,9 +25,11 @@ const TABLE_MARKDOWN = dedent`
 
 // The mouse position persists across tests; park it first so a leftover
 // position over the new editor cannot open a handle.
-async function renderEditor(ref?: Ref<EditorHandle>) {
+async function renderEditor(ref?: Ref<EditorHandle>, readOnly?: boolean) {
   await unhover()
-  return await render(<ProseKitEditor ref={ref} initialMarkdown={TABLE_MARKDOWN} />)
+  return await render(
+    <ProseKitEditor ref={ref} initialMarkdown={TABLE_MARKDOWN} readOnly={readOnly} />,
+  )
 }
 
 // The first body cell ("1") sits in column 0, row 1. Hovering it reveals both
@@ -155,5 +157,46 @@ describe('TableHandle', () => {
     await rowMenu.getByTestId('table-insert-below').click()
     expect(ref.current?.getMarkdown()).toBe('| a | b |\n| :-: | --- |\n| 1 | 2 |\n|  |  |\n')
     await expect.element(pmRoot.locate('tr').last().locate('td[data-align="center"]')).toBeVisible()
+  })
+
+  it('inserts a row above', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await rowHandle.click()
+    await rowMenu.getByTestId('table-insert-above').click()
+    expect(ref.current?.getMarkdown()).toBe('| a | b |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n')
+  })
+
+  it('clears column and row contents', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await columnMenu.getByTestId('table-clear-column').click()
+    expect(ref.current?.getMarkdown()).toBe('|  | b |\n| --- | --- |\n|  | 2 |\n')
+
+    await hover(firstBodyCell())
+    await rowHandle.click()
+    await rowMenu.getByTestId('table-clear-row').click()
+    expect(ref.current?.getMarkdown()).toBe('|  | b |\n| --- | --- |\n|  |  |\n')
+  })
+
+  it('aligns a column to the left', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await columnMenu.getByTestId('table-align-left').click()
+    expect(ref.current?.getMarkdown()).toBe('| a | b |\n| :-- | --- |\n| 1 | 2 |\n')
+    await expect.element(pmRoot.locate('th[data-align="left"]')).toBeVisible()
+    await expect.element(pmRoot.locate('td[data-align="left"]')).toBeVisible()
+  })
+
+  it('hides the column and row handles when readOnly is true', async () => {
+    await renderEditor(undefined, true)
+    await hover(firstBodyCell())
+    await expect.element(columnHandle).not.toBeInTheDocument()
+    await expect.element(rowHandle).not.toBeInTheDocument()
   })
 })

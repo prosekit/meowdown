@@ -2,6 +2,7 @@ import { ChangeSet } from 'wordgard/doc'
 import type { GardState } from 'wordgard/state'
 
 import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { MeowdownParagraph } from '../schema/index.ts'
 
 /**
  * The current selection as Markdown: block structure (list markers, headings,
@@ -13,7 +14,7 @@ export function getSelectedText(state: GardState): string {
   if (selection.empty) return ''
   try {
     const slice = selection.toSlice(state.doc)
-    const emptyDoc = state.schema.doc([])
+    const emptyDoc = state.schema.doc([MeowdownParagraph.create()])
     const doc = ChangeSet.create(emptyDoc, {
       from: 0,
       to: emptyDoc.length,

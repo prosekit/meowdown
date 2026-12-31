@@ -1,7 +1,8 @@
 import { checkRoundTrip } from '@meowdown/markdown'
-import { createEditor, type NodeJSON } from '@prosekit/core'
 import { test } from 'vitest'
+import type { Node, Plot } from 'wordgard/doc'
 
+import { createEditor } from '../editor.ts'
 import { defineEditorExtension } from '../extensions/extension.ts'
 
 import { docToMarkdown } from './pm-to-md.ts'
@@ -18,17 +19,20 @@ import { sampleContent } from './sample-content.ts'
 
 const editor = createEditor({ extension: defineEditorExtension() })
 
-const largeContent: NodeJSON = {
-  type: 'doc',
-  content: Array.from({ length: 200 }, () => sampleContent.content ?? []).flat(),
+const sample = sampleContent as { content?: Node.JSON[] }
+const largeContent: Node.JSON = {
+  type: 'Doc',
+  content: Array.from({ length: 200 }, () => sample.content ?? []).flat(),
 }
 
 // A loose list serializes tight, so the trip is never byte-identical and the
 // whole text goes through the line comparison instead of the early return.
 const PERTURBATION = '- a\n\n- b\n\n'
 
-const sampleMarkdown = PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(sampleContent))
-const largeMarkdown = PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(largeContent))
+const sampleMarkdown =
+  PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(sampleContent) as Plot.Doc)
+const largeMarkdown =
+  PERTURBATION + docToMarkdown(editor.schema.nodeFromJSON(largeContent) as Plot.Doc)
 
 test('checkRoundTrip', async ({ bench }) => {
   await bench.compare(

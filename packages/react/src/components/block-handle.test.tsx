@@ -11,7 +11,7 @@ import { hover, unhover } from '../testing/mouse.ts'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const handle = page.getByTestId('block-handle')
 const dropIndicator = page.getByTestId('drop-indicator')
 
@@ -83,7 +83,9 @@ describe('BlockHandle', () => {
     await renderEditor()
     await hover(pmRoot.getByText('Bravo'))
     await page.getByTestId('block-handle-drag').click()
-    await expect.element(pmRoot.locate('p.ProseMirror-selectednode')).toHaveTextContent('Bravo')
+    await expect
+      .element(pmRoot.locate('p.wg-selected-node, [data-selected]'))
+      .toHaveTextContent('Bravo')
   })
 
   it('does not render when blockHandle is false', async () => {

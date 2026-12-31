@@ -9,7 +9,7 @@ import { expectScreenshots, renderVisual } from '../testing/visual.tsx'
 
 import { SCENARIOS } from './scenarios.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 for (const scenario of SCENARIOS) {
   it(scenario.name, async () => {

@@ -10,7 +10,7 @@ import { page, userEvent } from 'vitest/browser'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle } from './types.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 
 describe('ProseKitEditor', () => {
   it('mounts a ProseMirror editor with the default content', async () => {
@@ -96,7 +96,7 @@ describe('ProseKitEditor', () => {
     await expect.element(screen.getByText('Hello')).toBeInTheDocument()
 
     ref.current?.setState(undefined, { type: 'node', anchor: 0, head: 0 })
-    await expect.element(page.locate('.ProseMirror-selectednode')).toBeInTheDocument()
+    await expect.element(page.locate('.wg-selected-node, [data-selected]')).toBeInTheDocument()
     const state = ref.current?.getState()
     expect(state?.[1].type).toBe('node')
 
@@ -138,24 +138,24 @@ describe('ProseKitEditor', () => {
     handle.setSelection('start')
     handle.focus()
     await userEvent.keyboard('{Enter}')
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    const first = editor.state.doc.content[0]
+    const second = editor.state.doc.content[1]
+    expect(first.type.name).toBe('paragraph')
+    expect(first.isPlot ? first.contentLength : -1).toBe(0)
+    expect(second.textContent()).toBe('**Links**')
+    expect(editor.state.sel.from.textblockParent?.node).toBe(second)
+    expect(editor.state.sel.from.pos - (editor.state.sel.from.textblockParent?.start ?? 0)).toBe(0)
 
-    // A controlled host commonly persists getMarkdown() and echoes it through
-    // setMarkdown(). Edge-only blank blocks have no Markdown representation,
-    // so replacing the whole document here would drop the block and map its
-    // caret to the end of the note.
     const markdown = handle.getMarkdown().trimEnd()
     handle.setMarkdown(markdown)
 
-    expect(editor.state.doc.child(0).type.name).toBe('paragraph')
-    expect(editor.state.doc.child(0).content.size).toBe(0)
-    expect(editor.state.doc.child(1).textContent).toBe('**Links**')
-    expect(editor.state.selection.$from.parent).toBe(editor.state.doc.child(1))
-    expect(editor.state.selection.$from.parentOffset).toBe(0)
+    const firstAfter = editor.state.doc.content[0]
+    const secondAfter = editor.state.doc.content[1]
+    expect(firstAfter.type.name).toBe('paragraph')
+    expect(firstAfter.isPlot ? firstAfter.contentLength : -1).toBe(0)
+    expect(secondAfter.textContent()).toBe('**Links**')
+    expect(editor.state.sel.from.textblockParent?.node).toBe(secondAfter)
+    expect(editor.state.sel.from.pos - (editor.state.sel.from.textblockParent?.start ?? 0)).toBe(0)
   })
 
   it('fires onDocChange for insertMarkdown, unlike setMarkdown', async () => {

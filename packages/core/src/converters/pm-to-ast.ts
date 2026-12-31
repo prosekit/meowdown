@@ -101,14 +101,14 @@ function readBlock(node: Node): MarkdownBlock {
       value: getPlotText(plot),
     }
   }
-  if (isNodeOfType(node, 'horizontalRule')) {
+  if (isNodeOfType(node, 'horizontalRule') && node.isLeaf) {
     const param = node.param as MeowdownHorizontalRuleParam
     return {
       type: 'horizontalRule',
       marker: param.marker ?? undefined,
     }
   }
-  if (isNodeOfType(node, 'htmlComment')) {
+  if (isNodeOfType(node, 'htmlComment') && node.isLeaf) {
     const param = node.param as MeowdownHTMLCommentParam
     return {
       type: 'htmlComment',
@@ -138,12 +138,54 @@ function readInline(plot: Plot): MarkdownInline {
   }
 
   let value = ''
+  const chunks: Array<string | undefined> = []
+  let hasAtom = false
+  let hasDifferentMarks = false
+  let prevMarks = isTextLeaf(first) ? first.marks : undefined
+
   for (let i = 0; i < count; i++) {
     const child = content[i]
-    if (isTextLeaf(child)) value += child.param
-    else if (isLineBreakLeaf(child)) value += '\n'
+    if (isTextLeaf(child)) {
+      value += child.param
+      if (
+        chunks.length > 0 &&
+        typeof chunks[chunks.length - 1] === 'string' &&
+        prevMarks != null &&
+        prevMarks.length === child.marks.length &&
+        prevMarks.every((m, idx) => m.eq(child.marks[idx]))
+      ) {
+        chunks[chunks.length - 1] = `${chunks[chunks.length - 1]}${child.param}`
+      } else {
+        if (chunks.length > 0) hasDifferentMarks = true
+        chunks.push(child.param)
+      }
+      prevMarks = child.marks
+    } else if (isLineBreakLeaf(child)) {
+      value += '\n'
+      if (chunks.length > 0 && typeof chunks[chunks.length - 1] === 'string') {
+        chunks[chunks.length - 1] = `${chunks[chunks.length - 1]}\n`
+      } else {
+        chunks.push('\n')
+      }
+    } else {
+      hasAtom = true
+      chunks.push(undefined)
+      prevMarks = undefined
+    }
   }
-  return { value, segments: undefined }
+
+  if (!hasAtom && !hasDifferentMarks) {
+    return { value, segments: undefined }
+  }
+
+  return {
+    value,
+    segments: {
+      value,
+      chunks,
+      textContent: hasAtom ? plot.textContent() : undefined,
+    },
+  }
 }
 
 function readTable(plot: Plot): MarkdownTable {

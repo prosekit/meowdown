@@ -4,9 +4,10 @@ import {
   type VirtualElement,
   type WikilinkHoverHit,
 } from '@meowdown/core'
-import { useExtension } from '@prosekit/react'
 import { clsx } from 'clsx/lite'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+
+import { useExtension } from '../context/editor-context.tsx'
 
 import styles from './wikilink-hover-card.module.css'
 

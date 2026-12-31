@@ -1,4 +1,4 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import { GardSelection } from 'wordgard/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -37,8 +37,10 @@ describe('defineEscapeCollapse', () => {
     using fixture = setupFixture()
     const { n, view } = fixture
     fixture.set(n.doc(n.paragraph('before'), n.horizontalRule(), n.paragraph('after')))
-    const hrPos = view.state.doc.child(0).nodeSize
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, hrPos)))
+    const hrPos = view.state.doc.content[0].length
+    view.dispatch({
+      selection: GardSelection.node(hrPos, view.state.doc.resolve(hrPos).nodeAfter!),
+    })
     view.focus()
     expect(fixture.state.selection.empty).toBe(false)
     await userEvent.keyboard('{Escape}')

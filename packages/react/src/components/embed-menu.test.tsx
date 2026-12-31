@@ -16,7 +16,7 @@ import type { EditorHandle } from './types.ts'
 const TWEET = 'https://x.com/jack/status/20'
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const card = page.getByTestId('x-post-embed')
 const menuButton = page.getByTestId('embed-menu')
 const menuPopup = page.getByTestId('embed-menu-popup')

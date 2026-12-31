@@ -1,45 +1,49 @@
-import { Fragment, Slice } from '@prosekit/pm/model'
-import { NodeSelection, TextSelection } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
-/**
- * Serialize `slice` onto a real `DataTransfer` and leave `view.dragging` on the
- * source view, the way `handlers.dragstart` does.
- */
-function startDrag(view: EditorView, slice: Slice, node?: NodeSelection): DataTransfer {
-  const serialized = view.serializeForClipboard(slice)
+function startDrag(wg: Wordgard): DataTransfer {
+  const { state } = wg
+  const slice = state.selection.toSlice(state.doc)
+  const text = slice.textContent({ blockSeparator: '\n\n' })
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
   const dataTransfer = new DataTransfer()
-  dataTransfer.setData('text/html', serialized.dom.innerHTML)
-  dataTransfer.setData('text/plain', serialized.text)
+  dataTransfer.setData('text/html', `<p data-meowdown="">${escaped}</p>`)
+  dataTransfer.setData('text/plain', text)
   dataTransfer.effectAllowed = 'copyMove'
 
-  // Not annotated: `EditorView['dragging']` omits `node`, and an inline object
-  // literal would trip the excess property check.
-  const dragging = { slice: serialized.slice, move: true, node }
-  view.dragging = dragging
+  const event = new DragEvent('dragstart', {
+    dataTransfer,
+    bubbles: true,
+    cancelable: true,
+  })
+  if (!event.dataTransfer) {
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  }
+  wg.contentDOM.dispatchEvent(event)
 
   return dataTransfer
 }
 
 /**
- * Drag the block at `pos`, the way ProseKit's block handle does.
+ * Drag the block at `pos`, the way the block handle does.
  */
-export function startBlockDrag(view: EditorView, pos: number): DataTransfer {
-  const node = view.state.doc.nodeAt(pos)
-  if (!node) throw new Error(`[meowdown] no node at position ${pos}`)
+export function startBlockDrag(wg: Wordgard, pos: number): DataTransfer {
+  const resolved = wg.state.doc.resolveNode(pos)
+  if (!resolved) throw new Error(`[meowdown] no node at position ${pos}`)
 
-  return startDrag(
-    view,
-    new Slice(Fragment.from(node), 0, 0),
-    NodeSelection.create(view.state.doc, pos),
-  )
+  wg.dispatch({
+    selection: GardSelection.range(pos, pos + resolved.node.length),
+  })
+  return startDrag(wg)
 }
 
 /**
- * Drag the text between `from` and `to`, which carries no `dragging.node`.
+ * Drag the text between `from` and `to`.
  */
-export function startTextDrag(view: EditorView, from: number, to: number): DataTransfer {
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)))
-  return startDrag(view, view.state.selection.content())
+export function startTextDrag(wg: Wordgard, from: number, to: number): DataTransfer {
+  wg.dispatch({
+    selection: GardSelection.range(from, to),
+  })
+  return startDrag(wg)
 }

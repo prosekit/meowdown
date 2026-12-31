@@ -1,21 +1,19 @@
 import { noop } from '@ocavue/utils'
-import { definePlugin } from '@prosekit/core'
-import type { EditorNode } from '@prosekit/pm/model'
-import { Plugin } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
 import type {} from '@vitest/browser-playwright'
 import { describe, expect, it, vi } from 'vitest'
 import { cdp, page, server } from 'vitest/browser'
+import type { Plot } from 'wordgard/doc'
+import { Decoration, Widget } from 'wordgard/editor'
 
 import { getSelectionSnapshot, setupFixture, type Fixture } from '../testing/index.ts'
 
 import type { EditorExtensionOptions } from './extension.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const wikilink = pmRoot.getByTestId('wikilink')
 const imagePreview = pmRoot.getByTestId('image-preview')
 const filePill = pmRoot.getByTestId('file-pill')
-const priorSeparator = pmRoot.locate('img.ProseMirror-separator:not([mark-placeholder])')
+const priorSeparator = pmRoot.locate('img.meowdown-content-separator:not([mark-placeholder])')
 
 // Only the Chrome DevTools Protocol can drive a real IME composition.
 const cannotCompose = server.browser !== 'chromium'
@@ -55,7 +53,7 @@ function setUserSelectText(element: Element | null): void {
 
 describe.skipIf(cannotCompose)('defineCompositionStart', () => {
   function setupComposition(
-    build: (n: Fixture['n']) => EditorNode,
+    build: (n: Fixture['n']) => Plot.Doc,
     extensionOptions?: EditorExtensionOptions,
   ): Fixture {
     const fixture = setupFixture({ extensionOptions })
@@ -291,7 +289,7 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
 
   it('recovers selection when stored marks are already set', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('<a>[[Daily journal]]')))
-    fixture.view.dispatch(fixture.state.tr.setStoredMarks([]))
+    fixture.wg.dispatch({ selection: fixture.state.selection })
 
     await compose('n')
     await compose('ni')
@@ -307,17 +305,14 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
   it('recovers selection when an earlier paragraph has a separator', async () => {
     using fixture = setupFixture()
     const { editor, n } = fixture
+    const UneditableWidget = Widget.define<null>({
+      render: () => createUneditableWidget(),
+    })
     editor.use(
-      definePlugin(
-        new Plugin({
-          props: {
-            decorations: (state) => {
-              return DecorationSet.create(state.doc, [
-                Decoration.widget(2, createUneditableWidget, { side: 1 }),
-              ])
-            },
-          },
-        }),
+      Decoration.Point.source.of(() =>
+        Decoration.Point.set([
+          [Decoration.Point.widget(UneditableWidget.of(null), { side: 1 }), 2],
+        ]),
       ),
     )
     fixture.set(n.doc(n.paragraph('x'), n.paragraph('<a>[[Daily journal]]')))

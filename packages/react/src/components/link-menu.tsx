@@ -5,10 +5,13 @@ import {
   dismissLinkHover,
   getLinkText,
   getVirtualElementFromRange,
+  insertLink,
   isLinkTextForHref,
   isModEvent,
   normalizeHref,
-  type EditorExtension,
+  removeLink as removeLinkCommand,
+  selectText,
+  updateLink,
   type LinkClickHandler,
   type LinkCopyHandler,
   type LinkEditOptions,
@@ -18,8 +21,6 @@ import {
   type TypedEditor,
   type VirtualElement,
 } from '@meowdown/core'
-import { useEditor } from '@prosekit/react'
-import { queueExtension } from '@prosekit/web'
 import {
   use,
   useCallback,
@@ -30,6 +31,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+
+import { runCommand, useEditor, useExtension } from '../context/editor-context.tsx'
 
 import { CollisionBoundaryContext } from './collision-boundary.ts'
 import { CopyButton } from './copy-button.tsx'
@@ -96,7 +99,7 @@ function isWebHref(href: string): boolean {
 }
 
 function selectLinkUnit(editor: TypedEditor, link: LinkUnit): void {
-  editor.commands.selectText(link.unit.from, link.unit.to)
+  runCommand(editor, selectText(link.unit.from, link.unit.to))
   editor.focus()
 }
 
@@ -418,13 +421,13 @@ export function LinkMenu({
   resolveLinkPreview,
   readOnly = false,
 }: LinkMenuProps): ReactNode {
-  const editor: TypedEditor = useEditor<EditorExtension>()
+  const editor: TypedEditor = useEditor()
   const [state, dispatch] = useReducer(reduceLinkMenu, LINK_MENU_IDLE)
   const isPointerOverPopupRef = useRef(false)
 
-  useEffect(() => {
+  const linkHoverExtension = useMemo(() => {
     const canLeave = (): boolean => !isPointerOverPopupRef.current
-    const linkHoverExtension = defineLinkHoverHandler(
+    return defineLinkHoverHandler(
       (hit) => {
         // A popup that closes under a still pointer fires no `mouseleave`.
         if (!hit) isPointerOverPopupRef.current = false
@@ -432,14 +435,14 @@ export function LinkMenu({
       },
       { canLeave },
     )
-    return queueExtension(editor, linkHoverExtension)
-  }, [editor])
+  }, [])
+  useExtension(linkHoverExtension)
 
-  useEffect(() => {
-    if (readOnly) return
-    const linkEditExtension = defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit }))
-    return queueExtension(editor, linkEditExtension)
-  }, [editor, readOnly])
+  const linkEditExtension = useMemo(
+    () => (readOnly ? null : defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit }))),
+    [readOnly],
+  )
+  useExtension(linkEditExtension)
 
   const handlePointerHover = useCallback((over: boolean) => {
     isPointerOverPopupRef.current = over
@@ -456,7 +459,7 @@ export function LinkMenu({
   const link = view?.kind === 'preview' ? view.link : undefined
 
   const handleEditRemove = useCallback(() => {
-    editor.commands.removeLink()
+    runCommand(editor, removeLinkCommand())
     close()
   }, [editor, close])
 
@@ -466,13 +469,16 @@ export function LinkMenu({
       if (edit.link) {
         // An unchanged label passes no `text`: passing it rebuilds the
         // whole unit and strips authored Markdown like `[**Docs**](...)`.
-        editor.commands.updateLink({
-          text: text === edit.text ? undefined : text,
-          href,
-          title: edit.link.title,
-        })
+        runCommand(
+          editor,
+          updateLink({
+            text: text === edit.text ? undefined : text,
+            href,
+            title: edit.link.title,
+          }),
+        )
       } else {
-        editor.commands.insertLink({ text, href })
+        runCommand(editor, insertLink({ text, href }))
       }
       close()
     },
@@ -495,7 +501,7 @@ export function LinkMenu({
   const removeLink = useCallback(() => {
     if (!link) return
     selectLinkUnit(editor, link)
-    editor.commands.removeLink()
+    runCommand(editor, removeLinkCommand())
     close()
   }, [link, editor, close])
 
@@ -503,7 +509,7 @@ export function LinkMenu({
     if (!link || !mutable || !isLinkTextForHref(linkText, link.href)) return
     return (title: string) => {
       selectLinkUnit(editor, link)
-      editor.commands.updateLink({ text: title })
+      runCommand(editor, updateLink({ text: title }))
       close()
     }
   }, [link, editor, close, linkText, mutable])
@@ -511,8 +517,8 @@ export function LinkMenu({
   const previewState = useLinkPreview(link?.href, resolveLinkPreview)
   const range = edit ? (edit.link?.text ?? edit) : link?.text
   const anchor: VirtualElement | undefined = useMemo(() => {
-    if (!range) return
-    return getVirtualElementFromRange(editor.view, range)
+    if (!range || !editor.wg) return
+    return getVirtualElementFromRange(editor.wg, range)
   }, [range, editor])
 
   return (

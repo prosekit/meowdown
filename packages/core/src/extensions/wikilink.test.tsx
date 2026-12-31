@@ -14,7 +14,7 @@ import {
 
 import type { MarkMode } from './mark-mode.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const pmRoot = page.locate('.meowdown-content')
 const label = pmRoot.getByTestId('wikilink')
 
 // A factory for an editor in `mode` showing the wikilink `[[Note]]`, one atom

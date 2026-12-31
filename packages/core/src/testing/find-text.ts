@@ -1,14 +1,16 @@
-import type { EditorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
+
+import { isTextLeaf } from '../schema/index.ts'
 
 /**
  * Finds the absolute position of the first text node containing `query`, or -1.
  */
-export function findText(doc: EditorNode, query: string): number {
+export function findText(doc: Plot.Doc, query: string): number {
   let found = -1
-  doc.descendants((node, pos) => {
+  doc.iterate((node, pos) => {
     if (found >= 0) return false
-    if (node.isText && node.text) {
-      const index = node.text.indexOf(query)
+    if (isTextLeaf(node) && node.param) {
+      const index = node.param.indexOf(query)
       if (index >= 0) {
         found = pos + index
         return false

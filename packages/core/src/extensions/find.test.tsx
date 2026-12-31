@@ -1,9 +1,10 @@
-import { getSearchStatus } from '@prosekit/extensions/search'
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 
 import { LINK_URI_MARK_CLASS } from '../class-names.ts'
 import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
+
+import { getSearchStatus } from './find.ts'
 
 function setupFind(markdown: string): Fixture {
   const fixture = setupFixture({ extensionOptions: { resolveWikilink: resolveWikilinkAlias } })
@@ -14,12 +15,12 @@ function setupFind(markdown: string): Fixture {
 
 function getSelectedText(fixture: Fixture): string {
   const { from, to } = fixture.state.selection
-  return fixture.state.doc.textBetween(from, to)
+  return fixture.state.doc.textContent({ from, to })
 }
 
 describe('find over hidden source', () => {
-  const linkDestination = page.locate(`.ProseMirror .${LINK_URI_MARK_CLASS}`)
-  const activeMatch = page.locate('.ProseMirror .ProseMirror-active-search-match')
+  const linkDestination = page.locate(`.meowdown-content .${LINK_URI_MARK_CLASS}`)
+  const activeMatch = page.locate('.meowdown-content .meowdown-content-active-search-match')
 
   it('counts a match inside a hidden link destination and reveals it', () => {
     using fixture = setupFind('a [label](https://example.com)')

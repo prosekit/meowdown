@@ -1,29 +1,20 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { parse, serialize, type Plot } from 'wordgard/doc'
 
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
+import { getPlotText } from '../schema/index.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 
 describe('soft line break', () => {
-  it('declares whitespace: pre', () => {
-    const { schema } = setupEditor()
-    expect(schema.nodes.paragraph.spec.whitespace).toBe('pre')
-  })
-
   it('keeps a soft line break through a DOM round-trip', () => {
-    const { schema, n } = setupEditor()
+    const { schema, n } = setupHeadlessFixture()
     const doc = n.doc(n.list({ kind: 'bullet' }, n.paragraph('line one\nline two')))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
+    const dom = serialize(doc).toDOM(document)
     const container = document.createElement('div')
     container.appendChild(dom)
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).child(0).textContent).toBe('line one\nline two')
+    const parsed = parse(schema, container)
+    const list = parsed.content[0] as Plot
+    expect(getPlotText(list.content[0] as Plot)).toBe('line one\nline two')
   })
 })
