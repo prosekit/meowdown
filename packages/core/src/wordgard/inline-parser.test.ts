@@ -1,32 +1,28 @@
-import { once, noop, returnFalse, returnTrue } from '@ocavue/utils'
-import { createMarkBuilders } from '@prosekit/core'
+import { noop, returnFalse, returnTrue } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 
-import { defineEditorExtension, type EditorExtension } from './extension.ts'
+import { formatMagicComment } from '../extensions/magic-comment.ts'
+
 import {
-  inlineTextToMarkChunks,
-  inlineTextToMarkChunksWithContext,
-  type FileLinkResolver,
-  type InlineMarkOptions,
-} from './inline-text-to-mark-chunks.ts'
-import { formatMagicComment } from './magic-comment.ts'
-import type { MarkChunk } from './mark-chunk.ts'
-import { isMarkOfType } from './mark-names.ts'
-import {
+  parseInlineRuns,
   normalizeReferenceLabel,
+  type FileLinkResolver,
+  type InlineMark,
+  type InlineMarkOptions,
+  type MarkChunk,
   type ReferenceDefinition,
   type ReferenceDefinitions,
-} from './reference-links.ts'
-import type { TypedMarkBuilders } from './schema.ts'
+} from './inline-parser.ts'
 
 function formatMarkChunk([from, to, marks]: MarkChunk): [string, string] {
   const body = marks
     .map((mark) => {
-      const attrs = mark.attrs as Record<string, unknown>
+      if (!('attrs' in mark)) return mark.name
+      const attrs: Record<string, unknown> = { ...mark.attrs }
       const keys = Object.keys(attrs)
-      if (keys.length === 0) return mark.type.name
+      if (keys.length === 0) return mark.name
       const filtered = keys.filter((k) => attrs[k] !== '' && attrs[k] != null)
-      if (filtered.length === 0) return mark.type.name
+      if (filtered.length === 0) return mark.name
       const attrStr = filtered
         .map((k) => {
           const value = attrs[k]
@@ -34,28 +30,41 @@ function formatMarkChunk([from, to, marks]: MarkChunk): [string, string] {
           return `${k}=${rendered}`
         })
         .join(',')
-      return `${mark.type.name}(${attrStr})`
+      return `${mark.name}(${attrStr})`
     })
     .join(' + ')
   const head = `[${from}, ${to}]`
   return [head, body]
 }
 
-const getMarkBuilders = once((): TypedMarkBuilders => {
-  const schema = defineEditorExtension().schema!
-  return createMarkBuilders<EditorExtension>(schema)
-})
-
 function parse(
   text: string,
   options?: InlineMarkOptions,
   referenceDefinitions?: ReferenceDefinitions,
 ): string {
-  const markBuilders = getMarkBuilders()
-  const chunks =
-    referenceDefinitions == null
-      ? inlineTextToMarkChunks(markBuilders, text, options)
-      : inlineTextToMarkChunksWithContext(markBuilders, text, options, { referenceDefinitions })
+  const chunks = parseInlineRuns(
+    text,
+    options,
+    referenceDefinitions ? { referenceDefinitions } : undefined,
+  )
+  return formatChunks(chunks)
+}
+
+function parseAdjacent(text: string, starts: number[]) {
+  const chunks = parseInlineRuns(text)
+  const units = new Set<InlineMark>()
+  const offsets: number[] = []
+  for (const [from, , marks] of chunks) {
+    const pack = marks.find((mark) => mark.name === 'mdPack')
+    if (!pack || units.has(pack)) continue
+    units.add(pack)
+    offsets.push(from)
+  }
+  expect(offsets).toEqual(starts)
+  return formatChunks(chunks)
+}
+
+function formatChunks(chunks: MarkChunk[]) {
   const formatted = chunks.map(formatMarkChunk)
   const headLength = Math.max(...formatted.map(([head]) => head.length))
   const lines = formatted.map(([head, body]) => {
@@ -321,18 +330,18 @@ describe('link', () => {
   })
 
   it('adjacent and identical', () => {
-    expect(parse('[a](x)[a](x)')).toMatchInlineSnapshot(`
+    expect(parseAdjacent('[a](x)[a](x)', [0, 6])).toMatchInlineSnapshot(`
       "
       [0, 1]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkText(href=x) + mdMark
       [1, 2]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkText(href=x)
       [2, 4]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
       [4, 5]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkUri
       [5, 6]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
-      [6, 7]   mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkText(href=x) + mdMark
-      [7, 8]   mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkText(href=x)
-      [8, 10]  mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdMark
-      [10, 11] mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdLinkUri
-      [11, 12] mdPack(key=link-inline,data={"href":"x","title":""},slot=1,revealInFocus=true) + mdMark
+      [6, 7]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkText(href=x) + mdMark
+      [7, 8]   mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkText(href=x)
+      [8, 10]  mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
+      [10, 11] mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdLinkUri
+      [11, 12] mdPack(key=link-inline,data={"href":"x","title":""},revealInFocus=true) + mdMark
       "
     `)
   })
@@ -514,7 +523,7 @@ describe('reference link', () => {
 
   it('records an unresolved normalized key for invalidation', () => {
     const referencedKeys = new Set<string>()
-    inlineTextToMarkChunksWithContext(getMarkBuilders(), '[Missing Label]', undefined, {
+    parseInlineRuns('[Missing Label]', undefined, {
       referenceDefinitions: definitions,
       referencedKeys,
     })
@@ -522,24 +531,20 @@ describe('reference link', () => {
   })
 
   it('keeps the definition label unresolved while parsing other inline syntax', () => {
-    const chunks = inlineTextToMarkChunksWithContext(
-      getMarkBuilders(),
-      '[plan]: /url "*Plan*"',
-      undefined,
-      { referenceDefinitions: definitions, isReferenceDefinition: true },
-    )
+    const chunks = parseInlineRuns('[plan]: /url "*Plan*"', undefined, {
+      referenceDefinitions: definitions,
+      isReferenceDefinition: true,
+    })
     const formatted = chunks.map(formatMarkChunk)
     expect(formatted.some(([_range, marks]) => marks.includes('mdLinkText'))).toBe(false)
     expect(formatted.some(([_range, marks]) => marks.includes('mdEm'))).toBe(true)
   })
 
   it('autolinks a URL inside definition source', () => {
-    const chunks = inlineTextToMarkChunksWithContext(
-      getMarkBuilders(),
-      '[plan]: https://example.com',
-      undefined,
-      { referenceDefinitions: definitions, isReferenceDefinition: true },
-    )
+    const chunks = parseInlineRuns('[plan]: https://example.com', undefined, {
+      referenceDefinitions: definitions,
+      isReferenceDefinition: true,
+    })
     const formatted = chunks.map(formatMarkChunk)
     expect(
       formatted.some(([_range, marks]) => {
@@ -568,10 +573,10 @@ describe('image', () => {
   })
 
   it('adjacent and identical', () => {
-    expect(parse('![a](x.png)![a](x.png)')).toMatchInlineSnapshot(`
+    expect(parseAdjacent('![a](x.png)![a](x.png)', [0, 11])).toMatchInlineSnapshot(`
       "
       [0, 11]  mdPack(key=image) + mdImage(src=x.png,alt=a)
-      [11, 22] mdPack(key=image,slot=1) + mdImage(src=x.png,alt=a)
+      [11, 22] mdPack(key=image) + mdImage(src=x.png,alt=a)
       "
     `)
   })
@@ -689,10 +694,8 @@ describe('image', () => {
   it('folds a trailing snapshot comment into the image attrs', () => {
     const snapshot = { kind: 'x-post', data: { text: 'a -- b' } }
     const text = `![](https://x.com/i/status/20)${formatMagicComment({ snapshot })}`
-    const chunks = inlineTextToMarkChunks(getMarkBuilders(), text)
-    const image = chunks
-      .flatMap(([, , marks]) => marks)
-      .find((mark) => isMarkOfType(mark, 'mdImage'))
+    const chunks = parseInlineRuns(text)
+    const image = chunks.flatMap(([, , marks]) => marks).find((mark) => mark.name === 'mdImage')
     expect(image?.attrs.snapshot).toEqual(snapshot)
     expect(chunks.at(-1)?.[1]).toBe(text.length)
   })
@@ -1181,28 +1184,28 @@ describe('wikilink', () => {
   })
 
   it('adjacent', () => {
-    expect(parse('[[a]][[b]]')).toMatchInlineSnapshot(`
+    expect(parseAdjacent('[[a]][[b]]', [0, 5])).toMatchInlineSnapshot(`
       "
       [0, 5]  mdPack(key=wikilink) + mdWikilink(target=a)
-      [5, 10] mdPack(key=wikilink,slot=1) + mdWikilink(target=b)
+      [5, 10] mdPack(key=wikilink) + mdWikilink(target=b)
       "
     `)
   })
 
   it('adjacent and identical', () => {
-    expect(parse('[[a]][[a]]')).toMatchInlineSnapshot(`
+    expect(parseAdjacent('[[a]][[a]]', [0, 5])).toMatchInlineSnapshot(`
       "
       [0, 5]  mdPack(key=wikilink) + mdWikilink(target=a)
-      [5, 10] mdPack(key=wikilink,slot=1) + mdWikilink(target=a)
+      [5, 10] mdPack(key=wikilink) + mdWikilink(target=a)
       "
     `)
   })
 
   it('three adjacent and identical', () => {
-    expect(parse('[[a]][[a]][[a]]')).toMatchInlineSnapshot(`
+    expect(parseAdjacent('[[a]][[a]][[a]]', [0, 5, 10])).toMatchInlineSnapshot(`
       "
       [0, 5]   mdPack(key=wikilink) + mdWikilink(target=a)
-      [5, 10]  mdPack(key=wikilink,slot=1) + mdWikilink(target=a)
+      [5, 10]  mdPack(key=wikilink) + mdWikilink(target=a)
       [10, 15] mdPack(key=wikilink) + mdWikilink(target=a)
       "
     `)

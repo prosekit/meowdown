@@ -184,21 +184,18 @@ export type MdPackAttrs =
   | {
       key: 'italic' | 'bold' | 'code' | 'del' | 'highlight'
       data?: null | undefined
-      slot?: 1 | null | undefined
       revealInFocus: true
       revealInHide?: null | undefined
     }
   | {
       key: 'link-inline' | 'link-reference'
       data: { href: string; title: string }
-      slot?: 1 | null | undefined
       revealInFocus: true
       revealInHide?: null | undefined
     }
   | {
       key: 'link-angle'
       data: { href: string }
-      slot?: 1 | null | undefined
       revealInFocus: true
       revealInHide?: null | undefined
     }
@@ -208,7 +205,6 @@ export type MdPackAttrs =
       // pack only carries the resolved `href`.
       key: 'link-bare'
       data: { href: string }
-      slot?: 1 | null | undefined
       revealInFocus?: null | undefined
       revealInHide?: null | undefined
     }
@@ -219,7 +215,6 @@ export type MdPackAttrs =
       // edited in place.
       key: 'noLink'
       data?: null | undefined
-      slot?: 1 | null | undefined
       revealInFocus: true
       revealInHide?: null | undefined
     }
@@ -229,7 +224,6 @@ export type MdPackAttrs =
       // place there.
       key: 'math'
       data?: null | undefined
-      slot?: 1 | null | undefined
       revealInFocus: true
       revealInHide: true
     }
@@ -238,7 +232,6 @@ export type MdPackAttrs =
       // preview, so revealing it would change nothing visible.
       key: 'wikilink' | 'image' | 'file'
       data?: null | undefined
-      slot?: 1 | null | undefined
       revealInFocus?: null | undefined
       revealInHide?: null | undefined
     }
