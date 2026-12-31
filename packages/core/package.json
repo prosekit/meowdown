@@ -81,6 +81,7 @@
   "publishConfig": {
     "exports": {
       ".": "./dist/index.js",
+      "./wordgard": "./dist/wordgard.js",
       "./internal/class-names": "./dist/class-names.js",
       "./style.css": "./dist/style.css"
     },

@@ -9,22 +9,18 @@ pairs with [@meowdown/react](https://www.npmjs.com/package/@meowdown/react).
 ## Quick start
 
 ```sh
-npm install @meowdown/core @prosekit/core
+pnpm add @meowdown/core
 ```
 
 Mount an editor into any DOM element, no framework required:
 
 ```ts
 import '@meowdown/core/style.css'
-import { createEditor } from '@prosekit/core'
-import { defineEditorExtension, docToMarkdown, markdownToDoc } from '@meowdown/core'
+import { mountEditor } from '@meowdown/core'
 
-const editor = createEditor({ extension: defineEditorExtension() })
-editor.setContent(markdownToDoc('# Hello', { nodes: editor.nodes }))
-editor.mount(document.querySelector<HTMLElement>('#editor')!)
-
-// Serialize the current document back to Markdown at any time.
-const markdown = docToMarkdown(editor.state.doc)
+const parent = document.querySelector<HTMLElement>('#editor')!
+const editor = mountEditor(parent, { initialMarkdown: '# Hello' })
+const markdown = editor.getMarkdown()
 ```
 
 ## Markdown features
