@@ -1,21 +1,65 @@
-export { Priority, withPriority } from '@prosekit/core'
+export { Editor, createEditor, defineCommands, type EditorOptions } from './editor/editor.ts'
 export {
-  defineCodeBlockPreviewPlugin,
-  isCodeBlockPreviewHiddenDecoration,
-  type CodeBlockAttrs,
-} from '@prosekit/extensions/code-block'
-export { definePlaceholder, type PlaceholderOptions } from '@prosekit/extensions/placeholder'
+  chainCommands,
+  fromWordgardCommand,
+  toWordgardCommand,
+  type CommandAction,
+  type CommandActions,
+  type CommandCreator,
+  type DispatchTransaction,
+  type EditorCommand,
+} from './editor/command.ts'
+export { defineKeymap } from './editor/keymap.ts'
+export { getCaretCodeBlock, setCodeBlockAttrs } from './extensions/code-block-commands.ts'
+export type { MeowdownCodeBlockAttrs as CodeBlockAttrs } from './extensions/code-block.ts'
+export { definePlaceholder, type PlaceholderOptions } from './extensions/placeholder.ts'
 export {
   defineSearchStatusHandler,
   getSearchStatus,
   type SearchStatus,
   type SearchStatusHandler,
-} from '@prosekit/extensions/search'
+} from './extensions/find.ts'
+export {
+  defineDropIndicator,
+  getDraggedContent,
+  startBlockDrag,
+  type DraggedContent,
+  type DragEventHandlerOptions,
+  type DropIndicatorLine,
+  type DropIndicatorOptions,
+  type DropIndicatorPoint,
+  type ShowHandlerOptions,
+} from './extensions/cross-editor-drag.ts'
+export {
+  AutocompleteRule,
+  defineAutocomplete,
+  type AutocompleteRuleOptions,
+  type MatchHandler,
+  type MatchHandlerOptions,
+} from './extensions/wikilink-autocomplete.ts'
+export { parseClipboardDOM } from './extensions/clipboard-parse.ts'
+export type { ChunkSource, MarkedSlice, OpenSlice } from './extensions/clipboard-slice.ts'
+export { findCellPos, findTable, isCellSelection } from './extensions/table-utils.ts'
+export { docFromJSON, nodeFromJSON, nodeToJSON, type NodeJSON } from './extensions/doc-json.ts'
+export { getNodeBuilders } from './extensions/builders.ts'
+export {
+  findMark,
+  forEachChunk,
+  getChunksAround,
+  getMarkRange,
+  getMarksAfter,
+  getMarksBefore,
+} from './extensions/inline-query.ts'
 export { markdownToDoc, type MarkdownToDocOptions } from './converters/md-to-doc.ts'
 export { docToMarkdown, type DocToMarkdownOptions } from './converters/doc-to-md.ts'
 export { defineBackspaceEmptyFirstBlock } from './extensions/backspace-empty-first-block.ts'
 export { defineBulletAfterHeading } from './extensions/bullet-after-heading.ts'
-export { serializeClipboardSlice } from './extensions/clipboard.ts'
+export {
+  serializeClipboardRange,
+  serializeClipboardSelection,
+  serializeClipboardSlice,
+  type ClipboardContent,
+} from './extensions/clipboard.ts'
 export {
   defineCodeBlockSyntaxHighlight,
   getCodeTokens,
@@ -118,6 +162,7 @@ export {
   deleteBlock,
   insertMarkdown,
   insertTrigger,
+  triggerInserted,
   scrollIntoView,
   selectText,
   selectTextBetween,
