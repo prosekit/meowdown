@@ -1,13 +1,60 @@
+import type { MarkdownHeading, MarkdownCodeBlock } from '@meowdown/markdown'
 import dedent from 'dedent'
 import { describe, expect, it } from 'vitest'
+import { Leaf, Plot, type Node } from 'wordgard/doc'
 
-import { setupHeadlessFixture } from '../testing/headless.ts'
+import { astToDoc, markdownToDoc, docToMarkdown } from '../wordgard/converters.ts'
+import {
+  documentSchema,
+  Paragraph,
+  Blockquote,
+  Table,
+  TableRow,
+  BlockHeaderCell,
+  BlockCell,
+  CellAlign,
+  HorizontalRule,
+  ListItem,
+  Frontmatter,
+  type ListItemAttrs,
+} from '../wordgard/schema.ts'
 
-import { markdownToDoc } from './md-to-pm.ts'
-import { docToMarkdown } from './pm-to-md.ts'
-import { sampleContent, sampleContentMarkdown } from './sample-content.ts'
+import { sampleContentMarkdown } from './sample-content.ts'
 
-const { n, schema } = setupHeadlessFixture()
+function cell(type: typeof BlockCell) {
+  return (first: Plot | { align: 'left' | 'center' | 'right' }, ...rest: Plot[]) => {
+    return first instanceof Plot
+      ? type.create([first, ...rest])
+      : type.withMarks([CellAlign.of(first.align)]).create(rest)
+  }
+}
+const n = {
+  doc: (...children: (Node | { frontmatter: string })[]) => {
+    return documentSchema.doc(
+      children.map((child) => ('frontmatter' in child ? Frontmatter.of(child) : child)),
+    )
+  },
+  paragraph: (value = '') => Paragraph.create(value ? [Leaf.text(value)] : []),
+  list: (attrs: Partial<ListItemAttrs>, ...children: Node[]) => {
+    return ListItem.of({ kind: 'bullet', checked: false, collapsed: false, ...attrs }).create(
+      children,
+    )
+  },
+  heading: (
+    attrs: Pick<MarkdownHeading, 'level' | 'setextUnderline' | 'closingHashes'>,
+    value = '',
+  ) => astToDoc({ type: 'heading', ...attrs, value }),
+  codeBlock: (
+    attrs: Pick<MarkdownCodeBlock, 'language' | 'fenceStyle' | 'fenceLength'>,
+    value = '',
+  ) => astToDoc({ type: 'codeBlock', ...attrs, value }),
+  horizontalRule: () => HorizontalRule,
+  blockquote: (...children: Node[]) => Blockquote.create(children),
+  table: (...children: Node[]) => Table.create(children),
+  tableRow: (...children: Node[]) => TableRow.create(children),
+  tableCell: cell(BlockCell),
+  tableHeaderCell: cell(BlockHeaderCell),
+}
 
 describe('docToMarkdown', () => {
   it('keeps a paragraph', () => {
@@ -401,9 +448,9 @@ describe('docToMarkdown', () => {
   })
 
   it('keeps the sample document (doc → md → doc)', () => {
-    const doc = schema.nodeFromJSON(sampleContent)
+    const doc = documentSchema.docFromJSON(markdownToDoc(sampleContentMarkdown).toJSON())
     const markdown = docToMarkdown(doc)
-    expect(markdownToDoc(markdown).toJSON()).toEqual(sampleContent)
+    expect(markdownToDoc(markdown).toJSON()).toEqual(doc.toJSON())
   })
 
   it('keeps the sample markdown stable (md → doc → md → doc)', () => {
