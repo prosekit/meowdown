@@ -8,6 +8,7 @@ import {
   type InlineMarkOptions,
 } from './inline-parser.ts'
 import type { MediaOptions } from './media.ts'
+import { references } from './references.ts'
 
 export interface InlineOptions extends InlineMarkOptions, MediaOptions {
   markMode?: 'hide' | 'focus' | 'show' | undefined
@@ -22,7 +23,31 @@ export interface InlineRun {
 const defaults: InlineOptions = {}
 const cache = new WeakMap<InlineOptions, WeakMap<Plot, readonly InlineRun[]>>()
 
-export function getInlineRuns(plot: Plot, options: InlineOptions = defaults): readonly InlineRun[] {
+const resolved = new WeakMap<InlineOptions, WeakMap<ReturnType<typeof references>, InlineOptions>>()
+export function getInlineRuns(
+  plot: Plot,
+  options: InlineOptions = defaults,
+  doc?: Plot.Doc,
+): readonly InlineRun[] {
+  if (doc) {
+    const definitions = references(doc)
+    if (definitions.size > 0) {
+      let contexts = resolved.get(options)
+      if (!contexts) resolved.set(options, (contexts = new WeakMap()))
+      let local = contexts.get(definitions)
+      if (!local) {
+        local = {
+          ...options,
+          referenceDefinitions: options.referenceDefinitions
+            ? new Map([...options.referenceDefinitions, ...definitions])
+            : definitions,
+        }
+        contexts.set(definitions, local)
+      }
+      options = local
+    }
+  }
+
   if (plot.type !== Paragraph.type && plot.type !== Heading) return []
   let blocks = cache.get(options)
   if (!blocks) cache.set(options, (blocks = new WeakMap()))

@@ -14,6 +14,7 @@ import {
   type InlineOptions,
 } from './inline-runs.ts'
 import { renderFile, renderImage } from './media.ts'
+import { updateReferences } from './references.ts'
 
 export { getInlineRuns, type InlineOptions, type InlineRun } from './inline-runs.ts'
 export type { InlineMark } from './inline-parser.ts'
@@ -52,6 +53,7 @@ function createPreview(options: InlineOptions) {
       element.dataset.mdPreview = mark.name
       switch (mark.name) {
         case 'mdWikilink':
+          element.dataset.testid = 'wikilink'
           element.dataset.target = mark.attrs.target
           element.textContent = mark.attrs.display || mark.attrs.target
           break
@@ -81,7 +83,7 @@ function revealSelection(state: GardState, options: InlineOptions) {
       const block = state.doc.resolve(position).textblockParent
       if (!block) continue
       const offset = position - block.start
-      const unit = getInlineRuns(block.node, options).find(({ mark, from, to }) => {
+      const unit = getInlineRuns(block.node, options, state.doc).find(({ mark, from, to }) => {
         return (
           mark.name === 'mdPack' &&
           from <= offset &&
@@ -103,7 +105,7 @@ function inlineRanges(options: InlineOptions) {
       return Decoration.Range.set((add) => {
         state.doc.iterate((plot, pos) => {
           if (!plot.isPlot || !plot.isTextblock) return
-          for (const { mark, from, to } of getInlineRuns(plot, options)) {
+          for (const { mark, from, to } of getInlineRuns(plot, options, state.doc)) {
             const wrapper = decoration(mark, options, from)
             if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
           }
@@ -113,19 +115,24 @@ function inlineRanges(options: InlineOptions) {
     },
     update(value, transaction) {
       if (!transaction.docChanged) return value
+      const refresh = updateReferences(transaction)
       const blocks = new Map<number, import('wordgard/doc').Plot>()
       transaction.changes.iterChangedRanges((_from, _to, start, end) => {
-        transaction.newDoc.iterate(start, end, (plot, pos) => {
-          if (!plot.isPlot || !plot.isTextblock) return
-          blocks.set(pos, plot)
-          return false
-        })
+        transaction.newDoc.iterate(
+          refresh ? 0 : start,
+          refresh ? transaction.newDoc.length : end,
+          (plot, pos) => {
+            if (!plot.isPlot || !plot.isTextblock) return
+            blocks.set(pos, plot)
+            return false
+          },
+        )
       })
       const replace = Array.from(blocks, ([pos, plot]) => ({ from: pos, to: pos + plot.length }))
       return value.map(transaction.changes, replace).modify({
         add(add) {
           for (const [pos, plot] of blocks) {
-            for (const { mark, from, to } of getInlineRuns(plot, options)) {
+            for (const { mark, from, to } of getInlineRuns(plot, options, transaction.newDoc)) {
               const wrapper = decoration(mark, options, from)
               if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
             }

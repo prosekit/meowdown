@@ -41,7 +41,7 @@ export function caretPosition(
   const block = doc.resolve(position).textblockParent
   if (!block) return position
   const offset = position - block.start
-  const runs = getInlineRuns(block.node, options)
+  const runs = getInlineRuns(block.node, options, doc)
   for (const { from, to, mark } of runs) {
     if (from < offset && offset < to && isAtom(mark)) {
       return block.start + ((pointer ? offset - from > to - offset : forward) ? to : from)
@@ -79,7 +79,7 @@ export function deleteInlineUnit(
   if (state.readOnly || !selection.empty || !(selection instanceof GardSelection.Text)) return false
   const block = doc.resolve(selection.head).textblockParent
   if (!block) return false
-  const runs = getInlineRuns(block.node, options)
+  const runs = getInlineRuns(block.node, options, doc)
   const offset = selection.head - block.start - (direction === 'backward' ? 1 : 0)
   const atom = runs.find((run) => isAtom(run.mark) && run.from <= offset && offset < run.to)
   const changes: Span[] = []
@@ -167,7 +167,7 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (motion.extend || !selection.empty || editor.compositionStarted) return false
       const block = state.doc.resolve(selection.head).textblockParent
       if (!block) return false
-      const runs = getInlineRuns(block.node, options)
+      const runs = getInlineRuns(block.node, options, state.doc)
       const offset = selection.head - block.start
       if (!runs.some((run) => isAtom(run.mark) && (run.from === offset || run.to === offset)))
         return false

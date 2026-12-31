@@ -64,7 +64,7 @@ export function getLinkUnitAt(
   const block = state.doc.resolve(pos).textblockParent
   if (!block) return
   const offset = pos - block.start
-  const runs = getInlineRuns(block.node, options)
+  const runs = getInlineRuns(block.node, options, state.doc)
   const links = runs.filter((run) => {
     return (
       run.mark.name === 'mdPack' &&
@@ -115,7 +115,7 @@ export function findWikilinkAt(
   const block = state.doc.resolve(pos).textblockParent
   if (!block) return
   const offset = pos - block.start
-  const run = getInlineRuns(block.node, options).findLast(
+  const run = getInlineRuns(block.node, options, state.doc).findLast(
     (run) => run.mark.name === 'mdWikilink' && run.from <= offset && offset <= run.to,
   )
   if (run?.mark.name === 'mdWikilink')
@@ -127,7 +127,7 @@ function activateAtom(state: GardState, options: InteractionOptions, activation:
   if (from === to) return false
   const block = state.doc.resolve(from).textblockParent
   if (!block) return false
-  const atom = getInlineRuns(block.node, options).find(
+  const atom = getInlineRuns(block.node, options, state.doc).find(
     (run) => isAtom(run.mark) && run.from + block.start === from && run.to + block.start === to,
   )?.mark
   switch (atom?.name) {
@@ -157,7 +157,7 @@ function followLink(editor: Wordgard, event: KeyboardEvent, options: Interaction
   const pos = state.selection.head
   const block = state.doc.resolve(pos).textblockParent
   if (!block) return false
-  const tag = getInlineRuns(block.node, options).find((run) => {
+  const tag = getInlineRuns(block.node, options, state.doc).find((run) => {
     return run.mark.name === 'mdTag' && block.start + run.from < pos && pos < block.start + run.to
   })
   if (tag && options.onTagClick) {
@@ -245,21 +245,7 @@ export function defineInteractions(options: InteractionOptions = {}): GardState.
           },
           onHoverChange: options.onLinkHover,
         })
-      const wiki =
-        options.onWikilinkHover &&
-        createHoverTracker<WikilinkHit>({
-          selector: '[data-md-preview="mdWikilink"]',
-          openDelay: 300,
-          closeDelay: 100,
-          tap: false,
-          findPayloadAt: (state, pos) => findWikilinkAt(state, pos, options),
-          isSamePayload: (before, after) => before.target === after.target,
-          onHoverChange: (hit) => {
-            return options.onWikilinkHover?.(
-              hit ? { ...hit.payload, element: hit.element } : undefined,
-            )
-          },
-        })
+      const wiki = createWikiHover(options)
       return {
         connect() {
           controller = new AbortController()
@@ -301,4 +287,49 @@ export function defineInteractions(options: InteractionOptions = {}): GardState.
       }
     }),
   ]
+}
+
+export type WikilinkHoverHit = WikilinkHit & { element: HTMLElement }
+function createWikiHover(options: InteractionOptions) {
+  return (
+    options.onWikilinkHover &&
+    createHoverTracker<WikilinkHit>({
+      selector: '[data-md-preview="mdWikilink"]',
+      openDelay: 300,
+      closeDelay: 100,
+      tap: false,
+      findPayloadAt: (state, pos) => findWikilinkAt(state, pos, options),
+      isSamePayload: (before, after) => before.target === after.target,
+      onHoverChange: (hit) => {
+        return options.onWikilinkHover?.(
+          hit
+            ? {
+                ...hit.payload,
+                target: hit.element.dataset.target ?? hit.payload.target,
+                element: hit.element,
+              }
+            : undefined,
+        )
+      },
+    })
+  )
+}
+export function defineWikilinkHoverHandler(onWikilinkHover: WikilinkHoverHandler) {
+  return Wordgard.Plugin.define((editor) => {
+    const tracker = createWikiHover({ onWikilinkHover })
+    let controller: AbortController | undefined
+    return {
+      connect() {
+        controller = new AbortController()
+        if (tracker) connectHover(editor, tracker, controller.signal)
+      },
+      docUpdate() {
+        tracker?.update(editor)
+      },
+      disconnect() {
+        controller?.abort()
+        tracker?.destroy()
+      },
+    }
+  })
 }
