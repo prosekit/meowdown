@@ -12,6 +12,16 @@ if (typeof window !== 'undefined') {
     { capture: true, passive: true },
   )
   window.addEventListener(
+    'beforeinput',
+    (event) => {
+      if (isComposing && !event.isComposing) {
+        isComposing = false
+        compositionEndedAt = Date.now()
+      }
+    },
+    { capture: true, passive: true },
+  )
+  window.addEventListener(
     'compositionend',
     () => {
       isComposing = false

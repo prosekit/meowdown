@@ -21,7 +21,6 @@ import {
   type InlineRun,
 } from './inline-runs.ts'
 import { updateReferences } from './references.ts'
-import { CodeBlock } from './schema.ts'
 
 interface Span {
   from: number
@@ -222,7 +221,8 @@ const imeAnchor = Widget.create({
   render: () => document.createTextNode(ZERO_WIDTH_SPACE),
   editable: true,
 })
-function staleCompositionSelection(transaction: Transaction) {
+
+function staleCompositionSelection(transaction: Transaction, options: InlineOptions) {
   if (transaction.docChanged || transaction.annotation(Transaction.userEvent) !== 'select')
     return false
   const range = transaction.startState.field(composingRange)
@@ -230,8 +230,14 @@ function staleCompositionSelection(transaction: Transaction) {
     range &&
     !range.ended &&
     range.to === transaction.startState.selection.head &&
-    range.from === transaction.newSelection.head &&
-    transaction.newSelection.empty
+    transaction.newSelection.empty &&
+    (range.from === transaction.newSelection.head ||
+      crossedHiddenContent(
+        transaction.startState,
+        options,
+        range.from,
+        transaction.newSelection.head,
+      ))
   )
 }
 
@@ -299,7 +305,7 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (transaction.docChanged) updateReferences(transaction)
       const selection = transaction.newSelection
       if (
-        staleCompositionSelection(transaction) ||
+        staleCompositionSelection(transaction, options) ||
         (!transaction.docChanged &&
           !transaction.selection &&
           !selection.eq(transaction.startState.selection))
@@ -352,11 +358,9 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       }
       if (from === to && input.from !== from && input.userEvent?.startsWith('input.type')) {
         if (
-          input.userEvent === 'input.type' &&
-          editor.state.sel.head.textblockParent?.type === CodeBlock.type
+          input.userEvent === 'input.type' ||
+          crossedHiddenContent(editor.state, options, from, input.from)
         )
-          return insertText(editor, { ...input, from, to })
-        if (crossedHiddenContent(editor.state, options, from, input.from))
           return insertText(editor, { ...input, from, to })
       }
       if (

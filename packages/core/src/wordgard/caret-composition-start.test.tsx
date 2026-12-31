@@ -1,10 +1,11 @@
-import { noop } from '@ocavue/utils'
+import { noop, sleep } from '@ocavue/utils'
 import type {} from '@vitest/browser-playwright'
 import { describe, expect, it, vi } from 'vitest'
 import { cdp, page, server, userEvent } from 'vitest/browser'
 import { Mark, type Plot } from 'wordgard/doc'
 import { Decoration, Widget } from 'wordgard/editor'
 
+import { getIsComposing } from '../utils/composition.ts'
 import type { EditorOptions } from '../wordgard.ts'
 
 import { getSelectionSnapshot, setupFixture, type Fixture } from './caret-fixture.ts'
@@ -62,6 +63,47 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     fixture.view.focus()
     return fixture
   }
+
+  it('keeps a delayed composition inside the trailing strong delimiter', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('A **bold<a>** B')), {
+      markMode: 'hide',
+    })
+    await compose('n')
+    await sleep(90)
+    await compose('ni')
+    await sleep(90)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **boldni┃** B')
+    await commit('你')
+    await sleep(90)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold你┃** B')
+    expect(getIsComposing()).toBe(false)
+  })
+
+  it('keeps a delayed composition after the closing strong delimiter', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('A **bold**<a> B')), {
+      markMode: 'hide',
+    })
+    await compose('n')
+    await sleep(90)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold**n┃ B')
+    await compose('ni')
+    await sleep(90)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold**ni┃ B')
+    await commit('你')
+    await sleep(90)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold**你┃ B')
+    expect(getIsComposing()).toBe(false)
+    await compose('h')
+    await sleep(90)
+    await compose('hao')
+    await sleep(90)
+    await commit('好')
+    await sleep(90)
+    expect(getIsComposing()).toBe(false)
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold**你好┃ B')
+    await userEvent.keyboard('x')
+    expect(getSelectionSnapshot(fixture.state)).toBe('A **bold**你好x┃ B')
+  })
 
   it('commits at a hidden strong boundary after a layout refresh', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('**<a>你好**')), { markMode: 'hide' })
