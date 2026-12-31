@@ -75,3 +75,15 @@ it('flattens an inserted block into paragraph text', () => {
   expect(fixture.doc.childCount).toBe(1)
   expect(fixture.doc.child(0).type.name).toBe('paragraph')
 })
+
+it('flattens several inserted blocks and undoes them in one step', () => {
+  using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })
+  const { n, editor, view } = fixture
+  fixture.set(n.doc(n.paragraph('one<a>')))
+  const end = fixture.doc.content.size
+  view.dispatch(fixture.state.tr.insert(end, [n.paragraph('two'), n.paragraph('three')]))
+  expect(fixture.doc.childCount).toBe(1)
+  expect(fixture.doc.textContent).toBe('one\ntwo\nthree')
+  editor.commands.undo()
+  expect(fixture.doc.textContent).toBe('one')
+})
