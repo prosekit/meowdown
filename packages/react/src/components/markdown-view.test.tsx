@@ -212,6 +212,22 @@ describe('MarkdownView', () => {
     expect(resolveFileInfo).toHaveBeenCalledExactlyOnceWith('docs/report.pdf')
   })
 
+  it('keeps the pill without a size when resolveFileInfo rejects', async () => {
+    const error = new Error('offline')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(noop)
+    const resolveFileInfo = vi.fn(() => Promise.reject(error))
+    await renderView('[Quarterly](docs/report.pdf)', {
+      resolveFileLink: returnTrue,
+      resolveFileInfo,
+    })
+
+    await vi.waitFor(() => {
+      expect(consoleError).toHaveBeenCalledWith('[meowdown] resolveFileInfo failed:', error)
+    })
+    await expect.element(view.getByTestId('file-pill-size')).toHaveTextContent('')
+    consoleError.mockRestore()
+  })
+
   it('reports clicks on a claimed standard Markdown file link', async () => {
     const onFileClick = vi.fn<FileClickHandler>()
     await renderView('[Quarterly](docs/report.pdf)', {
