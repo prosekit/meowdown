@@ -28,6 +28,17 @@ describe('Tab in a code block', () => {
     expect(fixture.doc.textContent).toBe('ab\tXcd')
   })
 
+  it('undoes the indentation of every selected line in one step', async () => {
+    using fixture = setupEditor()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.codeBlock('o<a>ne\ntw<b>o')))
+    await pressTab()
+    expect(fixture.doc.textContent).toBe('\tone\n\ttwo')
+    editor.commands.undo()
+    expect(fixture.doc.textContent).toBe('one\ntwo')
+    expect(fixture.selectionSnapshot).toBe('\no❰ne\ntw❱o\n')
+  })
+
   it('indents every selected line', async () => {
     using fixture = setupEditor()
     const { n } = fixture
