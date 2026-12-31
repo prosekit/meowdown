@@ -1,156 +1,109 @@
+import '../testing/locator.ts'
+
 import { describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Command, selectAll } from 'wordgard/command'
+import { Leaf, type Plot } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
-import { setupFixture } from '../testing/index.ts'
+import { markdownToDoc } from '../wordgard/converters.ts'
+import { listEditing, toggleListCollapsed } from '../wordgard/list.ts'
+import { schema, documentSchema, ListItem, Paragraph } from '../wordgard/schema.ts'
 
-const pmRoot = page.locate('.ProseMirror')
+const root = page.locate('wg-content')
+
+function setupFold(source: string | Plot.Doc, selection = GardSelection.cursor(2)) {
+  const editor = Wordgard.create({
+    parent: document.body,
+    config: [schema, listEditing],
+    doc: typeof source === 'string' ? markdownToDoc(source) : source,
+    selection,
+  })
+  editor.focus()
+  return {
+    editor,
+    [Symbol.dispose]() {
+      editor.dom.remove()
+    },
+  }
+}
+
+function isCollapsed(editor: Wordgard) {
+  const item = editor.state.doc.content[0]
+  if (!item.isPlot || !item.tag.is(ListItem)) throw new Error('Expected list item')
+  return item.tag.param.collapsed
+}
 
 describe('toggleListCollapsed', () => {
   it('folds and unfolds a bullet that has children', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet' },
-          n.paragraph('<a>parent'),
-          n.list({ kind: 'bullet' }, n.paragraph('child')),
-        ),
-      ),
-    )
-
-    expect(editor.commands.toggleListCollapsed.canExec()).toBe(true)
-    editor.commands.toggleListCollapsed()
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(true)
-    editor.commands.toggleListCollapsed()
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(false)
+    using fixture = setupFold('- parent\n  - child')
+    const { editor } = fixture
+    expect(!!toggleListCollapsed(editor, null)).toBe(true)
+    Command.dispatch(editor, toggleListCollapsed)
+    expect(isCollapsed(editor)).toBe(true)
+    Command.dispatch(editor, toggleListCollapsed)
+    expect(isCollapsed(editor)).toBe(false)
   })
 
   it('cannot fold a leaf bullet', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('<a>leaf'))))
-    expect(editor.commands.toggleListCollapsed.canExec()).toBe(false)
+    using fixture = setupFold('- leaf')
+    expect(toggleListCollapsed(fixture.editor, null)).toBe(false)
   })
 
   it('does not fold a task', () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(
-      n.doc(
-        n.list({ kind: 'task' }, n.paragraph('<a>a'), n.list({ kind: 'bullet' }, n.paragraph('b'))),
-      ),
-    )
-    expect(editor.commands.toggleListCollapsed.canExec()).toBe(false)
+    using fixture = setupFold('- [ ] a\n  - b')
+    expect(toggleListCollapsed(fixture.editor, null)).toBe(false)
   })
 })
 
 describe('bullet fold rendering', () => {
   it('hides descendants when collapsed and shows them when expanded', async () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet', collapsed: true },
-          n.paragraph('parent'),
-          n.list({ kind: 'bullet' }, n.paragraph('child')),
-        ),
-      ),
-    )
-    await expect.element(pmRoot.getByText('parent')).toBeVisible()
-    await expect.element(pmRoot.getByText('child')).not.toBeVisible()
-
-    // Expand the top-level bullet (its node starts at position 0).
-    editor.view.dispatch(editor.view.state.tr.setNodeAttribute(0, 'collapsed', false))
-    await expect.element(pmRoot.getByText('child')).toBeVisible()
+    using fixture = setupFold('+ parent\n  - child')
+    await expect.element(root.getByText('parent')).toBeVisible()
+    await expect.element(root.getByText('child')).not.toBeVisible()
+    Command.dispatch(fixture.editor, toggleListCollapsed)
+    await expect.element(root.getByText('child')).toBeVisible()
   })
 
   it('folds when the bullet marker is clicked', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet', collapsed: false },
-          n.paragraph('parent'),
-          n.list({ kind: 'bullet' }, n.paragraph('child')),
-        ),
-      ),
-    )
-    await expect.element(pmRoot.getByText('child')).toBeVisible()
-
-    await userEvent.click(pmRoot.locate('.list-marker-click-target').first())
-    expect(fixture.doc.child(0).attrs.collapsed).toBe(true)
-    await expect.element(pmRoot.getByText('child')).not.toBeVisible()
+    using fixture = setupFold('- parent\n  - child')
+    await expect.element(root.getByText('child')).toBeVisible()
+    await userEvent.click(root.getByTestId('list-marker').first())
+    expect(isCollapsed(fixture.editor)).toBe(true)
+    await expect.element(root.getByText('child')).not.toBeVisible()
   })
 })
 
+function nestedDoc(collapsed: boolean, child: string) {
+  const bullet = ListItem.of({ kind: 'bullet', checked: false, collapsed })
+  const nested = ListItem.of({ kind: 'bullet', checked: false, collapsed: false })
+  const paragraph = (text: string) => Paragraph.create([Leaf.text(text)])
+  return documentSchema.doc([
+    paragraph('alpha'),
+    bullet.create([paragraph('folded parent'), nested.create([paragraph(child)])]),
+    paragraph('beta'),
+  ])
+}
+
 describe('deleting a selection that contains a folded bullet', () => {
   it('expands hidden content before deleting', async () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-
-    const doc1 = n.doc(
-      n.paragraph('alpha'),
-      n.list(
-        { kind: 'bullet', collapsed: true },
-        n.paragraph('folded parent'),
-        n.list({ kind: 'bullet' }, n.paragraph('hidden <a>child<b>')),
-      ),
-      n.paragraph('beta'),
-    )
-
-    const doc2 = n.doc(
-      n.paragraph('alpha'),
-      n.list(
-        { kind: 'bullet', collapsed: false },
-        n.paragraph('folded parent'),
-        n.list({ kind: 'bullet' }, n.paragraph('hidden child')),
-      ),
-      n.paragraph('beta'),
-    )
-
-    const doc3 = n.doc(
-      n.paragraph('alpha'),
-      n.list(
-        { kind: 'bullet', collapsed: false },
-        n.paragraph('folded parent'),
-        n.list({ kind: 'bullet' }, n.paragraph('hidden ')),
-      ),
-      n.paragraph('beta'),
-    )
-
-    fixture.set(doc1)
-    editor.view.focus()
-
+    const doc = nestedDoc(true, 'hidden child')
+    const end = doc.content[0].length + doc.content[1].length - 3
+    using fixture = setupFold(doc, GardSelection.range(end - 'child'.length, end))
+    const { editor } = fixture
+    expect(editor.state.selection.toSlice(doc).textContent()).toBe('child')
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(editor.state.doc.eq(nestedDoc(false, 'hidden child'))).toBe(true)
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.toJSON()).toEqual(doc3.toJSON())
+    expect(editor.state.doc.eq(nestedDoc(false, 'hidden '))).toBe(true)
   })
 
   it('deletes everything on the first Backspace in an AllSelection', async () => {
-    using fixture = setupFixture()
-    const { editor, n } = fixture
-
-    const doc1 = n.doc(
-      n.paragraph('alpha'),
-      n.list(
-        { kind: 'bullet', collapsed: true },
-        n.paragraph('folded parent'),
-        n.list({ kind: 'bullet' }, n.paragraph('hidden child')),
-      ),
-      n.paragraph('beta'),
-    )
-
-    const doc2 = n.doc(n.paragraph())
-
-    fixture.set(doc1)
-    editor.view.focus()
-    editor.commands.selectAll()
-
+    using fixture = setupFold(nestedDoc(true, 'hidden child'), GardSelection.cursor(1))
+    const { editor } = fixture
+    Command.dispatch(editor, selectAll)
     await userEvent.keyboard('{Backspace}')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(editor.state.doc.eq(markdownToDoc(''))).toBe(true)
   })
 })

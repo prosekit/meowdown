@@ -1,18 +1,58 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import '../testing/locator.ts'
+
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { Leaf, type Plot } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupFixture } from '../testing/index.ts'
+import { docToMarkdown, markdownToDoc } from '../wordgard/converters.ts'
+import {
+  listEditing,
+  cycleBulletOrderedList,
+  cycleCheckableList,
+  wrapInCircleTask,
+  wrapInSquareTask,
+  dedentList,
+  indentList,
+} from '../wordgard/list.ts'
+import { schema, ListItem, Paragraph, documentSchema } from '../wordgard/schema.ts'
+
+function setupList(source: string | Plot.Doc, anchor?: number | 'node') {
+  const doc = typeof source === 'string' ? markdownToDoc(source) : source
+  const editor = Wordgard.create({
+    parent: document.body,
+    config: [schema, listEditing],
+    doc,
+    selection:
+      anchor === 'node'
+        ? GardSelection.node(0, doc.content[0])
+        : anchor == null
+          ? (context) => GardSelection.atEnd(context)
+          : GardSelection.cursor(anchor),
+  })
+  editor.focus()
+  return {
+    editor,
+    [Symbol.dispose]() {
+      editor.dom.remove()
+    },
+  }
+}
+
+function firstList(editor: Wordgard) {
+  const first = editor.state.doc.content[0]
+  if (!first.isPlot || !first.tag.is(ListItem)) throw new Error('Expected a list item')
+  return first.tag.param
+}
 
 describe('input rule', () => {
   it('wraps a block into a circle checkbox task on `+ `', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>todo')))
-    fixture.view.focus()
+    using fixture = setupList('todo', 1)
+    const { editor } = fixture
     await userEvent.keyboard('+ ')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
@@ -21,12 +61,10 @@ describe('input rule', () => {
   })
 
   it('wraps a block into a plain bullet on `- ` (not a checkbox task)', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>todo')))
-    fixture.view.focus()
+    using fixture = setupList('todo', 1)
+    const { editor } = fixture
     await userEvent.keyboard('- ')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - todo
 
@@ -37,11 +75,10 @@ describe('input rule', () => {
 
 describe('commands', () => {
   it('wrapInCircleTask makes a circle checkbox task', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.editor.commands.wrapInCircleTask()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('todo')
+    const { editor } = fixture
+    Command.dispatch(editor, wrapInCircleTask)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
@@ -50,11 +87,10 @@ describe('commands', () => {
   })
 
   it('wrapInSquareTask makes a square checkbox task', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.editor.commands.wrapInSquareTask()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('todo')
+    const { editor } = fixture
+    Command.dispatch(editor, wrapInSquareTask)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
@@ -63,11 +99,10 @@ describe('commands', () => {
   })
 
   it('converts a square checkbox task to a circle checkbox task, keeping checked', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', checked: true }, n.paragraph('done<a>'))))
-    fixture.editor.commands.wrapInCircleTask()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('- [x] done')
+    const { editor } = fixture
+    Command.dispatch(editor, wrapInCircleTask)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [x] done
 
@@ -76,11 +111,10 @@ describe('commands', () => {
   })
 
   it('converts a circle checkbox task back to a square checkbox task, keeping checked', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', marker: '+', checked: true }, n.paragraph('done<a>'))))
-    fixture.editor.commands.wrapInSquareTask()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('+ [x] done')
+    const { editor } = fixture
+    Command.dispatch(editor, wrapInSquareTask)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [x] done
 
@@ -89,26 +123,24 @@ describe('commands', () => {
   })
 
   it('cycleCheckableList cycles plain content through square and circle tasks', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('todo')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
       """
     `)
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
       """
     `)
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
@@ -117,26 +149,17 @@ describe('commands', () => {
   })
 
   it('cycleCheckableList preserves checked state and task-marker casing', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'task', marker: '*', checked: true, taskMarker: 'X' },
-          n.paragraph('done<a>'),
-        ),
-      ),
-    )
-
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('* [X] done')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [X] done
 
       """
     `)
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [X] done
 
@@ -145,17 +168,21 @@ describe('commands', () => {
   })
 
   it('cycleCheckableList clears latent checked state from non-task lists', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet', checked: true }, n.paragraph('todo<a>'))))
-
-    fixture.editor.commands.cycleCheckableList()
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    using fixture = setupList(
+      documentSchema.doc([
+        ListItem.of({ kind: 'bullet', checked: true, collapsed: false }).create([
+          Paragraph.create([Leaf.text('todo')]),
+        ]),
+      ]),
+    )
+    const { editor } = fixture
+    Command.dispatch(editor, cycleCheckableList)
+    expect(firstList(editor)).toMatchObject({
       kind: 'task',
-      marker: null,
+      marker: '-',
       checked: false,
     })
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
@@ -164,28 +191,18 @@ describe('commands', () => {
   })
 
   it('cycleCheckableList changes only the closest nested list', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'task', marker: '+', checked: false },
-          n.paragraph('outer'),
-          n.list({ kind: 'task', checked: false }, n.paragraph('inner<a>')),
-        ),
-      ),
-    )
-
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('+ [ ] outer\n  - [ ] inner')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] outer
         + [ ] inner
 
       """
     `)
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] outer
         - [ ] inner
@@ -195,33 +212,29 @@ describe('commands', () => {
   })
 
   it('cycleBulletOrderedList cycles plain content through bullet, ordered, and text', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-
-    expect(docToMarkdown(fixture.doc).trim()).toMatchInlineSnapshot(`"todo"`)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc).trim()).toMatchInlineSnapshot(`"- todo"`)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc).trim()).toMatchInlineSnapshot(`"1. todo"`)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc).trim()).toMatchInlineSnapshot(`"todo"`)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc).trim()).toMatchInlineSnapshot(`"- todo"`)
+    using fixture = setupList('todo')
+    const { editor } = fixture
+    expect(docToMarkdown(editor.state.doc).trim()).toMatchInlineSnapshot(`"todo"`)
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc).trim()).toMatchInlineSnapshot(`"- todo"`)
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc).trim()).toMatchInlineSnapshot(`"1. todo"`)
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc).trim()).toMatchInlineSnapshot(`"todo"`)
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc).trim()).toMatchInlineSnapshot(`"- todo"`)
   })
 
   it('cycleBulletOrderedList converts a task to a plain bullet first', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', marker: '+', checked: true }, n.paragraph('done<a>'))))
+    using fixture = setupList('+ [x] done')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleBulletOrderedList)
 
-    fixture.editor.commands.cycleBulletOrderedList()
-
-    expect(fixture.doc.child(0).attrs).toMatchObject({
+    expect(firstList(editor)).toMatchObject({
       kind: 'bullet',
       checked: false,
     })
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - done
 
@@ -230,28 +243,18 @@ describe('commands', () => {
   })
 
   it('cycleBulletOrderedList cycles the closest nested list through ordered, plain, and bullet', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet' },
-          n.paragraph('outer'),
-          n.list({ kind: 'bullet' }, n.paragraph('inner<a>')),
-        ),
-      ),
-    )
-
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('- outer\n  - inner')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - outer
         1. inner
 
       """
     `)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - outer
 
@@ -259,16 +262,16 @@ describe('commands', () => {
 
       """
     `)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - outer
         - inner
 
       """
     `)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - outer
         1. inner
@@ -278,12 +281,10 @@ describe('commands', () => {
   })
 
   it('cycleBulletOrderedList wraps a continuation paragraph into a bullet', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('outer'), n.paragraph('inner<a>'))))
-
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('- outer\n\n  inner')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - outer
         - inner
@@ -293,21 +294,17 @@ describe('commands', () => {
   })
 
   it('cycleBulletOrderedList cycles a node-selected list through ordered and plain', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('todo'))))
-    const { view } = fixture
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
-
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('- todo', 'node')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       1. todo
 
       """
     `)
-    fixture.editor.commands.cycleBulletOrderedList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    Command.dispatch(editor, cycleBulletOrderedList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       todo
 
@@ -316,16 +313,10 @@ describe('commands', () => {
   })
 
   it('cycleCheckableList wraps a continuation paragraph into a square task', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list({ kind: 'task', checked: false }, n.paragraph('outer'), n.paragraph('inner<a>')),
-      ),
-    )
-
-    fixture.editor.commands.cycleCheckableList()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    using fixture = setupList('- [ ] outer\n\n  inner')
+    const { editor } = fixture
+    Command.dispatch(editor, cycleCheckableList)
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] outer
         - [ ] inner
@@ -335,16 +326,10 @@ describe('commands', () => {
   })
 
   it('indentList.canExec is false on a first list item', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list({ kind: 'bullet' }, n.paragraph('first<a>')),
-        n.list({ kind: 'bullet' }, n.paragraph('second')),
-      ),
-    )
-    expect(fixture.editor.commands.indentList.canExec()).toBe(false)
-    expect(fixture.editor.commands.dedentList.canExec()).toBe(true)
+    using fixture = setupList('- first\n- second', 7)
+    const { editor } = fixture
+    expect(!!indentList(editor, null)).toBe(false)
+    expect(!!dedentList(editor, null)).toBe(true)
   })
 })
 
@@ -355,27 +340,24 @@ describe('keymap', () => {
   }
 
   it('Mod-Enter cycles a square checkbox task: unchecked -> checked -> bullet', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.view.focus()
-
+    using fixture = setupList('todo')
+    const { editor } = fixture
     await pressModEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
       """
     `)
     await pressModEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [x] todo
 
       """
     `)
     await pressModEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - todo
 
@@ -384,27 +366,24 @@ describe('keymap', () => {
   })
 
   it('Mod-Shift-Enter cycles a circle checkbox task: unchecked -> checked -> bullet', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.view.focus()
-
+    using fixture = setupList('todo')
+    const { editor } = fixture
     await pressModShiftEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
       """
     `)
     await pressModShiftEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [x] todo
 
       """
     `)
     await pressModShiftEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - todo
 
@@ -413,15 +392,10 @@ describe('keymap', () => {
   })
 
   it('Mod-Enter converts a circle checkbox task into a square checkbox task', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('todo<a>'))),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] todo')
+    const { editor } = fixture
     await pressModEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
@@ -430,13 +404,10 @@ describe('keymap', () => {
   })
 
   it('Mod-Shift-Enter converts a square checkbox task into a circle checkbox task', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', checked: false }, n.paragraph('todo<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('- [ ] todo')
+    const { editor } = fixture
     await pressModShiftEnter()
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
@@ -445,15 +416,10 @@ describe('keymap', () => {
   })
 
   it('Enter continues a circle checkbox task with another circle checkbox task', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('todo<a>'))),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] todo')
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
       + [ ] next
@@ -463,13 +429,10 @@ describe('keymap', () => {
   })
 
   it('Enter on a checked circle checkbox task continues with an unchecked one', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', marker: '+', checked: true }, n.paragraph('done<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('+ [x] done')
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [x] done
       + [ ] next
@@ -479,15 +442,10 @@ describe('keymap', () => {
   })
 
   it('Enter in the middle of a circle checkbox task keeps the circle on both halves', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('to<a>do'))),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] todo', 4)
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] to
       + [ ] do
@@ -497,27 +455,19 @@ describe('keymap', () => {
   })
 
   it('Enter at the start of a circle checkbox task inserts an empty circle task above', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('<a>todo'))),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] todo', 2)
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.childCount).toBe(2)
-    expect(fixture.doc.child(0).attrs).toMatchObject({ kind: 'task', marker: '+' })
-    expect(docToMarkdown(fixture.doc)).toContain('+ [ ] todo\n')
+    expect(editor.state.doc.content.length).toBe(2)
+    expect(firstList(editor)).toMatchObject({ kind: 'task', marker: '+' })
+    expect(docToMarkdown(editor.state.doc)).toContain('+ [ ] todo\n')
   })
 
   it('Enter continues a square checkbox task with a square checkbox task', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', checked: false }, n.paragraph('todo<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('- [ ] todo')
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
       - [ ] next
@@ -527,13 +477,10 @@ describe('keymap', () => {
   })
 
   it('Enter continues a `*` bullet with a `*` bullet', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet', marker: '*' }, n.paragraph('todo<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('* todo')
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       * todo
       * next
@@ -543,31 +490,25 @@ describe('keymap', () => {
   })
 
   it('Enter on an empty circle checkbox task still unwraps it', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] ', 2)
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toMatchInlineSnapshot(`"paragraph"`)
+    expect(editor.state.doc.content[0].type).toBe(Paragraph.type)
   })
 
   it('Enter at the end of a collapsed bullet adds the next item below its hidden children', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list(
-          { kind: 'bullet', marker: '*', collapsed: true },
-          n.paragraph('parent<a>'),
-          n.list({ kind: 'bullet' }, n.paragraph('child')),
-        ),
-      ),
+    using fixture = setupList(
+      documentSchema.doc([
+        ListItem.of({ kind: 'bullet', checked: false, collapsed: true, marker: '*' }).create([
+          Paragraph.create([Leaf.text('parent')]),
+          ...markdownToDoc('- child').content,
+        ]),
+      ]),
+      8,
     )
-    fixture.view.focus()
-
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + parent
         - child
@@ -578,13 +519,10 @@ describe('keymap', () => {
   })
 
   it('Enter keeps the marker gap on the next item', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet', markerGap: 3 }, n.paragraph('todo<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('-   todo')
+    const { editor } = fixture
     await userEvent.keyboard('{Enter}next')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       -   todo
       -   next
@@ -593,27 +531,22 @@ describe('keymap', () => {
     `)
   })
 
-  // The physical digit keys, so the shifted character ('&', '*', '(' on a US
-  // layout) exercises prosemirror-keymap's keyCode fallback.
   const pressModShiftDigit = (digit: 7 | 8 | 9) => {
     return userEvent.keyboard(`{ControlOrMeta>}{Shift>}[Digit${digit}]{/Shift}{/ControlOrMeta}`)
   }
 
   it('Mod-Shift-8 wraps a paragraph into a bullet and unwraps it again', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.view.focus()
-
+    using fixture = setupList('todo')
+    const { editor } = fixture
     await pressModShiftDigit(8)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - todo
 
       """
     `)
     await pressModShiftDigit(8)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       todo
 
@@ -622,20 +555,17 @@ describe('keymap', () => {
   })
 
   it('Mod-Shift-7 wraps a paragraph into an ordered list and unwraps it again', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.view.focus()
-
+    using fixture = setupList('todo')
+    const { editor } = fixture
     await pressModShiftDigit(7)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       1. todo
 
       """
     `)
     await pressModShiftDigit(7)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       todo
 
@@ -644,20 +574,17 @@ describe('keymap', () => {
   })
 
   it('Mod-Shift-9 wraps a paragraph into a square checkbox task and unwraps it again', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('todo<a>')))
-    fixture.view.focus()
-
+    using fixture = setupList('todo')
+    const { editor } = fixture
     await pressModShiftDigit(9)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       - [ ] todo
 
       """
     `)
     await pressModShiftDigit(9)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       todo
 
@@ -666,13 +593,10 @@ describe('keymap', () => {
   })
 
   it('Mod-Shift-7 converts a bullet into an ordered list in place', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('todo<a>'))))
-    fixture.view.focus()
-
+    using fixture = setupList('- todo')
+    const { editor } = fixture
     await pressModShiftDigit(7)
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       1. todo
 
@@ -681,15 +605,10 @@ describe('keymap', () => {
   })
 
   it('Tab on a first circle checkbox task does nothing', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('todo<a>'))),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] todo')
+    const { editor } = fixture
     await userEvent.keyboard('{Tab}')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] todo
 
@@ -698,18 +617,10 @@ describe('keymap', () => {
   })
 
   it('Tab on a second circle checkbox task nests it under the first', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(
-      n.doc(
-        n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('first')),
-        n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph('second<a>')),
-      ),
-    )
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] first\n+ [ ] second')
+    const { editor } = fixture
     await userEvent.keyboard('{Tab}')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] first
         + [ ] second
@@ -719,16 +630,10 @@ describe('keymap', () => {
   })
 
   it('Shift-Tab moves a subtask and the next sibling up together', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    const task = (text: string, ...rest: ReturnType<typeof n.list>[]) => {
-      return n.list({ kind: 'task', marker: '+', checked: false }, n.paragraph(text), ...rest)
-    }
-    fixture.set(n.doc(task('a', task('b<a>', task('c')), task('d'))))
-    fixture.view.focus()
-
+    using fixture = setupList('+ [ ] a\n  + [ ] b\n    + [ ] c\n  + [ ] d', 7)
+    const { editor } = fixture
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-    expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
+    expect(docToMarkdown(editor.state.doc)).toMatchInlineSnapshot(`
       """
       + [ ] a
       + [ ] b

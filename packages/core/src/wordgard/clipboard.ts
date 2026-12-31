@@ -137,6 +137,7 @@ function appendBlock(node: Plot, parent: HTMLElement) {
   if (node.tag.is(ListItem)) {
     const attrs = node.tag.param
     element.dataset.listKind = attrs.kind
+    if (attrs.marker) element.dataset.listMarker = attrs.marker
     if (attrs.kind === 'task') {
       const box = document.createElement('input')
       box.type = 'checkbox'
