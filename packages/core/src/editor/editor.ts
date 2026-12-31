@@ -60,6 +60,7 @@ export class Editor<
   readonly #extension: GardState.Extension
   readonly #updateHandlers = new Set<UpdateHandler>()
   readonly #mountHandlers = new Set<VoidFunction>()
+  readonly #used = new Map<GardState.Compartment, GardState.Extension>()
 
   /**
    * Node builders for the editor's schema.
@@ -81,7 +82,10 @@ export class Editor<
     return GardState.create({
       doc: doc ?? this.nodes.doc(),
       selection,
-      config: this.#extension,
+      config: [
+        this.#extension,
+        [...this.#used].map(([compartment, extension]) => compartment.of(extension)),
+      ],
     })
   }
 
@@ -212,14 +216,16 @@ export class Editor<
    */
   use(extension: GardState.Extension): VoidFunction {
     const compartment = GardState.Compartment.define()
+    this.#used.set(compartment, extension)
     this.dispatch({ effects: GardState.appendConfig.of(compartment.of(extension)) })
     return () => {
+      if (!this.#used.delete(compartment)) return
       this.dispatch({ effects: compartment.reconfigure([]) })
     }
   }
 
   /**
-   * Replace the document. The undo history and the extensions added with `use` reset.
+   * Replace the document. The undo history resets. The extensions added with `use` stay.
    */
   setDoc(doc: Plot.Doc, selection?: GardSelection): void {
     const state = this.#createState(doc, selection)

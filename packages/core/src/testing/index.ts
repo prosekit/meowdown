@@ -6,6 +6,7 @@ import type { Plot } from 'wordgard/doc'
 import { formatHTML } from 'diffable-html-snapshot'
 
 import type { EditorExtensionOptions } from '../extensions/extension.ts'
+import { defineVirtualCaret } from '../extensions/virtual-caret.ts'
 import { resetInputModalityForTest } from '../utils/input-modality.ts'
 
 import { setupHeadlessFixture } from './headless.ts'
@@ -47,6 +48,7 @@ export function setupFixture({
     caretLayer = document.createElement('div')
     editor.mount(container)
     container.insertAdjacentElement('beforebegin', caretLayer)
+    editor.use(defineVirtualCaret(caretLayer))
   }
 
   const dispose = () => {
