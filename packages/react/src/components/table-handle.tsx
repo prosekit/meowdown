@@ -263,50 +263,43 @@ export function TableHandle(): ReactElement | null {
       }
     }
 
-    contentDOM.addEventListener('mousemove', handleMouseMove)
-    const unsubscribe = editor.onUpdate(() => {
+    const handleMouseLeave = (event: MouseEvent) => {
       if (colMenuOpen || rowMenuOpen) return
-      const sel = editor.state.selection
-      const cellPos = sel instanceof CellSelection ? sel.anchorCell : undefined
-      let domNode: Element | null = null
-      if (cellPos != null) {
-        domNode = wg.nodeDOM(cellPos)
-      } else {
-        const { node } = wg.domAtPos(sel.from)
-        const el = node instanceof Element ? node : node.parentElement
-        domNode = el?.closest('td, th') ?? null
-      }
-      if (domNode instanceof HTMLTableCellElement && contentDOM.contains(domNode)) {
-        const info = findCellInfoFromElement(wg, domNode)
-        if (info) setActiveCell(info)
-      } else {
-        setActiveCell(null)
-      }
-    })
+      const related = event.relatedTarget
+      if (related instanceof Element && related.closest('[data-testid^="table-handle-"]')) return
+      setActiveCell(null)
+    }
+
+    contentDOM.addEventListener('mousemove', handleMouseMove)
+    contentDOM.addEventListener('mouseleave', handleMouseLeave)
 
     return () => {
       contentDOM.removeEventListener('mousemove', handleMouseMove)
-      unsubscribe()
+      contentDOM.removeEventListener('mouseleave', handleMouseLeave)
     }
   }, [editor, colMenuOpen, rowMenuOpen])
 
-  if (!activeCell || typeof document === 'undefined') return null
+  if (typeof document === 'undefined') return null
 
   return createPortal(
     <>
       <div
         className={styles.Positioner}
-        style={{
-          position: 'fixed',
-          left: `${activeCell.cellRect.left + activeCell.cellRect.width / 2 - 12}px`,
-          top: `${activeCell.tableRect.top - 12}px`,
-        }}
+        style={
+          activeCell
+            ? {
+                position: 'fixed',
+                left: `${activeCell.cellRect.left + activeCell.cellRect.width / 2 - 12}px`,
+                top: `${activeCell.tableRect.top - 12}px`,
+              }
+            : { display: 'none' }
+        }
       >
-        <div className={styles.ColumnPopup} data-state="open">
+        <div className={styles.ColumnPopup} data-state={activeCell ? 'open' : 'closed'}>
           <Menu.Root
             open={colMenuOpen}
             onOpenChange={(next) => {
-              if (next) selectColumnForCell(editor, activeCell)
+              if (next && activeCell) selectColumnForCell(editor, activeCell)
               setColMenuOpen(next)
             }}
           >
@@ -330,17 +323,21 @@ export function TableHandle(): ReactElement | null {
 
       <div
         className={styles.Positioner}
-        style={{
-          position: 'fixed',
-          left: `${activeCell.tableRect.left - 12}px`,
-          top: `${activeCell.cellRect.top + activeCell.cellRect.height / 2 - 12}px`,
-        }}
+        style={
+          activeCell
+            ? {
+                position: 'fixed',
+                left: `${activeCell.tableRect.left - 12}px`,
+                top: `${activeCell.cellRect.top + activeCell.cellRect.height / 2 - 12}px`,
+              }
+            : { display: 'none' }
+        }
       >
-        <div className={styles.RowPopup} data-state="open">
+        <div className={styles.RowPopup} data-state={activeCell ? 'open' : 'closed'}>
           <Menu.Root
             open={rowMenuOpen}
             onOpenChange={(next) => {
-              if (next) selectRowForCell(editor, activeCell)
+              if (next && activeCell) selectRowForCell(editor, activeCell)
               setRowMenuOpen(next)
             }}
           >

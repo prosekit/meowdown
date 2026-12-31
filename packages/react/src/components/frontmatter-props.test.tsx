@@ -32,7 +32,7 @@ describe('frontmatter prop', () => {
     await expect.element(pmRoot).toHaveTextContent('Hello world')
     expect(pmRoot.element().textContent).not.toContain('title: My Note')
 
-    handleRef.current?.setSelection({ type: 'text', anchor: 12, head: 12 })
+    handleRef.current?.setSelection('end')
     handleRef.current?.focus()
     await userEvent.keyboard('!')
 

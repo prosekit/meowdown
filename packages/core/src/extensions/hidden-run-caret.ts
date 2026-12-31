@@ -1,4 +1,5 @@
 import type { ChangeSet } from 'wordgard/doc'
+import { Command, moveByUnit } from 'wordgard/command'
 import { Wordgard } from 'wordgard/editor'
 import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
@@ -162,9 +163,33 @@ const beforeInputHandler = Wordgard.domEventHandler('beforeinput', (event, wg) =
   return true
 })
 
+const hideMoveByUnit = Command.handler(moveByUnit, (target, { dir, extend }) => {
+  const { state } = target
+  if (getMarkMode(state) !== 'hide') return false
+  const selection = state.selection
+  if (!(selection instanceof GardSelection.Text)) return false
+  const backward = dir === 'left' || dir === 'backward'
+  const run = backward
+    ? getHiddenRunBefore(state, selection.head)
+    : getHiddenRunAfter(state, selection.head)
+  if (!run) return false
+  const nextHead = backward ? run.from : run.to
+  if (extend) {
+    return {
+      selection: GardSelection.range(selection.anchor, nextHead, backward ? -1 : 1),
+      scrollIntoView: true,
+    }
+  }
+  return {
+    selection: GardSelection.cursor(nextHead, backward ? -1 : 1),
+    scrollIntoView: true,
+  }
+})
+
 export function defineHiddenRunCaret(): GardState.Extension {
   return union(
     snapExtender,
+    hideMoveByUnit,
     beforeInputHandler,
     withPriority(
       defineKeymap({

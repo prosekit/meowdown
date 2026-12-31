@@ -285,6 +285,20 @@ export function splitList(): Command.Pure {
     }
     const nextListTag = MeowdownList.of(nextParam, listPlot.node.marks)
 
+    if (param.collapsed && state.selection.isCursor && from === block.end) {
+      const insertPos = listPlot.after
+      return {
+        changes: {
+          from: insertPos,
+          to: insertPos,
+          insert: [nextListTag.create([MeowdownParagraph.create([])])],
+        },
+        selection: GardSelection.cursor(insertPos + 2),
+        scrollIntoView: true,
+        userEvent: 'split',
+      }
+    }
+
     return {
       changes: {
         from,

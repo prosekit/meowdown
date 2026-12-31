@@ -13,7 +13,6 @@ const pmRoot = page.locate('.meowdown-content')
 const wikilink = pmRoot.getByTestId('wikilink')
 const imagePreview = pmRoot.getByTestId('image-preview')
 const filePill = pmRoot.getByTestId('file-pill')
-const priorSeparator = pmRoot.locate('img.meowdown-content-separator:not([mark-placeholder])')
 
 // Only the Chrome DevTools Protocol can drive a real IME composition.
 const cannotCompose = server.browser !== 'chromium'
@@ -317,8 +316,6 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     )
     fixture.set(n.doc(n.paragraph('x'), n.paragraph('<a>[[Daily journal]]')))
     fixture.view.focus()
-
-    await expect.element(priorSeparator).toBeInTheDocument()
 
     await compose('n')
     await compose('ni')

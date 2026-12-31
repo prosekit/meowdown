@@ -195,6 +195,13 @@ export class MeowdownEditor {
 
   setContent(doc: Plot.Doc): void {
     const current = this.state
+    if (!this.#wg) {
+      this.#state = GardState.create({
+        doc,
+        config: current.config,
+      })
+      return
+    }
     this.dispatch({
       changes: { from: 0, to: current.doc.length, insert: doc.content },
       selection: (cx) => GardSelection.atStart(cx),

@@ -1,5 +1,15 @@
 import { NO_BREAK_SPACE } from 'unicode-by-name'
-import { ChangeSet, Leaf, Node, Plot, Slice, Token, type Pos, type Schema } from 'wordgard/doc'
+import {
+  ChangeSet,
+  Leaf,
+  Node,
+  Plot,
+  serialize,
+  Slice,
+  Token,
+  type Pos,
+  type Schema,
+} from 'wordgard/doc'
 import { Wordgard } from 'wordgard/editor'
 import type { GardState } from 'wordgard/state'
 
@@ -87,6 +97,12 @@ function serializePlainText(schema: Schema, slice: Slice, mode: MarkMode): strin
   return docToMarkdown(target).replace(/\n+$/, '')
 }
 
+function wrapMeowdownClipboardHTML(html: string): string {
+  const cleaned = html.replaceAll(' wg-content="true"', '')
+  if (!cleaned || cleaned.includes('data-meowdown')) return cleaned
+  return `<div data-meowdown="">${cleaned}</div>`
+}
+
 export function serializeClipboardSlice(
   schema: Schema,
   slice: Slice,
@@ -94,8 +110,8 @@ export function serializeClipboardSlice(
 ): { text: string; html: string } {
   const text =
     serializePlainText(schema, slice, mode) || slice.textContent({ blockSeparator: '\n\n' })
-  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  return { text, html: `<p data-meowdown="">${escaped}</p>` }
+  const html = wrapMeowdownClipboardHTML(serialize.slice(slice).toHTML())
+  return { text, html }
 }
 
 function isMeowdownClipboardHTML(html: string): boolean {
@@ -193,10 +209,7 @@ export function defineClipboard(): GardState.Extension {
     Wordgard.clipboardTextSerializer.of((slice, state) => {
       return serializePlainText(state.schema, slice, getMarkMode(state))
     }),
-    Wordgard.clipboardOutputHTMLFilter.of((html) => {
-      if (!html || html.includes('data-meowdown')) return html
-      return `<div data-meowdown="">${html}</div>`
-    }),
+    Wordgard.clipboardOutputHTMLFilter.of((html) => wrapMeowdownClipboardHTML(html)),
     Wordgard.pasteHandler.of((wg, _event, _slice, html, plainText) => {
       const { state } = wg
       const $from = state.doc.resolve(state.selection.from)
