@@ -1,28 +1,12 @@
 import { debounce } from '@ocavue/utils'
-import { composeStepMaps, definePlugin, type PlainExtension } from '@prosekit/core'
-/**
- * Inline-mark plugin
- *
- * Pipeline per dispatched transaction:
- *
- *   appendTransaction(transactions, oldState, newState)
- *     -> bail if any source transaction came from us (META_KEY)
- *     -> compute affected range from step maps (fall back to full doc)
- *     -> walk participating textblocks (paragraph / heading etc.) inside that range
- *     -> for each: text = node.textContent
- *                  chunks = inlineTextToMarkChunks(getMarkBuildersForSchema(schema), text)
- *     -> if chunks is non-empty: tr.step(new BatchSetMarkStep(chunks))
- *                                  .setMeta(META_KEY, true)
- */
-import type { EditorNode, Schema } from '@prosekit/pm/model'
-import type { EditorState, Transaction } from '@prosekit/pm/state'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import type { Plot, Pos } from 'wordgard/doc'
+import { Decoration, Wordgard } from 'wordgard/editor'
+import { GardState, Transaction } from 'wordgard/state'
 
-import { guardAppendTransaction } from '../utils/guard-plugin.ts'
-import type { PositionRange } from '../utils/range.ts'
-
-import { BatchSetMarkStep } from './batch-set-mark-step.ts'
+import { getEditorConfig } from './editor-config.ts'
+import type { EditorConfig } from './editor-config-types.ts'
+import { getMarkBuilders, type InlineMark } from './inline-mark.ts'
+import { getMarkWrapper } from './inline-marks.ts'
 import {
   inlineTextToMarkChunksWithContext,
   type InlineMarkOptions,
@@ -36,31 +20,47 @@ import {
   type ReferenceDefinitionIndex,
   type ReferenceDefinitions,
 } from './reference-links.ts'
-import { getMarkBuildersForSchema } from './schema.ts'
-import { isSingleParagraph } from './single-paragraph.ts'
+import { Cell, HeaderCell, Heading, Paragraph } from './schema.ts'
 
-const META_KEY = 'inline-marks-applied'
-const TRIGGER_KEY = 'inline-marks-trigger'
-const RESTYLE_KEY = 'inline-marks-restyle'
 const RESTYLE_DEBOUNCE_MS = 200
 
-interface InlineMarkPluginState {
-  readonly externalDefinitions: ReferenceDefinitions | undefined
+const restyleEffect = /* @__PURE__ */ Transaction.Effect.define<null>()
+
+interface CachedChunks {
+  readonly isReferenceDefinition: boolean
+  readonly referencedKeys: ReadonlySet<string>
+  readonly chunks: readonly MarkChunk[]
+}
+
+type ChunkCache = WeakMap<Plot, CachedChunks>
+
+interface InlineState {
+  readonly config: Readonly<EditorConfig>
+  /**
+   * The definitions in the document, plus the definitions from the host.
+   */
   readonly references: ReferenceDefinitionIndex
+  /**
+   * The definitions that the current chunks were parsed with.
+   */
+  readonly styledDefinitions: ReferenceDefinitions
   readonly pendingReferenceKeys: ReadonlySet<string>
+  /**
+   * Chunks per textblock, with offsets from the start of the textblock content.
+   */
+  readonly cache: ChunkCache
+  readonly decorations: Decoration.Range.Set
 }
 
-const pluginKey = new PluginKey<InlineMarkPluginState>('inline-mark')
 const emptyReferenceKeys: ReadonlySet<string> = new Set()
+const emptyChunks: readonly MarkChunk[] = []
 
-/**
- * @internal
- */
-export function flushPendingRestyle(view: EditorView): void {
-  if ((pluginKey.getState(view.state)?.pendingReferenceKeys.size ?? 0) > 0) {
-    view.dispatch(view.state.tr.setMeta(RESTYLE_KEY, true))
-  }
-}
+const INLINE_CONFIG_KEYS = [
+  'resolveFileLink',
+  'resolveWikiEmbed',
+  'resolveWikilink',
+  'singleParagraph',
+] as const satisfies ReadonlyArray<keyof EditorConfig>
 
 /**
  * Test instrumentation: `chunkCacheParses` / `chunkCacheHits` count
@@ -86,300 +86,23 @@ export function getCacheStats(): { parses: number; hits: number } {
 }
 
 /**
- * Compute the union of all position ranges touched by the given
- * transactions, mapped into `newState.doc`'s coordinate space.
- *
- * Returns the full doc range when no ranges are available (e.g. an
- * inert / no-op transaction used to wake the plugin up).
+ * Whether inline Markdown marks apply to the content of `node`.
  */
-function computeAffectedRange(
-  transactions: readonly Transaction[],
-  newState: EditorState,
-): PositionRange {
-  let from = Infinity
-  let to = -Infinity
-  composeStepMaps(transactions.flatMap((tr) => tr.mapping.maps)).forEach(
-    (_oldStart, _oldEnd, newStart, newEnd) => {
-      if (newStart < from) from = newStart
-      if (newEnd > to) to = newEnd
-    },
+export function isInlineMarkTextblock(node: Plot): boolean {
+  const type = node.type
+  return (
+    type === Paragraph.type || type === Heading || type === Cell.type || type === HeaderCell.type
   )
-  const docSize = newState.doc.content.size
-  if (from > to) {
-    return { from: 0, to: docSize }
-  }
-  return {
-    from: Math.max(0, from),
-    to: Math.min(docSize, to),
-  }
 }
 
-function createInlineMarkPlugin(
-  getOptions?: (state: EditorState) => InlineMarkOptions | undefined,
-): Plugin {
-  /**
-   * Cache of chunks per textblock node, keyed by the immutable
-   * `ProseMirrorNode` instance. Stored chunks are baseOffset-relative
-   * (i.e. positions are offsets into the node's text, not absolute doc
-   * positions) so an entry stays valid when the same node moves around
-   * the doc (a paragraph below it was inserted or deleted). Scoped to the
-   * plugin instance because the chunks depend on this editor's `options`.
-   */
-  interface CachedChunks {
-    readonly isReferenceDefinition: boolean
-    readonly referencedKeys: ReadonlySet<string>
-    readonly chunks: readonly MarkChunk[]
-  }
-
-  const chunkCache = new WeakMap<EditorNode, CachedChunks>()
-
-  function setsIntersect(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-    for (const value of left) {
-      if (right.has(value)) return true
-    }
-    return false
-  }
-
-  function shiftChunks(chunks: readonly MarkChunk[], offset: number): MarkChunk[] {
-    const shifted: MarkChunk[] = []
-    for (const [from, to, marks] of chunks) {
-      shifted.push([from + offset, to + offset, marks])
-    }
-    return shifted
-  }
-
-  function chunksForTextblock(
-    node: EditorNode,
-    baseOffset: number,
-    schema: Schema,
-    options: InlineMarkOptions | undefined,
-    references: ReferenceDefinitionIndex,
-    changedKeys: ReadonlySet<string>,
-    isReferenceDefinition: boolean,
-  ): readonly MarkChunk[] {
-    const cached = chunkCache.get(node)
-    let relative: readonly MarkChunk[]
-
-    if (
-      cached?.isReferenceDefinition === isReferenceDefinition &&
-      !setsIntersect(cached.referencedKeys, changedKeys)
-    ) {
-      chunkCacheHits++
-      relative = cached.chunks
-    } else {
-      chunkCacheParses++
-      const referencedKeys = new Set<string>()
-      relative = inlineTextToMarkChunksWithContext(
-        getMarkBuildersForSchema(schema),
-        node.textContent,
-        options,
-        {
-          referenceDefinitions: references.definitions,
-          isReferenceDefinition,
-          referencedKeys,
-        },
-      )
-      chunkCache.set(node, { isReferenceDefinition, referencedKeys, chunks: relative })
-    }
-    if (baseOffset === 0) return relative
-    return shiftChunks(relative, baseOffset)
-  }
-
-  /**
-   * Walk a doc range and collect mark chunks for every participating
-   * textblock encountered.
-   *
-   * The walker uses `nodesBetween` which naturally recurses into
-   * containers (blockquote, list, tableCell), so it picks up nested
-   * textblocks without each container needing to be listed explicitly.
-   */
-  function collectChunks(
-    state: EditorState,
-    range: PositionRange,
-    options: InlineMarkOptions | undefined,
-    references: ReferenceDefinitionIndex,
-    changedKeys: ReadonlySet<string>,
-  ): {
-    chunks: MarkChunk[]
-    processed: { position: number; cached: CachedChunks }[]
-  } {
-    const chunks: MarkChunk[] = []
-    const processed: { position: number; cached: CachedChunks }[] = []
-    const visit = (
-      node: EditorNode,
-      pos: number,
-      parent: EditorNode | null,
-      index: number,
-    ): boolean => {
-      if (node.type.spec.code) return false
-      if (!node.isTextblock) return true
-      if (node.childCount === 0) return false
-
-      const cached = chunkCache.get(node)
-      const touchesRange = pos <= range.to && pos + node.nodeSize >= range.from
-      const dependsOnChange = cached == null || setsIntersect(cached.referencedKeys, changedKeys)
-      if (!touchesRange && !dependsOnChange) return false
-
-      const nodeChunks = chunksForTextblock(
-        node,
-        pos + 1,
-        state.schema,
-        options,
-        references,
-        changedKeys,
-        !isSingleParagraph(state) && isReferenceDefinitionNode(node, parent, index),
-      )
-      if (nodeChunks.length > 0) chunks.push(...nodeChunks)
-      const updated = chunkCache.get(node)
-      if (updated != null) processed.push({ position: pos, cached: updated })
-      return false
-    }
-
-    if (changedKeys.size === 0) {
-      state.doc.nodesBetween(range.from, range.to, visit)
-    } else {
-      state.doc.descendants(visit)
-    }
-    return { chunks, processed }
-  }
-
-  function transferCache(
-    doc: EditorNode,
-    processed: readonly { position: number; cached: CachedChunks }[],
-  ): void {
-    for (const { position, cached } of processed) {
-      const node = doc.nodeAt(position)
-      if (node?.isTextblock) chunkCache.set(node, cached)
-    }
-  }
-
-  function collectReferences(
-    doc: EditorNode,
-    external: ReferenceDefinitions | undefined,
-    state: EditorState,
-  ): ReferenceDefinitionIndex {
-    const local = isSingleParagraph(state)
-      ? { nodes: new Set<EditorNode>(), definitions: new Map() }
-      : collectReferenceDefinitions(doc)
-    return external
-      ? { nodes: local.nodes, definitions: new Map([...external, ...local.definitions]) }
-      : local
-  }
-
-  return new Plugin<InlineMarkPluginState>({
-    key: pluginKey,
-    state: {
-      init(_config, state) {
-        return {
-          externalDefinitions: getOptions?.(state)?.referenceDefinitions,
-          references: collectReferences(
-            state.doc,
-            getOptions?.(state)?.referenceDefinitions,
-            state,
-          ),
-          pendingReferenceKeys: emptyReferenceKeys,
-        }
-      },
-      apply(transaction, value, oldState, newState) {
-        if (transaction.getMeta(RESTYLE_KEY) === true) {
-          return value.pendingReferenceKeys.size === 0
-            ? value
-            : { ...value, pendingReferenceKeys: emptyReferenceKeys }
-        }
-        if (transaction.getMeta(META_KEY)) return value
-        const externalDefinitions = getOptions?.(oldState)?.referenceDefinitions
-        const references =
-          isSingleParagraph(oldState) ||
-          externalDefinitions !== value.externalDefinitions ||
-          (externalDefinitions && transaction.docChanged)
-            ? collectReferences(newState.doc, externalDefinitions, newState)
-            : updateReferenceDefinitions(value.references, transaction, newState.doc)
-        if (references === value.references) return value
-        const changedKeys = getChangedReferenceKeys(
-          value.references.definitions,
-          references.definitions,
-        )
-        if (changedKeys.size === 0) {
-          return {
-            externalDefinitions,
-            references,
-            pendingReferenceKeys: value.pendingReferenceKeys,
-          }
-        }
-        return {
-          externalDefinitions,
-          references,
-          pendingReferenceKeys: mergeReferenceKeys(value.pendingReferenceKeys, changedKeys),
-        }
-      },
-    },
-    appendTransaction: guardAppendTransaction((transactions, oldState, newState) => {
-      // Drop transactions we appended ourselves to avoid recursing.
-      for (const tr of transactions) {
-        if (tr.getMeta(META_KEY)) return null
-      }
-
-      const restyle = transactions.some((transaction) => transaction.getMeta(RESTYLE_KEY))
-      const shouldProcess =
-        restyle ||
-        transactions.some((transaction) => {
-          return transaction.docChanged || transaction.getMeta(TRIGGER_KEY)
-        })
-      if (!shouldProcess) return null
-
-      const references = pluginKey.getState(newState)?.references
-      if (references == null) return null
-      const changedKeys = restyle
-        ? (pluginKey.getState(oldState)?.pendingReferenceKeys ?? emptyReferenceKeys)
-        : emptyReferenceKeys
-      const options: InlineMarkOptions | undefined = getOptions?.(newState)
-      const range = restyle ? { from: 0, to: 0 } : computeAffectedRange(transactions, newState)
-      const { chunks, processed } = collectChunks(newState, range, options, references, changedKeys)
-      if (chunks.length === 0) return null
-      const tr = newState.tr.step(new BatchSetMarkStep(chunks))
-      transferCache(tr.doc, processed)
-      if (tr.doc.eq(newState.doc)) return null
-      tr.setMeta(META_KEY, true)
-      tr.setMeta('addToHistory', false)
-      return tr
-    }),
-    view(view) {
-      // `EditorState.create` does NOT fire `appendTransaction`, so the
-      // initial document never gets processed via the normal path. Dispatch
-      // a no-op tr on mount to wake the plugin up.
-      // A throw here would stop ProseMirror from creating the plugin views
-      // after this one.
-      try {
-        view.dispatch(triggerInlineMarks(view.state))
-      } catch (error) {
-        reportError(error)
-      }
-
-      const controller = new AbortController()
-
-      const flush = (currentView: EditorView): void => {
-        if (currentView.isDestroyed) return
-        if ((pluginKey.getState(currentView.state)?.pendingReferenceKeys.size ?? 0) === 0) return
-        currentView.dispatch(currentView.state.tr.setMeta(RESTYLE_KEY, true))
-      }
-      const scheduleFlush = debounce(flush, RESTYLE_DEBOUNCE_MS, { signal: controller.signal })
-
-      return {
-        update(currentView, previousState) {
-          const current = pluginKey.getState(currentView.state)
-          if ((current?.pendingReferenceKeys.size ?? 0) === 0) return
-          if (pluginKey.getState(previousState) !== current) scheduleFlush(currentView)
-        },
-        destroy() {
-          controller.abort()
-        },
-      }
-    },
-  })
-}
-
-function triggerInlineMarks(state: EditorState): Transaction {
-  return state.tr.setMeta(TRIGGER_KEY, true)
+function collectReferences(doc: Plot, config: Readonly<EditorConfig>): ReferenceDefinitionIndex {
+  const local: ReferenceDefinitionIndex = config.singleParagraph
+    ? { nodes: new Set<Plot>(), definitions: new Map() }
+    : collectReferenceDefinitions(doc)
+  const external = config.referenceDefinitions
+  return external
+    ? { nodes: local.nodes, definitions: new Map([...external, ...local.definitions]) }
+    : local
 }
 
 function definitionsEqual(
@@ -390,11 +113,9 @@ function definitionsEqual(
 }
 
 function getChangedReferenceKeys(
-  previous: ReferenceDefinitions | undefined,
+  previous: ReferenceDefinitions,
   current: ReferenceDefinitions,
 ): ReadonlySet<string> {
-  if (previous == null) return new Set(current.keys())
-
   const changed = new Set<string>()
   for (const [key, definition] of previous) {
     if (!definitionsEqual(definition, current.get(key))) changed.add(key)
@@ -405,18 +126,311 @@ function getChangedReferenceKeys(
   return changed
 }
 
-function mergeReferenceKeys(
-  previous: ReadonlySet<string>,
-  current: ReadonlySet<string>,
-): ReadonlySet<string> {
-  if (previous.size === 0) return current
-  const merged = new Set(previous)
-  for (const key of current) merged.add(key)
-  return merged
+function setsIntersect(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  for (const value of left) {
+    if (right.has(value)) return true
+  }
+  return false
 }
 
-export function defineInlineMarkPlugin(
-  getOptions?: (state: EditorState) => InlineMarkOptions | undefined,
-): PlainExtension {
-  return definePlugin(createInlineMarkPlugin(getOptions))
+function parseTextblock(
+  node: Plot,
+  isReferenceDefinition: boolean,
+  config: Readonly<EditorConfig>,
+  definitions: ReferenceDefinitions,
+  cache: ChunkCache,
+): readonly MarkChunk[] {
+  if (node.contentLength === 0) return emptyChunks
+  const cached = cache.get(node)
+  if (cached?.isReferenceDefinition === isReferenceDefinition) {
+    chunkCacheHits++
+    return cached.chunks
+  }
+  chunkCacheParses++
+  const referencedKeys = new Set<string>()
+  const chunks = inlineTextToMarkChunksWithContext(
+    getMarkBuilders(),
+    node.textContent(),
+    config satisfies InlineMarkOptions,
+    { referenceDefinitions: definitions, isReferenceDefinition, referencedKeys },
+  )
+  cache.set(node, { isReferenceDefinition, referencedKeys, chunks })
+  return chunks
+}
+
+function getChunks(
+  value: InlineState,
+  node: Plot,
+  parent: Plot | null,
+  index: number,
+): readonly MarkChunk[] {
+  const isReferenceDefinition =
+    !value.config.singleParagraph && isReferenceDefinitionNode(node, parent, index)
+  return parseTextblock(
+    node,
+    isReferenceDefinition,
+    value.config,
+    value.styledDefinitions,
+    value.cache,
+  )
+}
+
+type AddRange = (decoration: Decoration.Range, from: number, to: number) => void
+
+interface OpenWrapper {
+  readonly mark: InlineMark
+  readonly from: number
+}
+
+const wrapperCache = new WeakMap<InlineMark, Map<number, Decoration.Range>>()
+
+function getWrapperDecoration(mark: InlineMark, depth: number): Decoration.Range {
+  let byDepth = wrapperCache.get(mark)
+  if (!byDepth) wrapperCache.set(mark, (byDepth = new Map()))
+  let decoration = byDepth.get(depth)
+  if (!decoration) {
+    const { tagName, attributes, rank } = getMarkWrapper(mark, depth)
+    decoration = Decoration.Range.wrapper(tagName, { attributes, rank, scope: 'all' })
+    byDepth.set(depth, decoration)
+  }
+  return decoration
+}
+
+interface PendingRange {
+  readonly decoration: Decoration.Range
+  readonly from: number
+  readonly to: number
+  readonly order: number
+}
+
+// One wrapper covers every adjacent chunk that carries an equal mark at the
+// same nesting position, so that a unit renders as one element.
+function addChunkDecorations(chunks: readonly MarkChunk[], offset: number, add: AddRange): void {
+  const pending: PendingRange[] = []
+  let open: OpenWrapper[] = []
+  let previousEnd = -1
+  let order = 0
+  const close = (keep: number, end: number): void => {
+    for (let i = open.length - 1; i >= keep; i--) {
+      const { mark, from } = open[i]
+      const depth = open.slice(0, i).filter((item) => item.mark.type.name === 'mdPack').length
+      pending.push({
+        decoration: getWrapperDecoration(mark, depth),
+        from: from + offset,
+        to: end + offset,
+        order: order++,
+      })
+    }
+    open = open.slice(0, keep)
+  }
+  for (const [from, to, marks] of chunks) {
+    let keep = 0
+    if (from === previousEnd) {
+      while (keep < open.length && keep < marks.length && open[keep].mark.eq(marks[keep])) keep++
+    }
+    close(keep, previousEnd)
+    for (let i = keep; i < marks.length; i++) open.push({ mark: marks[i], from })
+    previousEnd = to
+  }
+  close(0, previousEnd)
+  pending.sort(
+    (left, right) => left.from - right.from || right.to - left.to || left.order - right.order,
+  )
+  for (const { decoration, from, to } of pending) add(decoration, from, to)
+}
+
+function buildDecorations(
+  value: Omit<InlineState, 'decorations'>,
+  doc: Plot,
+  from: number,
+  to: number,
+  add: AddRange,
+): void {
+  const state = value as InlineState
+  doc.iterate(from, to, (node, position, parent, index) => {
+    if (!node.isPlot) return false
+    if (!node.isTextblock) return true
+    if (isInlineMarkTextblock(node)) {
+      addChunkDecorations(getChunks(state, node, parent, index), position + 1, add)
+    }
+    return false
+  })
+}
+
+function createInlineState(state: GardState): InlineState {
+  const config = getEditorConfig(state)
+  const references = collectReferences(state.doc, config)
+  const value = {
+    config,
+    references,
+    styledDefinitions: references.definitions,
+    pendingReferenceKeys: emptyReferenceKeys,
+    cache: new WeakMap<Plot, CachedChunks>(),
+  }
+  const doc = state.doc
+  return {
+    ...value,
+    decorations: Decoration.Range.set((add) => {
+      buildDecorations(value, doc, 0, doc.contentLength, add)
+    }),
+  }
+}
+
+function isInlineConfigEqual(left: Readonly<EditorConfig>, right: Readonly<EditorConfig>): boolean {
+  return left === right || INLINE_CONFIG_KEYS.every((key) => left[key] === right[key])
+}
+
+function addUpdateRange(ranges: number[], from: number, to: number): void {
+  const last = ranges.length - 1
+  if (last >= 0 && ranges[last] >= from) {
+    ranges[last] = Math.max(ranges[last], to)
+  } else {
+    ranges.push(from, to)
+  }
+}
+
+function updateInlineState(value: InlineState, transaction: Transaction): InlineState {
+  const config = getEditorConfig(transaction.state)
+  const doc = transaction.newDoc
+  if (!isInlineConfigEqual(config, value.config)) return createInlineState(transaction.state)
+
+  const externalChanged = config.referenceDefinitions !== value.config.referenceDefinitions
+  const references =
+    externalChanged || (config.referenceDefinitions && transaction.docChanged)
+      ? collectReferences(doc, config)
+      : config.singleParagraph
+        ? value.references
+        : updateReferenceDefinitions(value.references, transaction, doc)
+
+  let { styledDefinitions, pendingReferenceKeys, cache } = value
+  if (references !== value.references) {
+    const changedKeys = getChangedReferenceKeys(styledDefinitions, references.definitions)
+    pendingReferenceKeys = changedKeys.size === 0 ? emptyReferenceKeys : changedKeys
+  }
+
+  const restyle =
+    pendingReferenceKeys.size > 0 &&
+    (externalChanged || transaction.effects.some((effect) => effect.is(restyleEffect)))
+  if (!restyle && !transaction.docChanged && references === value.references) {
+    return config === value.config ? value : { ...value, config }
+  }
+
+  const next = { config, references, styledDefinitions, pendingReferenceKeys, cache }
+  if (restyle) {
+    // A textblock that reads a changed definition needs a new parse. The
+    // other textblocks keep their cache entry.
+    const staleKeys = pendingReferenceKeys
+    next.styledDefinitions = references.definitions
+    next.pendingReferenceKeys = emptyReferenceKeys
+    const previousCache = cache
+    next.cache = cache = new WeakMap<Plot, CachedChunks>()
+    doc.iterate((node) => {
+      if (!node.isPlot) return false
+      if (!node.isTextblock) return true
+      const cached = previousCache.get(node)
+      if (cached && !setsIntersect(cached.referencedKeys, staleKeys)) cache.set(node, cached)
+      return false
+    })
+    return {
+      ...next,
+      decorations: Decoration.Range.set((add) => {
+        buildDecorations(next, doc, 0, doc.contentLength, add)
+      }),
+    }
+  }
+
+  if (!transaction.docChanged) return { ...next, decorations: value.decorations }
+
+  // Based on `decoratePlots`:
+  // https://code.haverbeke.berlin/wordgard/wordgard/src/tag/0.8.0/src/editor/plotdeco.ts
+  const updateRanges: number[] = []
+  transaction.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    let from = fromB
+    let to = toB
+    const startDoc = transaction.startState.doc
+    for (
+      let scan: Pos.Plot | null = startDoc.resolve(toA).parent;
+      scan?.parent;
+      scan = scan.parent
+    ) {
+      if (scan.node.isTextblock && scan.before >= fromA) {
+        to = Math.max(to, transaction.changes.mapPos(scan.after, 1))
+      }
+    }
+    doc.iterate(fromB, toB, (node, position) => {
+      if (!node.isPlot) return false
+      if (!node.isTextblock) return true
+      from = Math.min(from, position)
+      to = Math.max(to, position + node.length)
+      return false
+    })
+    addUpdateRange(updateRanges, from, to)
+  })
+  const replace: Array<{ from: number; to: number; add: (add: AddRange) => void }> = []
+  for (let i = 0; i < updateRanges.length; i += 2) {
+    const from = updateRanges[i]
+    const to = updateRanges[i + 1]
+    replace.push({ from, to, add: (add) => buildDecorations(next, doc, from, to, add) })
+  }
+  return { ...next, decorations: value.decorations.map(transaction.changes, replace) }
+}
+
+const inlineField: GardState.Field<InlineState> = /* @__PURE__ */ GardState.Field.define({
+  name: 'meowdown-inline-marks',
+  create: createInlineState,
+  update: updateInlineState,
+  provide: (field) => Decoration.Range.source.of((state) => state.field(field).decorations),
+})
+
+const headlessStates = new WeakMap<Plot, InlineState>()
+
+function getInlineState(state: GardState): InlineState {
+  const value = state.field(inlineField, false)
+  if (value) return value
+  let headless = headlessStates.get(state.doc)
+  if (!headless) headlessStates.set(state.doc, (headless = createInlineState(state)))
+  return headless
+}
+
+/**
+ * The inline mark chunks of one textblock. Offsets count from the start of the
+ * textblock content.
+ */
+export function getTextblockChunks(state: GardState, textblock: Pos.Plot): readonly MarkChunk[] {
+  const node = textblock.node
+  if (!isInlineMarkTextblock(node)) return emptyChunks
+  return getChunks(getInlineState(state), node, textblock.parent?.node ?? null, textblock.index)
+}
+
+/**
+ * Apply the changed reference definitions to the text that reads them.
+ *
+ * @internal
+ */
+export function flushPendingRestyle(view: Wordgard): void {
+  if (getInlineState(view.state).pendingReferenceKeys.size > 0) {
+    view.dispatch({
+      effects: restyleEffect.of(null),
+      annotations: Transaction.addToHistory.of(false),
+    })
+  }
+}
+
+const restylePlugin = /* @__PURE__ */ Wordgard.Plugin.define(() => {
+  const controller = new AbortController()
+  const scheduleFlush = debounce(flushPendingRestyle, RESTYLE_DEBOUNCE_MS, {
+    signal: controller.signal,
+  })
+  return {
+    update: (update) => {
+      const current = update.state.field(inlineField, false)
+      if (!current || current.pendingReferenceKeys.size === 0) return
+      if (update.startState.field(inlineField, false) !== current) scheduleFlush(update.editor)
+    },
+    remove: () => controller.abort(),
+  }
+})
+
+export function defineInlineMarkPlugin(): GardState.Extension {
+  return [inlineField, restylePlugin.extension]
 }

@@ -1,4 +1,4 @@
-import type { Mark } from '@prosekit/pm/model'
+import type { InlineMark as Mark } from './inline-mark.ts'
 
 export const MARK_NAMES = [
   'mdWikilink',

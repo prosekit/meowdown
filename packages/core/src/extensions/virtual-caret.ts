@@ -18,7 +18,7 @@ import {
   findNativeCaretRect,
   type CaretRect,
 } from './caret-rect.ts'
-import { getEditorConfig } from './editor-config-getter.ts'
+import { getEditorConfig } from './editor-config.ts'
 import { getCaretTail, type CaretTail } from './hidden-run.ts'
 import { getMarkMode } from './mark-mode-config.ts'
 import { getRevealToken } from './mark-mode.ts'

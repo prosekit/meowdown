@@ -1,24 +1,31 @@
-import { createTestEditor } from '@prosekit/core/test'
-import type { EditorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
 
-import { defineEditorExtension, type EditorExtensionOptions } from '../extensions/extension.ts'
+import { createEditor } from '../editor/editor.ts'
+import { getMarkBuilders } from '../extensions/inline-mark.ts'
+import {
+  defineEditorExtension,
+  type EditorCommands,
+  type EditorExtensionOptions,
+} from '../extensions/extension.ts'
+import { getSharedSchema } from '../extensions/schema.ts'
 
 import { getSelectionSnapshot } from './selection-snapshot.ts'
+import { extractTaggedSelection } from './tagged-selection.ts'
 
 /**
- * An editor fixture without a DOM, for tests that only need the ProseMirror document and the ProseMirror state.
+ * An editor fixture without a DOM, for tests that only need the document and the editor state.
  */
 export function setupHeadlessFixture(extensionOptions?: EditorExtensionOptions) {
   const extension = defineEditorExtension(extensionOptions)
-  const editor = createTestEditor({ extension })
+  const editor = createEditor<EditorCommands>({ extension })
 
   return {
     editor,
     n: editor.nodes,
-    m: editor.marks,
+    m: getMarkBuilders(),
 
     get schema() {
-      return editor.schema
+      return getSharedSchema()
     },
 
     get state() {
@@ -35,8 +42,12 @@ export function setupHeadlessFixture(extensionOptions?: EditorExtensionOptions) 
       return snapshot.includes('\n') ? `\n${snapshot}\n` : snapshot
     },
 
-    set(doc: EditorNode) {
-      editor.set(doc)
+    /**
+     * Replace the document. `<a>` and `<b>` in the text set the selection.
+     */
+    set(taggedDoc: Plot.Doc) {
+      const { doc, selection } = extractTaggedSelection(taggedDoc)
+      editor.setDoc(doc, selection)
     },
   }
 }

@@ -6,7 +6,7 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture } from '../testing/index.ts'
 
-import { getEditorConfig } from './editor-config-getter.ts'
+import { getEditorConfig } from './editor-config.ts'
 import type { EditorConfig } from './editor-config-types.ts'
 import { updateEditorConfig } from './editor-config.ts'
 import { defineEditorExtension } from './extension.ts'

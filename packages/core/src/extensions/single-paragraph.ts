@@ -4,7 +4,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from '@prosekit/pm
 import { docToParagraphMarkdown, paragraphMarkdownToDoc } from '../converters/paragraph.ts'
 import { guardAppendTransaction } from '../utils/guard-plugin.ts'
 
-import { getEditorConfig } from './editor-config-getter.ts'
+import { getEditorConfig } from './editor-config.ts'
 import { isNodeOfType } from './node-names.ts'
 import { getNodeBuildersForSchema } from './schema.ts'
 

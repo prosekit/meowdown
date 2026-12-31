@@ -1,80 +1,44 @@
-import { definePlugin, type Editor } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
+import { GardState, Transaction } from 'wordgard/state'
 
-import { configKey } from './editor-config-getter.ts'
 import type { EditorConfig } from './editor-config-types.ts'
 
-class ConfigController {
-  config: Readonly<EditorConfig>
+const defaultConfig: Readonly<EditorConfig> = /* @__PURE__ */ Object.freeze({})
 
-  constructor(config: Readonly<EditorConfig>) {
-    this.config = config
-  }
-}
+const patchEditorConfig = /* @__PURE__ */ Transaction.Effect.define<Partial<EditorConfig>>()
 
-const refreshKeys = new Set<keyof EditorConfig>([
-  'markMode',
-  'referenceDefinitions',
-  'placeholder',
-  'readOnly',
-  'spellCheck',
-  'writingSuggestions',
-  'autoCorrect',
-  'autoCapitalize',
-  'enterKeyHint',
-  'dir',
-  'lang',
-  'ariaLabel',
-  'editorClassName',
-] as const)
-
-export function updateEditorConfig(
-  editor: Pick<Editor, 'state' | 'view' | 'mounted' | 'updateState'>,
-  patch: Partial<EditorConfig>,
-): void {
-  const controller = configKey.getState(editor.state)
-  if (!controller) return
-
-  const oldConfig = controller.config
-
-  let updated = false
-  let refresh = false
-
-  const keys = Object.keys(patch) as (keyof EditorConfig)[]
-  for (const key of keys) {
-    if (patch[key] !== oldConfig[key]) {
-      updated = true
-      if (refreshKeys.has(key)) {
-        refresh = true
-      }
+const configField = /* @__PURE__ */ GardState.Field.define<Readonly<EditorConfig>>({
+  name: 'meowdown-editor-config',
+  create: () => defaultConfig,
+  update: (config, transaction) => {
+    for (const effect of transaction.effects) {
+      if (effect.is(patchEditorConfig)) config = { ...config, ...effect.value }
     }
-  }
+    return config
+  },
+})
 
-  if (updated) controller.config = { ...oldConfig, ...patch }
-  if (!refresh) return
-  const tr = editor.state.tr.setMeta('addToHistory', false).setMeta(refreshKey, true)
-  if (editor.mounted) editor.view.dispatch(tr)
-  else editor.updateState(editor.state.apply(tr))
+/**
+ * Read the current configuration. Callback values are live, not historical state snapshots.
+ */
+export function getEditorConfig(state: GardState): Readonly<EditorConfig> {
+  return state.field(configField, false) ?? defaultConfig
 }
 
-const refreshKey = 'meowdown_editor_config_refresh'
+interface ConfigTarget {
+  readonly state: GardState
+  readonly dispatch: (transaction: Transaction.Spec) => void
+}
 
-export function defineEditorConfig(initialConfig: EditorConfig) {
-  return definePlugin(
-    new Plugin<ConfigController>({
-      key: configKey,
-      state: {
-        init: (): ConfigController => {
-          return new ConfigController(initialConfig)
-        },
-        apply: (tr, controller): ConfigController => {
-          // Create a new editor state if refresh is needed.
-          if (tr.getMeta(refreshKey)) {
-            return new ConfigController(controller.config)
-          }
-          return controller
-        },
-      },
-    }),
-  )
+export function updateEditorConfig(editor: ConfigTarget, patch: Partial<EditorConfig>): void {
+  const oldConfig = getEditorConfig(editor.state)
+  const keys = Object.keys(patch) as (keyof EditorConfig)[]
+  if (keys.every((key) => patch[key] === oldConfig[key])) return
+  editor.dispatch({
+    effects: patchEditorConfig.of(patch),
+    annotations: Transaction.addToHistory.of(false),
+  })
+}
+
+export function defineEditorConfig(initialConfig: EditorConfig): GardState.Extension {
+  return configField.init(() => initialConfig)
 }

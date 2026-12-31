@@ -1,5 +1,3 @@
-import { defineMarkSpec, union } from '@prosekit/core'
-
 import {
   FILE_MARK_CLASS,
   IMAGE_MARK_CLASS,
@@ -14,7 +12,7 @@ import {
 } from '../class-names.ts'
 import { NON_PROSE_ATTRS } from '../utils/non-prose-attrs.ts'
 
-import type { MarkName } from './mark-names.ts'
+import type { InlineMark } from './inline-mark.ts'
 
 /**
  * Attributes of the `mdImage` mark, derived from either `![alt](src "title")`
@@ -55,146 +53,22 @@ export interface MdImageAttrs {
   wikiTarget: string | null
 }
 
-function defineMdImage() {
-  return defineMarkSpec<'mdImage', MdImageAttrs>({
-    name: 'mdImage' satisfies MarkName,
-    inclusive: false,
-    attrs: {
-      src: { default: '' },
-      alt: { default: '' },
-      title: { default: '' },
-      width: { default: null },
-      height: { default: null },
-      snapshot: { default: null },
-      syntax: { default: null },
-      wikiTarget: { default: null },
-    },
-    toDOM: () => ['span', { class: IMAGE_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${IMAGE_MARK_CLASS}` }],
-  })
-}
-
 /**
  * Syntax characters: `*`, `_`, `` ` ``, `[`, `]`, `(`, `)`, `~`
  */
-function defineMdMark() {
-  return defineMarkSpec({
-    name: 'mdMark' satisfies MarkName,
-    // `inclusive: false` so typing right after a mark boundary does not extend the mark
-    inclusive: false,
-    toDOM: () => ['span', { class: SYNTAX_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${SYNTAX_MARK_CLASS}` }],
-  })
-}
-
-function defineMdEm() {
-  return defineMarkSpec({
-    name: 'mdEm' satisfies MarkName,
-    toDOM: () => ['em', 0],
-    parseDOM: [{ tag: 'em' }],
-  })
-}
-
-function defineMdStrong() {
-  return defineMarkSpec({
-    name: 'mdStrong' satisfies MarkName,
-    toDOM: () => ['strong', 0],
-    parseDOM: [{ tag: 'strong' }],
-  })
-}
-
-function defineMdCode() {
-  return defineMarkSpec({
-    name: 'mdCode' satisfies MarkName,
-    toDOM: () => ['code', { ...NON_PROSE_ATTRS }, 0],
-    parseDOM: [{ tag: 'code' }],
-  })
-}
 
 export interface MdLinkTextAttrs {
   href: string
-}
-
-function defineMdLinkText() {
-  return defineMarkSpec<'mdLinkText', MdLinkTextAttrs>({
-    name: 'mdLinkText' satisfies MarkName,
-    inclusive: false,
-    attrs: { href: { default: '' } },
-    toDOM: (mark) => [
-      'a',
-      { class: LINK_TEXT_MARK_CLASS, href: (mark.attrs as MdLinkTextAttrs).href },
-      0,
-    ],
-    parseDOM: [
-      {
-        tag: 'a',
-        getAttrs: (node) => {
-          const el = node
-          return { href: el.getAttribute('href') ?? '' }
-        },
-      },
-    ],
-  })
-}
-
-function defineMdLinkUri() {
-  return defineMarkSpec({
-    name: 'mdLinkUri' satisfies MarkName,
-    inclusive: false,
-    toDOM: () => ['span', { class: LINK_URI_MARK_CLASS, ...NON_PROSE_ATTRS }, 0],
-    parseDOM: [{ tag: `span.${LINK_URI_MARK_CLASS}` }],
-  })
-}
-
-function defineMdLinkTitle() {
-  return defineMarkSpec({
-    name: 'mdLinkTitle' satisfies MarkName,
-    inclusive: false,
-    toDOM: () => ['span', { class: LINK_TITLE_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${LINK_TITLE_MARK_CLASS}` }],
-  })
-}
-
-function defineMdDel() {
-  return defineMarkSpec({
-    name: 'mdDel' satisfies MarkName,
-    toDOM: () => ['del', 0],
-    parseDOM: [{ tag: 'del' }],
-  })
-}
-
-function defineMdHighlight() {
-  return defineMarkSpec({
-    name: 'mdHighlight' satisfies MarkName,
-    toDOM: () => ['mark', 0],
-    parseDOM: [{ tag: 'mark' }],
-  })
 }
 
 /**
  * Covers the whole `#tag`, `#` included: the `#` is tag content, not
  * removable syntax, so it never carries `mdMark`.
  */
-function defineMdTag() {
-  return defineMarkSpec({
-    name: 'mdTag' satisfies MarkName,
-    toDOM: () => ['span', { class: TAG_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${TAG_MARK_CLASS}` }],
-  })
-}
 
 /**
  * Covers the whole `[[...]]` source.
  */
-function defineMdWikilink() {
-  return defineMarkSpec<'mdWikilink', MdWikilinkAttrs>({
-    name: 'mdWikilink' satisfies MarkName,
-    inclusive: false,
-    attrs: { target: { default: '' }, display: { default: '' } },
-    toDOM: () => ['span', { class: WIKILINK_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${WIKILINK_MARK_CLASS}` }],
-  })
-}
 
 export interface MdWikilinkAttrs {
   /**
@@ -227,20 +101,6 @@ export interface MdFileAttrs {
   title: string
 }
 
-function defineMdFile() {
-  return defineMarkSpec<'mdFile', MdFileAttrs>({
-    name: 'mdFile' satisfies MarkName,
-    inclusive: false,
-    attrs: {
-      href: { default: '' },
-      name: { default: '' },
-      title: { default: '' },
-    },
-    toDOM: () => ['span', { class: FILE_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${FILE_MARK_CLASS}` }],
-  })
-}
-
 /**
  * Attributes of the `mdMath` mark: a whole `$formula$` / `$$formula$$` inline
  * math expression, rendered by `MathMarkView`.
@@ -255,15 +115,6 @@ export interface MdMathAttrs {
 /**
  * Covers the whole `$formula$` source, dollars included.
  */
-function defineMdMath() {
-  return defineMarkSpec<'mdMath', MdMathAttrs>({
-    name: 'mdMath' satisfies MarkName,
-    inclusive: false,
-    attrs: { formula: { default: '' } },
-    toDOM: () => ['span', { class: MATH_MARK_CLASS }, 0],
-    parseDOM: [{ tag: `span.${MATH_MARK_CLASS}` }],
-  })
-}
 
 /**
  * Content-derived identity of one inline syntax unit.
@@ -350,47 +201,75 @@ export type MdPackAttrs =
  * it as unit identity. `excludes: ''` lets nested units carry two of these
  * marks at once.
  */
-function defineMdPack() {
-  return defineMarkSpec<'mdPack', MdPackAttrs>({
-    name: 'mdPack' satisfies MarkName,
-    excludes: '',
-    inclusive: false,
-    attrs: {
-      key: {},
-      data: { default: null },
-      slot: { default: null },
-      revealInFocus: { default: null },
-      revealInHide: { default: null },
-    },
-    toDOM: (mark) => {
-      const attrs = mark.attrs as MdPackAttrs
-      return ['span', { class: PACK_MARK_CLASS, 'data-key': attrs.key }, 0]
-    },
-    parseDOM: [{ tag: `span.${PACK_MARK_CLASS}` }],
-  })
+
+/**
+ * The element that renders one inline mark over its range.
+ */
+export interface MarkWrapper {
+  tagName: string
+  attributes?: Record<string, string> | undefined
+  /**
+   * Nesting order. A lower rank wraps a higher rank.
+   */
+  rank: number
 }
 
-export function defineInlineMarks() {
-  // The last mark registered gets the lowest rank and becomes the outermost DOM
-  // wrapper, so `mdWikilink`/`mdImage` go near the end: each covers a whole
-  // wikilink/image source that a mark view renders. The `mdMark` goes last of
-  // all, so it wraps the whole unit (including a mark view).
-  return union(
-    defineMdMark(),
-    defineMdEm(),
-    defineMdStrong(),
-    defineMdCode(),
-    defineMdLinkText(),
-    defineMdLinkUri(),
-    defineMdLinkTitle(),
-    defineMdDel(),
-    defineMdHighlight(),
-    defineMdTag(),
+const SPAN_CLASS_BY_MARK = {
+  mdMark: SYNTAX_MARK_CLASS,
+  mdLinkTitle: LINK_TITLE_MARK_CLASS,
+  mdTag: TAG_MARK_CLASS,
+  mdWikilink: WIKILINK_MARK_CLASS,
+  mdImage: IMAGE_MARK_CLASS,
+  mdFile: FILE_MARK_CLASS,
+  mdMath: MATH_MARK_CLASS,
+} as const
 
-    defineMdWikilink(),
-    defineMdImage(),
-    defineMdFile(),
-    defineMdMath(),
-    defineMdPack(),
-  )
+/**
+ * Get the element for `mark`. `depth` is the count of `mdPack` marks before it
+ * in the same chunk, so that an outer unit wraps an inner unit.
+ */
+export function getMarkWrapper(mark: InlineMark, depth: number): MarkWrapper {
+  const name = mark.type.name
+  switch (name) {
+    case 'mdPack':
+      return {
+        tagName: 'span',
+        attributes: { class: PACK_MARK_CLASS, 'data-key': (mark.attrs as MdPackAttrs).key },
+        rank: 10 + Math.min(depth, 30),
+      }
+    case 'mdWikilink':
+    case 'mdImage':
+    case 'mdFile':
+    case 'mdMath':
+      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 50 }
+    case 'mdLinkText':
+      return {
+        tagName: 'a',
+        attributes: {
+          class: LINK_TEXT_MARK_CLASS,
+          href: (mark.attrs as { href: string }).href,
+        },
+        rank: 60,
+      }
+    case 'mdEm':
+      return { tagName: 'em', rank: 70 }
+    case 'mdStrong':
+      return { tagName: 'strong', rank: 71 }
+    case 'mdDel':
+      return { tagName: 'del', rank: 72 }
+    case 'mdHighlight':
+      return { tagName: 'mark', rank: 73 }
+    case 'mdCode':
+      return { tagName: 'code', attributes: { ...NON_PROSE_ATTRS }, rank: 74 }
+    case 'mdLinkUri':
+      return {
+        tagName: 'span',
+        attributes: { class: LINK_URI_MARK_CLASS, ...NON_PROSE_ATTRS },
+        rank: 80,
+      }
+    case 'mdMark':
+    case 'mdLinkTitle':
+    case 'mdTag':
+      return { tagName: 'span', attributes: { class: SPAN_CLASS_BY_MARK[name] }, rank: 81 }
+  }
 }

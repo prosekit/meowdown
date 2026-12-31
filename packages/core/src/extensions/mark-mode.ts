@@ -1,22 +1,13 @@
-import {
-  definePlugin,
-  getMarkRange,
-  Priority,
-  union,
-  withPriority,
-  type PlainExtension,
-} from '@prosekit/core'
-import type { Mark, ResolvedPos } from '@prosekit/pm/model'
-import type { EditorState, Transaction } from '@prosekit/pm/state'
-import { Plugin, PluginKey } from '@prosekit/pm/state'
-import { Decoration, DecorationSet } from '@prosekit/pm/view'
+import { Decoration, Wordgard } from 'wordgard/editor'
+import { GardState, type Transaction } from 'wordgard/state'
 
 import { SHOW_CLASS } from '../class-names.ts'
-import { guardDecorations } from '../utils/guard-plugin.ts'
 import type { PositionRange } from '../utils/range.ts'
 
+import type { InlineMark } from './inline-mark.ts'
 import type { MdPackAttrs } from './inline-marks.ts'
-import { isMarkOfType, type MarkName } from './mark-names.ts'
+import { getMarkRange, getMarksAfter, getMarksBefore } from './inline-query.ts'
+import { getMarkMode } from './mark-mode-config.ts'
 
 /**
  * Controls how markdown syntax characters are rendered and how the clipboard's
@@ -28,89 +19,104 @@ import { isMarkOfType, type MarkName } from './mark-names.ts'
  */
 export type MarkMode = 'hide' | 'focus' | 'show'
 
-type MarkModeGetter = (state: EditorState) => MarkMode
-
 interface RevealState {
   readonly mode: MarkMode
   readonly ranges: readonly PositionRange[]
   readonly token: symbol
+  readonly decorations: Decoration.Range.Set
 }
 
-const revealKey = new PluginKey<RevealState>('meowdown-mark-reveal')
+const showDecoration = /* @__PURE__ */ Decoration.Range.wrapper('span', {
+  attributes: { class: SHOW_CLASS },
+  rank: 0,
+  scope: 'all',
+})
+
+function createRevealState(state: GardState, mode: MarkMode): RevealState {
+  const ranges = mode === 'show' ? [] : getRevealedPackRanges(state, mode)
+  return {
+    mode,
+    ranges,
+    token: Symbol('mark-reveal'),
+    decorations: createRevealDecorations(ranges),
+  }
+}
+
+// Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
+// carries no pack and never reveals.
+function createRevealDecorations(ranges: readonly PositionRange[]): Decoration.Range.Set {
+  if (ranges.length === 0) return Decoration.Range.none
+  const sorted = ranges.toSorted((left, right) => left.from - right.from || right.to - left.to)
+  return Decoration.Range.set(sorted.map((range) => [showDecoration, range.from, range.to]))
+}
+
+function updateRevealState(prev: RevealState, transaction: Transaction): RevealState {
+  const state = transaction.state
+  const mode = getMarkMode(state)
+  if (mode !== prev.mode) return createRevealState(state, mode)
+  if (!transaction.docChanged && transaction.selection == null) return prev
+  const ranges = mode === 'show' ? [] : getRevealedPackRanges(state, mode)
+  if (prev.ranges.length === 0 && ranges.length === 0) return prev
+  const isSameReveal =
+    prev.ranges.length === ranges.length &&
+    prev.ranges.every((range, i) => {
+      return (
+        transaction.changes.mapPos(range.from, 1) === ranges[i].from &&
+        transaction.changes.mapPos(range.to, -1) === ranges[i].to
+      )
+    })
+  if (!isSameReveal) return createRevealState(state, mode)
+  return {
+    mode,
+    ranges,
+    token: prev.token,
+    decorations: transaction.docChanged ? createRevealDecorations(ranges) : prev.decorations,
+  }
+}
+
+const revealField: GardState.Field<RevealState> = /* @__PURE__ */ GardState.Field.define({
+  name: 'meowdown-mark-reveal',
+  create: (state) => createRevealState(state, getMarkMode(state)),
+  update: updateRevealState,
+  provide: (field) => Decoration.Range.source.of((state) => state.field(field).decorations),
+})
 
 /**
  * A token that changes whenever the set of revealed `mdPack` units changes.
  */
-export function getRevealToken(state: EditorState): symbol | undefined {
-  return revealKey.getState(state)?.token
+export function getRevealToken(state: GardState): symbol | undefined {
+  return state.field(revealField, false)?.token
 }
 
-function createMarkModePlugin(getMode: MarkModeGetter): Plugin {
-  return new Plugin({
-    props: {
-      attributes: (state) => ({ 'data-mark-mode': getMode(state) }),
-      decorations: guardDecorations(computeRevealDecorations),
-    },
-  })
+/**
+ * The document ranges whose hidden syntax is revealed.
+ */
+export function getRevealedRanges(state: GardState): readonly PositionRange[] {
+  return state.field(revealField, false)?.ranges ?? []
 }
 
-function createRevealState(state: EditorState, mode: MarkMode): RevealState {
-  return {
-    mode,
-    ranges: mode === 'show' ? [] : getRevealedPackRanges(state, mode),
-    token: Symbol('mark-reveal'),
-  }
-}
-
-function createRevealPlugin(getMode: MarkModeGetter): Plugin<RevealState> {
-  return new Plugin<RevealState>({
-    key: revealKey,
-    state: {
-      init: (_config, state) => createRevealState(state, getMode(state)),
-      apply: (tr: Transaction, prev, oldState, newState) => {
-        const mode = getMode(newState)
-        if (mode !== prev.mode) return createRevealState(newState, mode)
-        if (!tr.docChanged && oldState.selection.eq(newState.selection)) return prev
-        const ranges = mode === 'show' ? [] : getRevealedPackRanges(newState, mode)
-        if (prev.ranges.length === 0 && ranges.length === 0) return prev
-        const isSameReveal =
-          prev.ranges.length === ranges.length &&
-          prev.ranges.every((range, i) => {
-            return (
-              tr.mapping.map(range.from, 1) === ranges[i].from &&
-              tr.mapping.map(range.to, -1) === ranges[i].to
-            )
-          })
-        if (!isSameReveal) return createRevealState(newState, mode)
-        return { mode, ranges, token: prev.token }
-      },
-    },
-  })
-}
-
-// The revealable pack touching `$pos` from `direction`: the outermost pack
-// on the neighbouring node declaring the flag `mode` honours (outer packs
-// sort before inner ones in a node's marks, so `find` keeps nested units
+// The revealable pack touching `pos` from `direction`: the outermost pack
+// on the neighbouring text declaring the flag `mode` honours (outer packs
+// sort before inner ones in a chunk's marks, so `find` keeps nested units
 // revealing as their enclosing unit). The units that opt into a hide-mode
 // reveal hide content, not just syntax, and could not be edited in place
 // otherwise; show mode reveals through CSS alone and declares no flag.
 function findRevealablePack(
-  $pos: ResolvedPos,
+  state: GardState,
+  pos: number,
   mode: 'focus' | 'hide',
   direction: -1 | 1,
-): Mark | undefined {
-  const { parent } = $pos
-  if (!parent.isTextblock || parent.type.spec.code) return
-
-  const node = direction === -1 ? $pos.nodeBefore : $pos.nodeAfter
-  for (const mark of node?.marks ?? []) {
-    if (isMarkOfType(mark, 'mdPack')) {
+): InlineMark | undefined {
+  const marks = direction === -1 ? getMarksBefore(state, pos) : getMarksAfter(state, pos)
+  for (const mark of marks) {
+    if (mark.type.name === 'mdPack') {
       const attrs = mark.attrs as MdPackAttrs
       if ((mode === 'focus' && attrs.revealInFocus) || (mode === 'hide' && attrs.revealInHide)) {
         return mark
       }
     }
   }
+  return undefined
 }
 
 /**
@@ -119,18 +125,18 @@ function findRevealablePack(
  * ranges so the unit containing the caret reveals once and both units meeting
  * at a shared boundary reveal together.
  */
-function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): PositionRange[] {
-  const { $from, $to } = state.selection
-  const packBefore = findRevealablePack($from, mode, -1)
-  const packAfter = findRevealablePack($to, mode, 1)
+function getRevealedPackRanges(state: GardState, mode: 'focus' | 'hide'): PositionRange[] {
+  const { from, to } = state.selection
+  const packBefore = findRevealablePack(state, from, mode, -1)
+  const packAfter = findRevealablePack(state, to, mode, 1)
 
   const ranges: PositionRange[] = []
-  for (const [$pos, pack] of [
-    [$from, packBefore],
-    [$to, packAfter],
+  for (const [pos, pack] of [
+    [from, packBefore],
+    [to, packAfter],
   ] as const) {
     if (!pack) continue
-    const range = getMarkRange($pos, 'mdPack' satisfies MarkName, pack.attrs)
+    const range = getMarkRange(state, pos, pack)
     if (!range) continue
     if (ranges.some((existing) => existing.from === range.from && existing.to === range.to)) {
       continue
@@ -140,22 +146,9 @@ function getRevealedPackRanges(state: EditorState, mode: 'focus' | 'hide'): Posi
   return ranges
 }
 
-// Each revealed `mdPack` range flips hidden syntax visible via `.show`; `#tag`
-// carries no pack and never reveals.
-function computeRevealDecorations(state: EditorState): DecorationSet | undefined {
-  const ranges = revealKey.getState(state)?.ranges
-  if (ranges == null || ranges.length === 0) return
-
-  const decorations = ranges.map((range) => {
-    return Decoration.inline(range.from, range.to, { class: SHOW_CLASS })
-  })
-  return DecorationSet.create(state.doc, decorations)
-}
-
-export function defineMarkMode(getMode: MarkModeGetter): PlainExtension {
-  return union(
-    definePlugin(createMarkModePlugin(getMode)),
-    // Run after `defineEditorConfig` so `getMode(newState)` is populated in `init` and `apply`.
-    withPriority(definePlugin(createRevealPlugin(getMode)), Priority.lowest),
-  )
+export function defineMarkMode(): GardState.Extension {
+  return [
+    revealField,
+    Wordgard.contentAttributes.of((view) => ({ 'data-mark-mode': getMarkMode(view.state) })),
+  ]
 }

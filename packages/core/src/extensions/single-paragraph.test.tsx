@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 
 import { setupFixture } from '../testing/index.ts'
 
-import { getEditorConfig } from './editor-config-getter.ts'
+import { getEditorConfig } from './editor-config.ts'
 import { updateEditorConfig } from './editor-config.ts'
 
 it('keeps typed block prefixes as paragraph content and supports undo', async () => {

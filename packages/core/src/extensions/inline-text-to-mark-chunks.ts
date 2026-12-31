@@ -4,7 +4,7 @@ import {
   parseInline,
   type InlineElement,
 } from '@meowdown/markdown'
-import type { Mark } from '@prosekit/pm/model'
+import type { InlineMark as Mark, MarkBuilders as TypedMarkBuilders } from './inline-mark.ts'
 
 import type { MdFileAttrs, MdLinkTextAttrs, MdMathAttrs, MdPackAttrs } from './inline-marks.ts'
 import { parseMagicComment, type MagicComment } from './magic-comment.ts'
@@ -16,7 +16,6 @@ import {
   type ReferenceDefinition,
   type ReferenceDefinitions,
 } from './reference-links.ts'
-import type { TypedMarkBuilders } from './schema.ts'
 import { parseWikiEmbed, wikiEmbedBasename, type WikiEmbedOptions } from './wiki-embed.ts'
 import type { WikilinkOptions } from './wikilink.ts'
 
