@@ -19,6 +19,10 @@ import { updateReferences } from './references.ts'
 export { getInlineRuns, type InlineOptions, type InlineRun } from './inline-runs.ts'
 export type { InlineMark } from './inline-parser.ts'
 
+const selected = Decoration.Range.wrapper('span', {
+  rank: 0,
+  attributes: { 'data-md-selected': '' },
+})
 const reveal = Decoration.Range.wrapper('span', { rank: 0, attributes: { 'data-md-reveal': '' } })
 const syntax = Decoration.Range.wrapper('span', { attributes: { 'data-md-syntax': '' } })
 
@@ -82,6 +86,17 @@ function createPreview(options: InlineOptions) {
 function revealSelection(state: GardState, options: InlineOptions) {
   const { from, to } = state.selection
   return Decoration.Range.set((add) => {
+    if (from < to) {
+      const block = state.doc.resolve(from).textblockParent
+      if (
+        block &&
+        getInlineRuns(block.node, options, state.doc).some((run) => {
+          return isAtom(run.mark) && block.start + run.from === from && block.start + run.to === to
+        })
+      )
+        add(selected, from, to)
+    }
+    if (options.markMode === 'show') return
     let previous = -1
     for (const position of [from - 1, to]) {
       if (position < 0 || position >= state.doc.length) continue
@@ -181,7 +196,7 @@ export function defineInline(options: InlineOptions = {}): GardState.Extension {
     }),
     inlineRanges(options),
     Decoration.Range.source.of((state) => {
-      return options.markMode === 'show' ? Decoration.Range.none : revealSelection(state, options)
+      return revealSelection(state, options)
     }),
   ]
 }

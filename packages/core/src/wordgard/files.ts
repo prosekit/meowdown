@@ -2,10 +2,28 @@ import { Leaf } from 'wordgard/doc'
 import { Wordgard } from 'wordgard/editor'
 import { GardState, GardSelection } from 'wordgard/state'
 
-import type { FilePasteOptions } from '../extensions/file-paste.ts'
 import { buildFileMarkdown } from '../utils/file-markdown.ts'
 
-export type { FilePasteOptions }
+export type FilePasteHandler = (file: File) => string | undefined | Promise<string | undefined>
+export type FileSaveErrorHandler = (error: unknown, file: File) => void
+
+/**
+ * Options for {@link defineFilePaste}.
+ */
+export interface FilePasteOptions {
+  /**
+   * Persist a pasted/dropped file and return its markdown destination, or
+   * `undefined` to decline (nothing is inserted, but the event is consumed).
+   * An image (`image/*` MIME type or a recognized image filename extension)
+   * inserts `![](src)`; any other file inserts a `[name](src)` link.
+   */
+  onFilePaste?: FilePasteHandler | undefined
+  /**
+   * Called when persisting a pasted/dropped file throws. Defaults to `console.error`.
+   */
+  onFileSaveError?: FileSaveErrorHandler | undefined
+}
+
 export { buildFileMarkdown }
 
 export async function insertSavedFiles(

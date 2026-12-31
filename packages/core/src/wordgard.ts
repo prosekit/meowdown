@@ -336,7 +336,6 @@ export type { Transaction } from 'wordgard/state'
 export * from './wordgard/files.ts'
 export * from './wordgard/links.ts'
 export * from './wordgard/table-ui.ts'
-export type { FileSaveErrorHandler, FilePasteHandler } from './extensions/file-paste.ts'
 export {
   parseInlineRuns,
   parseReferenceDefinition,
@@ -370,3 +369,5 @@ export { formatFileSize } from './utils/format-file-size.ts'
 export { getFileKind } from './utils/file-icon.ts'
 export { getTextblockDisplayText } from './wordgard/inline-runs.ts'
 export * from './wordgard/embed.ts'
+export type XPostMediaClickHandler = NonNullable<EditorOptions['onXPostMediaClick']>
+export type YouTubeVideoClickHandler = NonNullable<EditorOptions['onYouTubeVideoClick']>

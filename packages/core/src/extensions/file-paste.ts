@@ -4,27 +4,10 @@ import { definePlugin, Priority, withPriority, type PlainExtension } from '@pros
 import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
 import type { EditorView } from '@prosekit/pm/view'
 
-export type FilePasteHandler = (file: File) => string | undefined | Promise<string | undefined>
-export type FileSaveErrorHandler = (error: unknown, file: File) => void
+import type { FilePasteOptions, FileSaveErrorHandler } from '../wordgard/files.ts'
+export type { FilePasteOptions, FilePasteHandler, FileSaveErrorHandler } from '../wordgard/files.ts'
 
 const filePasteKey = new PluginKey('file-paste')
-
-/**
- * Options for {@link defineFilePaste}.
- */
-export interface FilePasteOptions {
-  /**
-   * Persist a pasted/dropped file and return its markdown destination, or
-   * `undefined` to decline (nothing is inserted, but the event is consumed).
-   * An image (`image/*` MIME type or a recognized image filename extension)
-   * inserts `![](src)`; any other file inserts a `[name](src)` link.
-   */
-  onFilePaste?: FilePasteHandler | undefined
-  /**
-   * Called when persisting a pasted/dropped file throws. Defaults to `console.error`.
-   */
-  onFileSaveError?: FileSaveErrorHandler | undefined
-}
 
 /**
  * The files a configured `onFilePaste` can take, in DataTransfer order.
