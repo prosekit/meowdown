@@ -41,6 +41,7 @@
     "@prosekit/pm": "catalog:",
     "@prosekit/react": "catalog:",
     "@prosekit/web": "catalog:",
+    "wordgard": "catalog:",
     "clsx": "catalog:",
     "dompurify": "catalog:",
     "github-slugger": "catalog:",

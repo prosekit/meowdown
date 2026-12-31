@@ -795,6 +795,9 @@ importers:
       react-property:
         specifier: 'catalog:'
         version: 2.0.2
+      wordgard:
+        specifier: 'catalog:'
+        version: 0.8.0
     devDependencies:
       '@css-modules-kit/codegen':
         specifier: 'catalog:'
