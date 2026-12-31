@@ -557,18 +557,6 @@ importers:
       '@post-embed/types':
         specifier: 'catalog:'
         version: 0.5.0
-      '@prosekit/core':
-        specifier: 'catalog:'
-        version: 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/extensions':
-        specifier: 'catalog:'
-        version: 0.18.14(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
-      '@prosekit/pm':
-        specifier: 'catalog:'
-        version: 0.1.23
-      '@prosekit/web':
-        specifier: 'catalog:'
-        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       hast-util-from-dom:
         specifier: 'catalog:'
         version: 5.0.1
@@ -590,21 +578,6 @@ importers:
       micromark-util-normalize-identifier:
         specifier: 'catalog:'
         version: 2.0.1
-      prosemirror-enter-rules:
-        specifier: 'catalog:'
-        version: 0.1.6
-      prosemirror-flat-list:
-        specifier: 'catalog:'
-        version: 0.7.8
-      prosemirror-highlight:
-        specifier: 'catalog:'
-        version: 0.18.3(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)
-      prosemirror-safari-ime-span:
-        specifier: 'catalog:'
-        version: 1.0.4
-      prosemirror-tables:
-        specifier: 'catalog:'
-        version: 1.8.5
       rehype-remark:
         specifier: 'catalog:'
         version: 10.0.1
@@ -633,6 +606,18 @@ importers:
       '@ocavue/tsconfig':
         specifier: 'catalog:'
         version: 0.7.1
+      '@prosekit/core':
+        specifier: 'catalog:'
+        version: 0.13.8(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
+      '@prosekit/extensions':
+        specifier: 'catalog:'
+        version: 0.18.14(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
+      '@prosekit/pm':
+        specifier: 'catalog:'
+        version: 0.1.23
+      '@prosekit/web':
+        specifier: 'catalog:'
+        version: 0.10.9(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.14.0)
       '@tsdown/css':
         specifier: 'catalog:'
         version: 0.23.10(jiti@2.7.0)(postcss@8.5.34)(tsdown@0.23.10)(yaml@2.9.1)
@@ -654,6 +639,21 @@ importers:
       diffable-html-snapshot:
         specifier: 'catalog:'
         version: 0.4.0
+      prosemirror-enter-rules:
+        specifier: 'catalog:'
+        version: 0.1.6
+      prosemirror-flat-list:
+        specifier: 'catalog:'
+        version: 0.7.8
+      prosemirror-highlight:
+        specifier: 'catalog:'
+        version: 0.18.3(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@pierre/highlights@0.7.0)(@shikijs/types@4.6.1)(@types/hast@3.0.5)
+      prosemirror-safari-ime-span:
+        specifier: 'catalog:'
+        version: 1.0.4
+      prosemirror-tables:
+        specifier: 'catalog:'
+        version: 1.8.5
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@tsdown/css@0.23.10)(typescript@6.0.3)
