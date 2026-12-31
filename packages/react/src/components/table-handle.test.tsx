@@ -55,6 +55,24 @@ describe('TableHandle', () => {
     expect(ref.current?.getMarkdown()).toBe('| a |  | b |\n| --- | --- | --- |\n| 1 |  | 2 |\n')
   })
 
+  it('inserts a column to the left', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await columnMenu.getByTestId('table-insert-left').click()
+    expect(ref.current?.getMarkdown()).toBe('|  | a | b |\n| --- | --- | --- |\n|  | 1 | 2 |\n')
+  })
+
+  it('clears the contents of a column', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await columnHandle.click()
+    await columnMenu.getByTestId('table-clear-column').click()
+    expect(ref.current?.getMarkdown()).toBe('|  | b |\n| --- | --- |\n|  | 2 |\n')
+  })
+
   it('mounts the menu items only while the menu is open', async () => {
     await renderEditor()
     await hover(firstBodyCell())
@@ -97,6 +115,24 @@ describe('TableHandle', () => {
     await rowHandle.click()
     await rowMenu.getByTestId('table-insert-below').click()
     expect(ref.current?.getMarkdown()).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n')
+  })
+
+  it('inserts a row above', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await rowHandle.click()
+    await rowMenu.getByTestId('table-insert-above').click()
+    expect(ref.current?.getMarkdown()).toBe('| a | b |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n')
+  })
+
+  it('clears the contents of a row', async () => {
+    const ref = createRef<EditorHandle>()
+    await renderEditor(ref)
+    await hover(firstBodyCell())
+    await rowHandle.click()
+    await rowMenu.getByTestId('table-clear-row').click()
+    expect(ref.current?.getMarkdown()).toBe('| a | b |\n| --- | --- |\n|  |  |\n')
   })
 
   it('deletes a row', async () => {
