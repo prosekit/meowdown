@@ -127,6 +127,18 @@ const composingRange = GardState.Field.define<Span | undefined>({
   },
 })
 
+export function hasSelectedAtom(state: GardState, options: InlineOptions) {
+  const { from, to } = state.selection
+  if (from === to || !(state.selection instanceof GardSelection.Text)) return false
+  const block = state.doc.resolve(from).textblockParent
+  return (
+    block &&
+    getInlineRuns(block.node, options, state.doc).some(
+      (run) => isAtom(run.mark) && block.start + run.from === from && block.start + run.to === to,
+    )
+  )
+}
+
 export function defineInlineCaret(options: InlineOptions): GardState.Extension {
   return [
     Transaction.extender.of((transaction) => {
@@ -150,6 +162,15 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
     }),
     composingRange,
     Command.handler(insertText, (editor, input) => {
+      const { from, to } = editor.state.selection
+      if (
+        input.userEvent === 'input.type' &&
+        input.from === input.to &&
+        (input.from === from || input.from === to) &&
+        hasSelectedAtom(editor.state, options)
+      ) {
+        return insertText(editor, { ...input, from, to })
+      }
       const range = editor.state.field(composingRange)
       if (
         !range ||

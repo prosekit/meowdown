@@ -4,7 +4,7 @@ import { GardState } from 'wordgard/state'
 
 import { loadKaTeX, renderMathInto } from '../utils/katex.ts'
 
-import { defineInlineCaret } from './caret.ts'
+import { defineInlineCaret, hasSelectedAtom } from './caret.ts'
 import type { InlineMark } from './inline-parser.ts'
 import {
   getInlineRuns,
@@ -86,16 +86,7 @@ function createPreview(options: InlineOptions) {
 function revealSelection(state: GardState, options: InlineOptions) {
   const { from, to } = state.selection
   return Decoration.Range.set((add) => {
-    if (from < to) {
-      const block = state.doc.resolve(from).textblockParent
-      if (
-        block &&
-        getInlineRuns(block.node, options, state.doc).some((run) => {
-          return isAtom(run.mark) && block.start + run.from === from && block.start + run.to === to
-        })
-      )
-        add(selected, from, to)
-    }
+    if (hasSelectedAtom(state, options)) add(selected, from, to)
     if (options.markMode === 'show') return
     let previous = -1
     for (const position of [from - 1, to]) {
