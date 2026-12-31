@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { serializeClipboardRange } from './clipboard.ts'

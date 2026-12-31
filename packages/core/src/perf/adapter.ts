@@ -3,8 +3,8 @@ import '../style.css'
 import type { Plot } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { createMeowdownEditor } from '../extensions/extension.ts'
 import { defineVirtualCaret } from '../extensions/virtual-caret.ts'
 

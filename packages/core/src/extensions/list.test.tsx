@@ -820,9 +820,9 @@ describe('ordered list numbers', () => {
     const { frameTree } = await cdp().send('Page.getFrameTree')
     const frameId = frameTree.childFrames?.[0].frame.id
     const { nodes } = await cdp().send('Accessibility.getFullAXTree', { frameId })
-    const names = nodes.map((node) =>
-      node.role?.value === 'StaticText' ? String(node.name?.value) : '',
-    )
+    const names = nodes.map((node) => {
+      return node.role?.value === 'StaticText' ? String(node.name?.value) : ''
+    })
     return names.filter((name) => /^\d+$/.test(name))
   }
 

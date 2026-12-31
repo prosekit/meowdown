@@ -5,8 +5,8 @@ import { page, userEvent } from 'vitest/browser'
 import type { Plot } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
 
 import { headingClipboardDOM, paragraphClipboardDOM } from './clipboard-dom.ts'

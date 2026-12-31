@@ -1,12 +1,12 @@
 import type { Plot } from 'wordgard/doc'
 
 import { createEditor } from '../editor/editor.ts'
-import { getMarkBuilders } from '../extensions/inline-mark.ts'
 import {
   defineEditorExtension,
   type EditorCommands,
   type EditorExtensionOptions,
 } from '../extensions/extension.ts'
+import { getMarkBuilders } from '../extensions/inline-mark.ts'
 import { getSharedSchema } from '../extensions/schema.ts'
 
 import { getSelectionSnapshot } from './selection-snapshot.ts'

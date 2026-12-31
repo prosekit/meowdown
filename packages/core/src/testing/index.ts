@@ -2,8 +2,8 @@ import '../style.css'
 
 import './locator.ts'
 
-import type { Plot } from 'wordgard/doc'
 import { formatHTML } from 'diffable-html-snapshot'
+import type { Plot } from 'wordgard/doc'
 
 import type { EditorExtensionOptions } from '../extensions/extension.ts'
 import { defineVirtualCaret } from '../extensions/virtual-caret.ts'

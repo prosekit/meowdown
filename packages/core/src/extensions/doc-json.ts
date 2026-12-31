@@ -1,14 +1,7 @@
-import type { Leaf, Node, Plot } from 'wordgard/doc'
+import type { Node, Plot } from 'wordgard/doc'
 
 import { getNodeBuilders, normalizeListAttrs } from './builders.ts'
 import { getDocFrontmatter, type Frontmatter } from './frontmatter.ts'
-import type {
-  MeowdownCodeBlockAttrs,
-  MeowdownHeadingAttrs,
-  MeowdownHorizontalRuleAttrs,
-  MeowdownListAttrs,
-  MeowdownTableCellAttrs,
-} from './node-attrs.ts'
 import type { NodeName } from './node-names.ts'
 import {
   Blockquote,
@@ -126,7 +119,7 @@ export function nodeToJSON(node: Node): NodeJSON {
     if (node.is(HorizontalRule) || node.is(HTMLComment)) {
       return { type: getNodeName(node) ?? node.name, attrs: getNodeAttrs(node) }
     }
-    return { type: 'text', text: (node as Leaf).type.spec.toText?.(node) ?? '' }
+    return { type: 'text', text: node.type.spec.toText?.(node) ?? '' }
   }
   const name = getNodeName(node) ?? node.name
   switch (name) {
@@ -173,15 +166,15 @@ export function nodeFromJSON(json: NodeJSON): Node {
     case 'paragraph':
       return nodes.paragraph(getJSONText(json))
     case 'heading':
-      return nodes.heading(attrs as Partial<MeowdownHeadingAttrs>, getJSONText(json))
+      return nodes.heading(attrs, getJSONText(json))
     case 'blockquote':
       return nodes.blockquote(...children())
     case 'list':
-      return nodes.list(normalizeListAttrs(attrs as MeowdownListAttrs), ...children())
+      return nodes.list(normalizeListAttrs(attrs), ...children())
     case 'codeBlock':
-      return nodes.codeBlock(attrs as Partial<MeowdownCodeBlockAttrs>, getJSONText(json))
+      return nodes.codeBlock(attrs, getJSONText(json))
     case 'horizontalRule':
-      return nodes.horizontalRule(attrs as MeowdownHorizontalRuleAttrs)
+      return nodes.horizontalRule(attrs)
     case 'htmlComment':
       return nodes.htmlComment({ content: String(attrs.content ?? '') })
     case 'table':
@@ -189,9 +182,9 @@ export function nodeFromJSON(json: NodeJSON): Node {
     case 'tableRow':
       return nodes.tableRow(...children())
     case 'tableCell':
-      return nodes.tableCell(attrs as MeowdownTableCellAttrs, getJSONText(json))
+      return nodes.tableCell(attrs, getJSONText(json))
     case 'tableHeaderCell':
-      return nodes.tableHeaderCell(attrs as MeowdownTableCellAttrs, getJSONText(json))
+      return nodes.tableHeaderCell(attrs, getJSONText(json))
   }
   throw new RangeError(`[meowdown] Unknown node type in JSON: ${json.type}`)
 }

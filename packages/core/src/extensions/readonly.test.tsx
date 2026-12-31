@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { GardSelection } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { updateEditorConfig } from './editor-config.ts'

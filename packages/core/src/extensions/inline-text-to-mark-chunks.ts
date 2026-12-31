@@ -4,8 +4,8 @@ import {
   parseInline,
   type InlineElement,
 } from '@meowdown/markdown'
-import type { InlineMark as Mark, MarkBuilders as TypedMarkBuilders } from './inline-mark.ts'
 
+import type { InlineMark as Mark, MarkBuilders as TypedMarkBuilders } from './inline-mark.ts'
 import type { MdFileAttrs, MdLinkTextAttrs, MdMathAttrs, MdPackAttrs } from './inline-marks.ts'
 import { parseMagicComment, type MagicComment } from './magic-comment.ts'
 import type { MarkChunk } from './mark-chunk.ts'

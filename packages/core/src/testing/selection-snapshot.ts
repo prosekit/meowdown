@@ -1,4 +1,3 @@
-import type { GardState } from 'wordgard/state'
 import {
   BOX_DRAWINGS_HEAVY_VERTICAL,
   HEAVY_LEFT_POINTING_ANGLE_BRACKET_ORNAMENT,
@@ -6,6 +5,7 @@ import {
   LEFT_SQUARE_BRACKET_LOWER_CORNER,
   RIGHT_SQUARE_BRACKET_LOWER_CORNER,
 } from 'unicode-by-name'
+import type { GardState } from 'wordgard/state'
 
 import { getCaretTail } from '../extensions/hidden-run.ts'
 import { getMarkMode } from '../extensions/mark-mode-config.ts'

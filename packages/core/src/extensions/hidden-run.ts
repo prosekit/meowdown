@@ -2,8 +2,8 @@ import type { GardState } from 'wordgard/state'
 
 import type { PositionRange } from '../utils/range.ts'
 
-import type { InlineMark } from './inline-mark.ts'
 import { isInlineMarkTextblock } from './inline-mark-plugin.ts'
+import type { InlineMark } from './inline-mark.ts'
 import { getMarkRange, getMarksAfter } from './inline-query.ts'
 import { isMarkOfType, isMarkOfTypes, SYNTAX_MARK_NAMES } from './mark-names.ts'
 

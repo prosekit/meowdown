@@ -1,4 +1,4 @@
-import { supportsRegexLookbehind } from '@ocavue/utils'
+import { supportsRegexLookbehind, noop } from '@ocavue/utils'
 import { Command, deleteUnit, enter } from 'wordgard/command'
 import { Leaf, Node } from 'wordgard/doc'
 import { InputRule } from 'wordgard/editor'
@@ -49,7 +49,7 @@ const substitutionUndoField = /* @__PURE__ */ GardState.Field.define<
   SubstitutionUndoState | undefined
 >({
   name: 'meowdown-substitution-undo',
-  create: () => undefined,
+  create: noop,
   update: (previous, transaction) => {
     for (const effect of transaction.effects) {
       if (effect.is(trackSubstitution)) return effect.value

@@ -1,3 +1,4 @@
+import { noop } from '@ocavue/utils'
 import type {} from '@vitest/browser-playwright'
 import { cdp } from 'vitest/browser'
 
@@ -327,7 +328,7 @@ async function pressKey(
     'keydown',
     () => {
       measured ??= measureChange(editor)
-      measured.catch(() => {})
+      measured.catch(noop)
     },
     { capture: true, signal: controller.signal },
   )

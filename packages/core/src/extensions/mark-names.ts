@@ -25,7 +25,7 @@ export function isMarkOfType(mark: Mark, name: MarkName): boolean {
 }
 
 export function isMarkOfTypes(mark: Mark, names: readonly MarkName[]): boolean {
-  return names.includes(mark.type.name as MarkName)
+  return names.includes(mark.type.name)
 }
 
 // Marks whose text is Markdown syntax rather than content. Hide mode renders

@@ -5,6 +5,7 @@ import {
   type Priority,
   type TypedEditor,
 } from '@meowdown/core'
+import { noop } from '@ocavue/utils'
 import {
   createContext,
   useContext,
@@ -45,7 +46,7 @@ export interface UseEditorOptions {
 }
 
 function subscribeNothing(): VoidFunction {
-  return () => {}
+  return noop
 }
 
 /**

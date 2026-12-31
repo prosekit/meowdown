@@ -37,12 +37,12 @@
     "@meowdown/markdown": "workspace:*",
     "@ocavue/utils": "catalog:",
     "@post-embed/types": "catalog:",
-    "wordgard": "catalog:",
     "clsx": "catalog:",
     "dompurify": "catalog:",
     "github-slugger": "catalog:",
     "pele": "catalog:",
-    "react-property": "catalog:"
+    "react-property": "catalog:",
+    "wordgard": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:peer",

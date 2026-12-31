@@ -36,7 +36,7 @@ export type InlineChild = string | Node
 export function textToLeaves(text: string): Leaf[] {
   const leaves: Leaf[] = []
   let start = 0
-  for (;;) {
+  while (true) {
     const end = text.indexOf('\n', start)
     const line = end === -1 ? text.slice(start) : text.slice(start, end)
     if (line) leaves.push(Leaf.text(line))
