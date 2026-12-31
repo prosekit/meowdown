@@ -101,6 +101,7 @@ catalog:
   vitest-browser-commands: ^0.5.0
   vitest-browser-react: ^2.3.0
   wrangler: ^4.173.1
+  wordgard: 0.8.0
 
 catalogs:
   peer:
