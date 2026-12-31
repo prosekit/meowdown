@@ -23,13 +23,18 @@ export interface InlineRun {
 const defaults: InlineOptions = {}
 const cache = new WeakMap<InlineOptions, WeakMap<Plot, readonly InlineRun[]>>()
 
+const independent = new WeakSet<Plot>()
 const resolved = new WeakMap<InlineOptions, WeakMap<ReturnType<typeof references>, InlineOptions>>()
 export function getInlineRuns(
   plot: Plot,
   options: InlineOptions = defaults,
   doc?: Plot.Doc,
 ): readonly InlineRun[] {
-  if (doc) {
+  if (plot.type !== Paragraph.type && plot.type !== Heading) return []
+  if (doc && !independent.has(plot)) {
+    if (!plot.textContent().includes('[')) independent.add(plot)
+  }
+  if (doc && !independent.has(plot)) {
     const definitions = references(doc)
     if (definitions.size > 0) {
       let contexts = resolved.get(options)
@@ -48,7 +53,6 @@ export function getInlineRuns(
     }
   }
 
-  if (plot.type !== Paragraph.type && plot.type !== Heading) return []
   let blocks = cache.get(options)
   if (!blocks) cache.set(options, (blocks = new WeakMap()))
   const cached = blocks.get(plot)

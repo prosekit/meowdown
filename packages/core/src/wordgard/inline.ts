@@ -1,6 +1,6 @@
 import type { Plot } from 'wordgard/doc'
 import { Decoration, Widget, Wordgard } from 'wordgard/editor'
-import { GardState } from 'wordgard/state'
+import { GardState, Transaction } from 'wordgard/state'
 
 import { loadKaTeX, renderMathInto } from '../utils/katex.ts'
 
@@ -110,6 +110,8 @@ function revealSelection(state: GardState, options: InlineOptions) {
   })
 }
 
+export const flushReferences = Transaction.Effect.define<boolean>()
+
 function inlineRanges(options: InlineOptions) {
   const preview = createPreview(options)
   function build(doc: Plot.Doc, blocks: Map<number, Plot>) {
@@ -136,7 +138,11 @@ function inlineRanges(options: InlineOptions) {
   }
   function full(doc: Plot.Doc, blocks: Map<number, Plot>) {
     const { ranges, points } = build(doc, blocks)
-    return { ranges: Decoration.Range.set(ranges), points: Decoration.Point.set(points) }
+    return {
+      pending: false,
+      ranges: Decoration.Range.set(ranges),
+      points: Decoration.Point.set(points),
+    }
   }
   const field = GardState.Field.define<ReturnType<typeof full>>({
     create(state) {
@@ -145,10 +151,13 @@ function inlineRanges(options: InlineOptions) {
       return full(state.doc, blocks)
     },
     update(value, transaction) {
-      if (!transaction.docChanged) return value
+      const flush =
+        value.pending && transaction.effects.some((effect) => effect.is(flushReferences))
+      if (!transaction.docChanged && !flush) return value
       const blocks = new Map<number, Plot>()
       const doc = transaction.newDoc
-      if (updateReferences(transaction)) {
+      const pending = (transaction.docChanged && updateReferences(transaction)) || value.pending
+      if (flush) {
         collect(doc, blocks, 0, doc.length)
         return full(doc, blocks)
       }
@@ -158,6 +167,7 @@ function inlineRanges(options: InlineOptions) {
       const replace = Array.from(blocks, ([pos, plot]) => ({ from: pos, to: pos + plot.length }))
       const next = build(doc, blocks)
       return {
+        pending,
         ranges: value.ranges.map(transaction.changes, replace).modify({ add: next.ranges }),
         points: value.points.map(transaction.changes, replace).modify({ add: next.points }),
       }
@@ -165,6 +175,25 @@ function inlineRanges(options: InlineOptions) {
   })
   return [
     field,
+    Wordgard.Plugin.define((editor) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      function schedule() {
+        clearTimeout(timer)
+        if (editor.state.field(field).pending)
+          timer = setTimeout(() => {
+            editor.dispatch({ effects: flushReferences.of(true) })
+          }, 200)
+      }
+      return {
+        connect: schedule,
+        update({ state, startState }) {
+          if (state.field(field) !== startState.field(field, false)) schedule()
+        },
+        disconnect() {
+          clearTimeout(timer)
+        },
+      }
+    }),
     Decoration.Range.source.of((state) => state.field(field).ranges),
     Decoration.Point.source.of((state) => state.field(field).points),
   ]

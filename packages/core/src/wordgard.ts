@@ -357,7 +357,7 @@ export {
   HorizontalRule,
   documentSchema,
 } from './wordgard/schema.ts'
-export { references } from './wordgard/references.ts'
+export { references, collectReferenceDefinitions } from './wordgard/references.ts'
 export * from './wordgard/code-view.ts'
 export { defaultResolveImageUrl } from './wordgard/media.ts'
 export {

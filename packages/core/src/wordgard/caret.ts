@@ -10,6 +10,7 @@ import {
   type InlineOptions,
   type InlineRun,
 } from './inline-runs.ts'
+import { updateReferences } from './references.ts'
 
 interface Span {
   from: number
@@ -142,6 +143,7 @@ export function hasSelectedAtom(state: GardState, options: InlineOptions) {
 export function defineInlineCaret(options: InlineOptions): GardState.Extension {
   return [
     Transaction.extender.of((transaction) => {
+      if (transaction.docChanged) updateReferences(transaction)
       const selection = transaction.newSelection
       if (
         !(selection instanceof GardSelection.Text) ||

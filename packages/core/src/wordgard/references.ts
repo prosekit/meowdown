@@ -11,18 +11,36 @@ import { BlockCell, BlockHeaderCell, ListItem, Paragraph } from './schema.ts'
 const indexes = new WeakMap<Plot.Doc, ReferenceDefinitions>()
 const empty: ReferenceDefinitions = new Map()
 
-function collect(doc: Plot.Doc) {
+const cache = new WeakMap<Plot, ReferenceDefinition | null>()
+
+function definitionFor(node: Plot) {
+  let value = cache.get(node)
+  if (value === undefined) {
+    value = parseReferenceDefinition(node.textContent()) ?? null
+    cache.set(node, value)
+  }
+  return value
+}
+
+export function collectReferenceDefinitions(doc: Plot.Doc) {
+  const nodes = new Set<Plot>()
   const result = new Map<string, ReferenceDefinition>()
   doc.iterate((node, _pos, parent, index) => {
     if (!node.isPlot) return
     if (node.type === BlockCell.type || node.type === BlockHeaderCell.type) return false
     if (node.type !== Paragraph.type) return
     if (index === 0 && parent?.tag.is(ListItem) && parent.tag.param.kind === 'task') return false
-    const definition = parseReferenceDefinition(node.textContent())
+    const definition = definitionFor(node)
+    if (definition) nodes.add(node)
     if (definition && !result.has(definition.key)) result.set(definition.key, definition)
     return false
   })
-  return result.size > 0 ? result : empty
+  return { nodes, definitions: result }
+}
+
+function collect(doc: Plot.Doc) {
+  const { definitions } = collectReferenceDefinitions(doc)
+  return definitions.size > 0 ? definitions : empty
 }
 
 export function references(doc: Plot.Doc) {
@@ -35,6 +53,8 @@ export function updateReferences(transaction: Transaction) {
   const before = transaction.startState.doc
   const after = transaction.newDoc
   const previous = references(before)
+  const existing = indexes.get(after)
+  if (existing) return existing !== previous
   let refresh = false
   function inspect(doc: Plot.Doc, from: number, to: number) {
     doc.iterate(from, to, (node) => {

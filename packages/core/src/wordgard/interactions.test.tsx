@@ -4,6 +4,7 @@ import '../testing/locator.ts'
 
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { Leaf } from 'wordgard/doc'
 import { Wordgard } from 'wordgard/editor'
 import { GardSelection } from 'wordgard/state'
 
@@ -136,4 +137,17 @@ it('sends the image element for clicks and the source for Enter', async () => {
   await root.locate('img').click()
   expect(onImageClick.mock.lastCall?.[0].element).toBeInstanceOf(HTMLImageElement)
   expect(editor.state.doc.content).toHaveLength(1)
+})
+
+it('refreshes reference previews after a burst of definition edits', async () => {
+  using fixture = setupInteractions('[Docs][doc]\n\n[doc]: /old', {})
+  const { editor } = fixture
+  const end = editor.state.doc.length - 1
+  const link = root.locate('a')
+  await expect.element(link).toHaveAttribute('href', '/old')
+  for (const text of ['one', 'two']) {
+    editor.dispatch({ changes: { from: end - 3, to: end, insert: [Leaf.text(text)] } })
+  }
+  expect(getLinkUnitAt(editor.state, 3)?.href).toBe('/two')
+  await expect.element(link).toHaveAttribute('href', '/two')
 })
