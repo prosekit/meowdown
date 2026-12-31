@@ -1,66 +1,151 @@
-import { defineCommands, isTextSelection, setBlockType } from '@prosekit/core'
-import { triggerAutocomplete } from '@prosekit/extensions/autocomplete'
-import { unwrapList } from '@prosekit/extensions/list'
-import { chainCommands, lift } from '@prosekit/pm/commands'
-import { Slice, type ResolvedPos } from '@prosekit/pm/model'
-import { TextSelection, type Command } from '@prosekit/pm/state'
+import { Plot, type Leaf, type Node, type Pos } from 'wordgard/doc'
+import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-pm.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
+import { chainCommands, type EditorCommand } from '../editor/command.ts'
 
-import { isNodeOfType, type NodeName } from './node-names.ts'
-import { getNodeBuildersForSchema } from './schema.ts'
+import { liftSelection, unsetBlockType } from './base-commands.ts'
+import { textToLeaves } from './builders.ts'
+import { isInCodeBlock } from './is-in-code-block.ts'
+import { Paragraph } from './schema.ts'
 
 /** @internal */
-export function selectText(anchor: number, head?: number): Command {
-  return (state, dispatch) => {
-    if (dispatch) {
-      const selection = TextSelection.create(state.doc, anchor, head)
-      const tr = state.tr.setSelection(selection)
-      dispatch(tr)
-    }
+export function selectText(anchor: number, head?: number): EditorCommand {
+  return (_state, dispatch) => {
+    dispatch?.({ selection: GardSelection.range(anchor, head), userEvent: 'select' })
     return true
   }
 }
 
-/** @internal */
-export function selectTextBetween(
-  $anchor: ResolvedPos,
-  $head: ResolvedPos,
-  bias?: number,
-): Command {
+/**
+ * Select the text between two positions. A position outside a textblock moves
+ * to the nearest text, `bias` (1 forward, -1 backward) first.
+ *
+ * @internal
+ */
+export function selectTextBetween(anchor: Pos, head: Pos, bias?: -1 | 1): EditorCommand {
   return (state, dispatch) => {
-    if (dispatch) {
-      const selection = TextSelection.between($anchor, $head, bias)
-      const tr = state.tr.setSelection(selection)
-      dispatch(tr)
-    }
+    const forward = head.pos > anchor.pos
+    const headBias = anchor.pos === head.pos && bias ? bias : forward ? -1 : 1
+    const headPosition = findTextPosition(state, head, headBias)
+    const anchorPosition =
+      anchor.pos === head.pos
+        ? headPosition
+        : findTextPosition(state, anchor, headBias === 1 ? -1 : 1)
+    dispatch?.({
+      selection: GardSelection.range(anchorPosition, headPosition),
+      userEvent: 'select',
+    })
     return true
   }
 }
 
+function findTextPosition(state: GardState, pos: Pos, bias: -1 | 1): number {
+  if (pos.parent.node.inlineContent) return pos.pos
+  return GardSelection.near(state, pos.pos, bias, bias).head
+}
+
 /** @internal */
-export function insertMarkdown(markdown: string): Command {
+export function insertMarkdown(markdown: string): EditorCommand {
   return (state, dispatch) => {
     if (!markdown.trim()) return false
-    const nodes = getNodeBuildersForSchema(state.schema)
-    const content = markdownToDoc(markdown, { nodes }).content
-    if (content.childCount === 0) return false
-    const isSingleParagraph =
-      content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-    const slice = isSingleParagraph
-      ? new Slice(content, 1, 1)
-      : new Slice(content, 0, Slice.maxOpen(content).openEnd)
+    const { content } = markdownToDoc(markdown)
+    if (content.length === 0) return false
     if (dispatch) {
-      const tr = state.tr
-      const selection = tr.selection
-      if (!isTextSelection(selection) || !selection.empty) {
-        tr.setSelection(TextSelection.near(selection.$from))
-      }
-      dispatch(tr.replaceSelection(slice).scrollIntoView())
+      const [first] = content
+      const isSingleParagraph =
+        content.length === 1 && first.isPlot && first.type === Paragraph.type
+      dispatch({
+        ...(isSingleParagraph ? insertInline(state, first.content) : insertBlocks(state, content)),
+        scrollIntoView: true,
+        userEvent: 'input',
+      })
     }
     return true
   }
 }
+
+function insertInline(state: GardState, content: readonly Node[]): Transaction.Spec {
+  const { from } = state.selection
+  return {
+    changes: { from, fit: content },
+    selection: (context, changes) => {
+      return GardSelection.near(context, changes.mapPos(from, 1), -1, -1)
+    },
+  }
+}
+
+/**
+ * Insert blocks at the start of the selection. The text after that position
+ * continues the last inserted textblock.
+ */
+function insertBlocks(state: GardState, blocks: readonly Node[]): Transaction.Spec {
+  const { from } = state.sel
+  const { textblockParent: block, parent, pos } = from
+  const container = (block ?? parent).parent
+  const last = blocks[blocks.length - 1]
+  if (
+    !block ||
+    block.start !== parent.start ||
+    !container ||
+    !blocks.every((node) => state.schema.canContain(container.type, node.type))
+  ) {
+    return insertInline(state, blocks)
+  }
+
+  const isAtStart = pos === block.start
+  const tail = state.doc.slice(pos, block.end) as Node[]
+  const openDepth = getOpenDepth(last)
+  const canMerge = openDepth > 0
+  const nodes = canMerge ? [...blocks.slice(0, -1), appendInline(last as Plot, tail)] : blocks
+  const insertFrom = isAtStart ? block.before : pos
+  const nodesFrom = isAtStart ? block.before : pos + 1
+  const nodesTo = nodesFrom + nodes.reduce((total, node) => total + node.length, 0)
+  const rest = canMerge || tail.length === 0 ? [] : [block.tag.create(tail)]
+  const tailLength = block.end - pos
+
+  return {
+    changes: {
+      from: insertFrom,
+      to: block.after,
+      insert: [...(isAtStart ? [] : [Plot.End]), ...nodes, ...rest],
+    },
+    selection: (context) => {
+      return canMerge
+        ? GardSelection.cursor(nodesTo - openDepth - tailLength, -1)
+        : GardSelection.near(context, nodesTo, -1, rest.length > 0 ? 1 : -1)
+    },
+  }
+}
+
+/**
+ * The number of plots that end together with the last textblock of `node`, or 0
+ * when `node` does not end in a textblock that can take more text.
+ */
+function getOpenDepth(node: Node): number {
+  let depth = 0
+  for (let current: Node | null = node; current?.isPlot; current = current.lastChild) {
+    if (current.type.isolating) return 0
+    depth += 1
+    if (current.isTextblock) return depth
+  }
+  return 0
+}
+
+function appendInline(plot: Plot, inline: readonly Node[]): Plot {
+  if (plot.isTextblock) return plot.tag.create([...plot.content, ...inline])
+  const last = plot.content[plot.content.length - 1] as Plot
+  return plot.tag.create([...plot.content.slice(0, -1), appendInline(last, inline)])
+}
+
+/**
+ * Marks a transaction that inserted menu trigger text without typing. An
+ * autocomplete menu may open for it.
+ *
+ * @internal
+ */
+export const triggerInserted: Transaction.Annotation.Type<boolean> =
+  /* @__PURE__ */ Transaction.Annotation.define<boolean>('meowdown-trigger-inserted')
 
 /**
  * Inserts menu trigger text (`/`, `[[`, `@`, `#`) at the cursor and opens the
@@ -73,20 +158,26 @@ export function insertMarkdown(markdown: string): Command {
  *
  * @internal
  */
-export function insertTrigger(text: string): Command {
+export function insertTrigger(text: string): EditorCommand {
   return (state, dispatch) => {
     if (!text) return false
-    const $from = state.selection.$from
-    if ($from.parent.type.spec.code) return false
+    if (isInCodeBlock(state)) return false
     if (dispatch) {
-      const offset = $from.parentOffset
-      const charBefore = offset === 0 ? '' : $from.parent.textBetween(offset - 1, offset)
-      const needsSpace = charBefore !== '' && !/\s/u.test(charBefore)
-      // Without an explicit range, insertText inherits the marks at the
-      // cursor, like normal typing would.
-      const tr = state.tr.insertText(needsSpace ? ` ${text}` : text)
-      triggerAutocomplete(tr)
-      dispatch(tr.scrollIntoView())
+      const { from } = state.sel
+      const { to } = state.selection
+      const before = from.nodeBefore
+      const needsSpace =
+        before?.isLeaf && before.isText ? !/\s$/u.test(before.param as string) : false
+      const content: Leaf[] = textToLeaves(needsSpace ? ` ${text}` : text)
+      dispatch({
+        changes: state.selection.replaceWith(content),
+        selection: (context, changes) => {
+          return GardSelection.near(context, changes.mapPos(to, 1), -1, -1)
+        },
+        annotations: triggerInserted.of(true),
+        scrollIntoView: true,
+        userEvent: 'input',
+      })
     }
     return true
   }
@@ -99,16 +190,14 @@ export function insertTrigger(text: string): Command {
  *
  * @internal
  */
-export function turnIntoText(): Command {
-  return chainCommands(setBlockType({ type: 'paragraph' satisfies NodeName }), unwrapList(), lift)
+export function turnIntoText(): EditorCommand {
+  return chainCommands(unsetBlockType(), liftSelection)
 }
 
 /** @internal */
-export function scrollIntoView(): Command {
-  return (state, dispatch) => {
-    if (dispatch) {
-      dispatch(state.tr.scrollIntoView())
-    }
+export function scrollIntoView(): EditorCommand {
+  return (_state, dispatch) => {
+    dispatch?.({ scrollIntoView: true })
     return true
   }
 }
@@ -120,35 +209,24 @@ export function scrollIntoView(): Command {
  *
  * @internal
  */
-export function deleteBlock(pos: number): Command {
+export function deleteBlock(pos: number): EditorCommand {
   return (state, dispatch) => {
-    const $pos = state.doc.resolve(pos)
-    const node = $pos.nodeAfter
-    if (!node) return false
-    if (dispatch) {
-      const end = pos + node.nodeSize
-      const tr =
-        $pos.parent.childCount === 1
-          ? state.tr.replaceWith(
-              pos,
-              end,
-              $pos.parent.type.contentMatch.defaultType?.createAndFill() ?? [],
-            )
-          : state.tr.delete(pos, end)
-      tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), 1))
-      dispatch(tr.scrollIntoView())
-    }
+    const { parent, nodeAfter } = state.doc.resolve(pos)
+    if (!nodeAfter) return false
+    const isOnlyChild =
+      parent.content.length === 1 && state.schema.canContain(parent.type, Paragraph.type)
+    dispatch?.({
+      changes: {
+        from: pos,
+        to: pos + nodeAfter.length,
+        insert: isOnlyChild ? [Paragraph.create()] : [],
+      },
+      selection: (context) => {
+        return GardSelection.near(context, Math.min(pos, context.doc.length), 1, 1)
+      },
+      scrollIntoView: true,
+      userEvent: 'delete',
+    })
     return true
   }
-}
-
-export function defineEditorCommands() {
-  return defineCommands({
-    insertMarkdown,
-    insertTrigger,
-    scrollIntoView,
-    selectText,
-    selectTextBetween,
-    turnIntoText,
-  })
 }

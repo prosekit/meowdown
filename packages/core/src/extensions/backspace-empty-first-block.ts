@@ -1,35 +1,33 @@
-import { Priority, defineKeymap, withPriority, type PlainExtension } from '@prosekit/core'
-import { Selection, type Command, type EditorState } from '@prosekit/pm/state'
+import { Command, deleteUnit } from 'wordgard/command'
+import { GardSelection, GardState, type Transaction } from 'wordgard/state'
 
-import { isNodeOfType } from './node-names.ts'
+import { HorizontalRule, Paragraph } from './schema.ts'
 
 /**
  * Claim Backspace only when the selection is an empty caret in an empty
  * paragraph that is the document's first block and has a block after it.
  * Delete that paragraph and leave the following block as it is.
  */
-const deleteEmptyFirstBlock: Command = (state, dispatch) => {
-  const { $from, empty } = state.selection
-  // Only the document's first block, and only when that block is a paragraph.
-  if (!empty || $from.depth !== 1 || $from.index(0) !== 0) {
-    return false
-  }
-  const block = $from.parent
-  if (!isNodeOfType(block, 'paragraph') || block.content.size > 0) {
-    return false
-  }
+function deleteEmptyFirstBlock(state: GardState): Transaction.Spec | false {
+  if (state.readOnly || !state.selection.isCursor) return false
+  const [first, second] = state.doc.content
   // The only block in the document has nothing to move up.
-  if (state.doc.childCount < 2) {
+  if (!second || !first.isPlot || first.type !== Paragraph.type || first.contentLength > 0) {
     return false
   }
-  if (dispatch) {
-    const tr = state.tr.delete(0, block.nodeSize)
+  if (state.sel.head.textblockParent?.before !== 0) return false
+  return {
+    changes: { from: 0, to: first.length },
     // The caret lands at the start of the new first block, or selects it when
     // it holds no caret position (a horizontal rule).
-    tr.setSelection(Selection.atStart(tr.doc))
-    dispatch(tr.scrollIntoView())
+    selection: (context) => {
+      return second.type === HorizontalRule
+        ? GardSelection.node(0, second)
+        : GardSelection.atStart(context)
+    },
+    scrollIntoView: true,
+    userEvent: 'delete.backward',
   }
-  return true
 }
 
 /**
@@ -39,15 +37,13 @@ const deleteEmptyFirstBlock: Command = (state, dispatch) => {
  * the document moves up one line.
  */
 export function defineBackspaceEmptyFirstBlock(
-  enabled?: (state: EditorState) => boolean,
-): PlainExtension {
-  // Runs after every other Backspace handler, the base keymap included.
-  return withPriority(
-    defineKeymap({
-      Backspace: (state, dispatch) => {
-        return (!enabled || enabled(state)) && deleteEmptyFirstBlock(state, dispatch)
-      },
+  enabled?: (state: GardState) => boolean,
+): GardState.Extension {
+  // Runs after the Backspace handlers with a default precedence.
+  return GardState.prec.low(
+    Command.handler(deleteUnit, ({ state }, direction) => {
+      if (direction !== 'backward' || (enabled && !enabled(state))) return false
+      return deleteEmptyFirstBlock(state)
     }),
-    Priority.lowest,
   )
 }

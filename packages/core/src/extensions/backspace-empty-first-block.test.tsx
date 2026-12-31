@@ -1,6 +1,6 @@
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
 import { setupFixture } from '../testing/index.ts'
 
@@ -72,7 +72,7 @@ describe('defineBackspaceEmptyFirstBlock', () => {
     fixture.view.focus()
     await userEvent.keyboard('{Backspace}')
     expect(fixture.doc.eq(n.doc(n.horizontalRule(), n.paragraph('foo')))).toBe(true)
-    expect(fixture.state.selection).toBeInstanceOf(NodeSelection)
+    expect(fixture.state.selection).toBeInstanceOf(GardSelection.Node)
   })
 
   it('deletes one empty paragraph per press', async () => {
@@ -89,8 +89,8 @@ describe('defineBackspaceEmptyFirstBlock', () => {
   it('leaves a non-empty first paragraph alone', async () => {
     using fixture = setupBackspaceFixture()
     const { n } = fixture
-    const doc = n.doc(n.paragraph('<a>foo'), n.paragraph('bar'))
-    fixture.set(doc)
+    fixture.set(n.doc(n.paragraph('<a>foo'), n.paragraph('bar')))
+    const doc = fixture.doc
     fixture.view.focus()
     await userEvent.keyboard('{Backspace}')
     expect(fixture.doc.eq(doc)).toBe(true)
@@ -109,8 +109,8 @@ describe('defineBackspaceEmptyFirstBlock', () => {
   it('does nothing when the option is off', async () => {
     using fixture = setupFixture()
     const { n } = fixture
-    const doc = n.doc(n.paragraph('<a>'), n.paragraph('foo'))
-    fixture.set(doc)
+    fixture.set(n.doc(n.paragraph('<a>'), n.paragraph('foo')))
+    const doc = fixture.doc
     fixture.view.focus()
     await userEvent.keyboard('{Backspace}')
     expect(fixture.doc.eq(doc)).toBe(true)

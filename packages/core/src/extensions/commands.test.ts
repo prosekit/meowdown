@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupHeadlessFixture } from '../testing/headless.ts'
 
 import { deleteBlock } from './commands.ts'
+import { getNodeName } from './doc-json.ts'
 
 describe('insertMarkdown', () => {
   it('inserts a lone-paragraph fragment inline at the cursor', () => {
@@ -509,7 +510,7 @@ describe('deleteBlock', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code'), n.paragraph('After')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
     expect(editor.exec(deleteBlock(pos))).toBe(true)
 
@@ -526,7 +527,7 @@ describe('deleteBlock', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
     expect(editor.exec(deleteBlock(pos))).toBe(true)
 
@@ -541,9 +542,8 @@ describe('deleteBlock', () => {
 
     expect(editor.exec(deleteBlock(0))).toBe(true)
 
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
-    expect(fixture.doc.child(0).content.size).toBe(0)
+    expect(fixture.doc.content.length).toBe(1)
+    expect(fixture.doc.content[0].eq(n.paragraph())).toBe(true)
   })
 
   it('leaves an empty paragraph inside a container that would be left empty', () => {
@@ -553,11 +553,9 @@ describe('deleteBlock', () => {
 
     expect(editor.exec(deleteBlock(1))).toBe(true)
 
-    const blockquote = fixture.doc.child(0)
-    expect(blockquote.type.name).toBe('blockquote')
-    expect(blockquote.childCount).toBe(1)
-    expect(blockquote.child(0).type.name).toBe('paragraph')
-    expect(blockquote.child(0).content.size).toBe(0)
+    const blockquote = fixture.doc.content[0]
+    expect(getNodeName(blockquote)).toBe('blockquote')
+    expect(blockquote.eq(n.blockquote(n.paragraph()))).toBe(true)
   })
 
   it('does nothing when no block starts at the position', () => {
@@ -566,7 +564,7 @@ describe('deleteBlock', () => {
     fixture.set(n.doc(n.paragraph('Text')))
     const doc = fixture.doc
 
-    expect(editor.exec(deleteBlock(doc.content.size))).toBe(false)
+    expect(editor.exec(deleteBlock(doc.length))).toBe(false)
     expect(fixture.doc).toBe(doc)
   })
 })

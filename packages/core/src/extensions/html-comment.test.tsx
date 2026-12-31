@@ -1,33 +1,27 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { parse, serialize } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 import { setupFixture } from '../testing/index.ts'
 
-import { defineEditorExtension } from './extension.ts'
-
-function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
-}
+import { getNodeAttrs, getNodeName } from './doc-json.ts'
 
 describe('html comment node', () => {
   it('serializes to a hidden element and recovers its content from the DOM', () => {
-    const { schema, n } = setupEditor()
+    const { editor, schema, n } = setupHeadlessFixture()
     const doc = n.doc(n.htmlComment({ content: '<!-- marker -->' }))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
     const container = document.createElement('div')
-    container.appendChild(dom)
+    container.append(serialize(doc).toDOM())
 
     const element = container.querySelector<HTMLElement>('[data-html-comment]')
     expect(element).not.toBeNull()
     expect(element?.style.display).toBe('none')
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).type.name).toBe('htmlComment')
-    expect(parsed.child(0).attrs.content).toBe('<!-- marker -->')
+    const parsed = parse(schema, container, { ruleSet: editor.state.parseRules })
+    expect(getNodeName(parsed.content[0])).toBe('htmlComment')
+    expect(getNodeAttrs(parsed.content[0]).content).toBe('<!-- marker -->')
   })
 })
 

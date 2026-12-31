@@ -1,46 +1,14 @@
-import {
-  defineNodeSpec,
-  Priority,
-  union,
-  withPriority,
-  type Extension,
-  type Union,
-} from '@prosekit/core'
-import {
-  defineParagraphCommands,
-  defineParagraphKeymap,
-  type ParagraphCommandsExtension,
-} from '@prosekit/extensions/paragraph'
-import type { Attrs } from '@prosekit/pm/model'
+import type { GardState } from 'wordgard/state'
 
-import type { NodeName } from './node-names.ts'
+import type { EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
 
-type ParagraphSpecExtension = Extension<{
-  Nodes: { paragraph: Attrs }
-}>
+import { setBlockType } from './base-commands.ts'
 
-function defineMeowdownParagraphSpec(): ParagraphSpecExtension {
-  return defineNodeSpec({
-    name: 'paragraph' satisfies NodeName,
-    content: 'inline*',
-    group: 'block',
-
-    // makes the DOM parser preserve the newline, so a multi-line paragraph survives editing
-    whitespace: 'pre',
-
-    parseDOM: [{ tag: 'p' }],
-    toDOM() {
-      return ['p', 0]
-    },
-  })
+export function setParagraph(): EditorCommand {
+  return setBlockType({ type: 'paragraph' })
 }
 
-type MeowdownParagraphExtension = Union<[ParagraphSpecExtension, ParagraphCommandsExtension]>
-
-export function defineMeowdownParagraph(): MeowdownParagraphExtension {
-  return union(
-    withPriority(defineMeowdownParagraphSpec(), Priority.highest),
-    defineParagraphCommands(),
-    defineParagraphKeymap(),
-  )
+export function defineMeowdownParagraph(): GardState.Extension {
+  return defineKeymap({ 'Mod-Alt-0': setParagraph() })
 }

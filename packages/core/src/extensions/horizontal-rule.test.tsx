@@ -1,39 +1,40 @@
-import { createEditor } from '@prosekit/core'
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import { parse, serialize, type Plot } from 'wordgard/doc'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 import { setupFixture } from '../testing/index.ts'
 
-import { defineEditorExtension } from './extension.ts'
+import { getNodeAttrs, getNodeName, nodeToJSON } from './doc-json.ts'
 
 function setupEditor() {
-  const editor = createEditor({ extension: defineEditorExtension() })
-  return { editor, schema: editor.schema, n: editor.nodes }
+  const { editor, schema, n } = setupHeadlessFixture()
+  const reparse = (doc: Plot.Doc) => {
+    const container = document.createElement('div')
+    container.append(serialize(doc).toDOM())
+    return parse(schema, container, { ruleSet: editor.state.parseRules })
+  }
+  return { editor, schema, n, reparse }
 }
 
 describe('horizontal rule marker', () => {
   it('keeps a non-canonical marker through a DOM round-trip', () => {
-    const { schema, n } = setupEditor()
+    const { n, reparse } = setupEditor()
     const doc = n.doc(n.horizontalRule({ marker: '***' }))
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
-    const container = document.createElement('div')
-    container.appendChild(dom)
-
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs.marker).toBe('***')
+    const parsed = reparse(doc)
+    expect(getNodeAttrs(parsed.content[0]).marker).toBe('***')
   })
 
   it('parses a bare foreign hr as a default rule', () => {
-    const { schema } = setupEditor()
+    const { editor, schema } = setupEditor()
     const container = document.createElement('div')
     container.innerHTML = '<hr>'
 
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).type.name).toBe('horizontalRule')
-    expect(parsed.child(0).attrs.marker).toBe(null)
+    const parsed = parse(schema, container, { ruleSet: editor.state.parseRules })
+    expect(getNodeName(parsed.content[0])).toBe('horizontalRule')
+    expect(getNodeAttrs(parsed.content[0]).marker).toBe(null)
   })
 })
 
@@ -49,7 +50,7 @@ describe('horizontal rule input rule in lists', () => {
 
     await userEvent.keyboard('- ')
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -64,7 +65,7 @@ describe('horizontal rule input rule in lists', () => {
 
     await userEvent.keyboard('1. ')
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -78,7 +79,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('---\n\n')
   })
 
@@ -100,7 +101,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('- a\n\n---\n\n- b\n')
   })
 
@@ -116,7 +117,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('- first\n\n  ---\n\n')
   })
 
@@ -138,7 +139,7 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
     expect(docToMarkdown(fixture.doc)).toBe('- foo\n\n  ---\n\n')
   })
 
@@ -152,6 +153,6 @@ describe('horizontal rule input rule in lists', () => {
     fixture.view.focus()
 
     await userEvent.keyboard('---')
-    expect(fixture.doc.toJSON()).toEqual(doc2.toJSON())
+    expect(nodeToJSON(fixture.doc)).toEqual(nodeToJSON(doc2))
   })
 })

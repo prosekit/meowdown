@@ -1,12 +1,11 @@
-import { createEditor } from '@prosekit/core'
 import { describe, expect, it } from 'vitest'
 
-import { defineEditorExtension } from './extension.ts'
+import { nodeToJSON } from './doc-json.ts'
+import { createMeowdownEditor } from './extension.ts'
 
 describe('defineEditorExtension', () => {
   it('builds a document covering every node type', () => {
-    const extension = defineEditorExtension()
-    const editor = createEditor({ extension })
+    const editor = createMeowdownEditor()
     const n = editor.nodes
 
     const doc = n.doc(
@@ -25,7 +24,7 @@ describe('defineEditorExtension', () => {
       n.htmlComment({ content: '<!-- a comment -->' }),
     )
 
-    expect(doc.toJSON()).toMatchInlineSnapshot(`
+    expect(nodeToJSON(doc)).toMatchInlineSnapshot(`
       {
         "attrs": {
           "frontmatter": null,
