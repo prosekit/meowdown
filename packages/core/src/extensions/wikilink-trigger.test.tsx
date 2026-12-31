@@ -150,10 +150,12 @@ describe('defineWikilinkTrigger', () => {
     expect(fixture.selectionSnapshot).toBe('[[┃Cat')
 
     await userEvent.keyboard('{ArrowRight}')
+    fixture.view.flush()
     expect(fixture.selectionSnapshot).toBe('[[C┃at')
     expect(matches.at(-1)).toBe('[[C')
 
     await userEvent.keyboard('{ArrowLeft}')
+    fixture.view.flush()
     expect(fixture.selectionSnapshot).toBe('[[┃Cat')
     expect(matches.at(-1)).toBe('[[')
   })
@@ -222,6 +224,7 @@ describe('autocomplete dismissal', () => {
     using setup = setupMenu()
     await pressWikilinkOpen()
     await userEvent.keyboard('a')
+    setup.fixture.view.flush()
     expect(setup.matches.at(-1)).toBe('[[a')
 
     setup.menu.ignoreMatch()
@@ -229,6 +232,7 @@ describe('autocomplete dismissal', () => {
     expect(setup.onLeave).toHaveBeenCalledTimes(1)
     const { length } = setup.matches
     await userEvent.keyboard('b')
+    setup.fixture.view.flush()
     expect(setup.fixture.doc.textContent()).toBe('[[ab')
     expect(setup.matches).toHaveLength(length)
   })
@@ -236,10 +240,12 @@ describe('autocomplete dismissal', () => {
   it('opens again for a new trigger after a dismissal', async () => {
     using setup = setupMenu()
     await pressWikilinkOpen()
+    setup.fixture.view.flush()
     setup.menu.ignoreMatch()
     await userEvent.keyboard(' ')
     await pressWikilinkOpen()
     await userEvent.keyboard('n')
+    setup.fixture.view.flush()
     expect(setup.matches.at(-1)).toBe('[[n')
   })
 
@@ -248,6 +254,7 @@ describe('autocomplete dismissal', () => {
     await userEvent.keyboard('x ')
     await pressWikilinkOpen()
     await userEvent.keyboard('a')
+    setup.fixture.view.flush()
     setup.fixture.editor.commands.selectText(1)
     setup.fixture.view.flush()
     expect(setup.onLeave).toHaveBeenCalledTimes(1)

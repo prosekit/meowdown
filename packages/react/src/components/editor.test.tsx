@@ -7,7 +7,6 @@ import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
-import type { Wordgard } from 'wordgard/editor'
 
 import { ATOM_VIEW_CONTENT_CLASS, CONTENT_CLASS } from '../class-names.ts'
 import { useEditor } from '../hooks/use-editor.tsx'
@@ -19,14 +18,6 @@ import { MarkdownEditor } from './editor.tsx'
 import type { EditorHandle } from './types.ts'
 
 const pmRoot = page.locate('.ProseMirror')
-
-function pasteText(view: Wordgard, text: string): void {
-  const clipboardData = new DataTransfer()
-  clipboardData.setData('text/plain', text)
-  view.contentDOM.dispatchEvent(
-    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
-  )
-}
 
 // Renders only when it sits inside the editor's context; `useEditor`
 // throws otherwise.
@@ -306,7 +297,7 @@ describe('MarkdownEditor', () => {
     await pmRoot.click()
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
-    pasteText(view, 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
+    view.paste('', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ')
     await expect
       .element(pmRoot.getByTestId('youtube-video-embed'))
       .toMatchTextContent('Big Buck Bunny')
@@ -321,7 +312,7 @@ describe('MarkdownEditor', () => {
     await pmRoot.click()
     const view = ref.current?.getEditor()?.view
     if (!view) throw new Error('editor not mounted')
-    pasteText(view, url)
+    view.paste('', url)
     await expect.element(screen.getByText(url)).toBeInTheDocument()
     await expect.element(pmRoot.getByTestId('youtube-video-embed')).not.toBeInTheDocument()
   })

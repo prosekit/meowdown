@@ -581,9 +581,9 @@ describe('a selection that crosses the edge of a table', () => {
   })
 
   it('a paste after a drag into the table keeps the rows and columns', async () => {
+    await writeClipboard({ 'text/plain': 'zz' })
     using fixture = setupMarkdown()
     await drag(fixture, ['top', 1], ['b2', 1])
-    await writeClipboard({ 'text/plain': 'zz' })
     await userEvent.paste()
     await userEvent.keyboard('X')
     expect(getMarkdown(fixture)).toBe(

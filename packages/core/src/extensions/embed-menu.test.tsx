@@ -42,6 +42,8 @@ describe('defineEmbedMenuHandler', () => {
     fixture.view.focus()
     const { from } = fixture.state.selection
     const button = videoEmbed.getByRole('button', { name: 'More' })
+    // The button takes the pointer only while the card is hovered.
+    await userEvent.hover(videoEmbed)
     await userEvent.click(button)
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'youtube-video', src: VIDEO_URL, from: 3 }),

@@ -76,10 +76,10 @@ describe('virtual caret rendering', () => {
 
   it('follows the selection horizontally', async () => {
     using fixture = setupMode('hide', '<a>hello world')
-    void fixture
     await expect.element(caret).toBeVisible()
     const start = new DOMMatrixReadOnly(getCaretElement().style.transform).e
     await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
+    fixture.view.flush()
     await expect.element(caret).toBeVisible()
     const moved = new DOMMatrixReadOnly(getCaretElement().style.transform).e
     expect(moved).toBeGreaterThan(start)
@@ -107,6 +107,7 @@ describe('virtual caret rendering', () => {
     const top1 = getCaretElement().getBoundingClientRect().top
 
     await userEvent.keyboard('{Enter}')
+    fixture.view.flush()
     await expect.element(caret).toBeVisible()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
       "
@@ -118,6 +119,7 @@ describe('virtual caret rendering', () => {
     const top2 = getCaretElement().getBoundingClientRect().top
 
     await userEvent.keyboard('a')
+    fixture.view.flush()
     await expect.element(caret).toBeVisible()
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
       "

@@ -1,5 +1,6 @@
 import { writeClipboard } from '@meowdown/vitest/clipboard'
-import { dropFiles } from '@meowdown/vitest/file-events'
+import { dropFiles, pasteFiles } from '@meowdown/vitest/file-events'
+import { isSafari } from '@meowdown/vitest/helpers'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { GardSelection } from 'wordgard/state'
@@ -25,6 +26,21 @@ async function createPNG(): Promise<Blob> {
   return await canvas.convertToBlob({ type: 'image/png' })
 }
 
+/**
+ * Put an image on the clipboard and return a function that pastes it. WebKit
+ * can reject a clipboard write without a user gesture, so there the paste event
+ * is synthetic.
+ */
+async function copyPNG(fixture: Fixture): Promise<() => Promise<void>> {
+  const blob = await createPNG()
+  if (isSafari()) {
+    const file = new File([blob], 'image.png', { type: 'image/png' })
+    return () => Promise.resolve(pasteFiles(fixture.view, [file]))
+  }
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+  return () => userEvent.paste()
+}
+
 describe('read-only editor', () => {
   it('ignores Shift-Enter', async () => {
     using fixture = setupReadOnly('one')
@@ -42,8 +58,15 @@ describe('read-only editor', () => {
     using fixture = setupReadOnly('- one\n- two')
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('{Tab}')
-    await userEvent.keyboard('{Backspace}')
     await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+    expect(docToMarkdown(fixture.doc)).toBe('- one\n- two\n')
+  })
+
+  // TODO: outside editable content, Backspace goes back in the history in
+  // Playwright's WebKit, which closes the page of the test runner.
+  it.skipIf(isSafari())('ignores Backspace in a list', async () => {
+    using fixture = setupReadOnly('- one\n- two')
+    await userEvent.keyboard('{Backspace}')
     expect(docToMarkdown(fixture.doc)).toBe('- one\n- two\n')
   })
 
@@ -65,16 +88,16 @@ describe('read-only editor', () => {
   it('neither saves nor inserts a pasted file', async () => {
     const onFilePaste = vi.fn(() => 'saved://a.png')
     using fixture = setupReadOnly('one', { onFilePaste })
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await createPNG() })])
+    const paste = await copyPNG(fixture)
     fixture.view.focus()
-    await userEvent.paste()
+    await paste()
     expect(onFilePaste).not.toHaveBeenCalled()
     expect(docToMarkdown(fixture.doc)).toBe('one\n')
 
     updateEditorConfig(fixture.editor, { readOnly: false })
     fixture.editor.focus()
     expect(fixture.editor.focused).toBe(true)
-    await userEvent.paste()
+    await paste()
     await vi.waitFor(() => expect(onFilePaste).toHaveBeenCalledTimes(1))
   })
 })

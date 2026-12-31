@@ -92,6 +92,7 @@ export function setupFixture({
     },
 
     get htmlSnapshot() {
+      editor.view.flush()
       return formatHTML(editor.view.contentDOM.innerHTML)
     },
 
