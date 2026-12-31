@@ -1,4 +1,4 @@
-import { NodeSelection } from '@prosekit/pm/state'
+import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
@@ -737,5 +737,107 @@ describe('keymap', () => {
 
       """
     `)
+  })
+})
+
+describe('selections that cross blocks', () => {
+  it('Backspace on a selection from a list item to a paragraph deletes the text of both', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('fi<a>rst')),
+        n.paragraph('second'),
+        n.paragraph('thi<b>rd'),
+      ),
+    )
+    fixture.view.focus()
+
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe('- fird\n')
+    expect(fixture.selectionSnapshot).toBe('fi┃rd')
+  })
+
+  it('Backspace on a selection across two items keeps the nested items of the last one', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('o<a>ne')),
+        n.list(
+          { kind: 'bullet' },
+          n.paragraph('t<b>wo'),
+          n.list({ kind: 'bullet' }, n.paragraph('child')),
+        ),
+      ),
+    )
+    fixture.view.focus()
+
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe('- owo\n  - child\n')
+  })
+
+  it('Tab keeps a backward selection backward', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('one')),
+        n.list({ kind: 'bullet' }, n.paragraph('t<a>w<b>o')),
+      ),
+    )
+    fixture.view.focus()
+    const { from, to } = fixture.state.selection
+    fixture.view.dispatch(
+      fixture.state.tr.setSelection(TextSelection.create(fixture.doc, to, from)),
+    )
+
+    await userEvent.keyboard('{Tab}')
+    expect(docToMarkdown(fixture.doc)).toBe('- one\n  - two\n')
+    const { anchor, head } = fixture.state.selection
+    expect(anchor - head).toBe(1)
+  })
+})
+
+describe('arrow keys around a collapsed item', () => {
+  function setupCollapsed(first: string, last: string) {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list(
+          { kind: 'bullet', collapsed: true },
+          n.paragraph(first),
+          n.list({ kind: 'bullet' }, n.paragraph('hidden')),
+        ),
+        n.list({ kind: 'bullet' }, n.paragraph(last)),
+      ),
+    )
+    fixture.view.focus()
+    return fixture
+  }
+
+  it('ArrowRight at the end of a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one<a>', 'one')
+    await userEvent.keyboard('{ArrowRight}')
+    expect(fixture.selectionSnapshot).toBe('\none\nhidden\n┃one\n')
+  })
+
+  it('ArrowLeft after a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one', '<a>one')
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(fixture.selectionSnapshot).toBe('\none┃\nhidden\none\n')
+  })
+
+  it('ArrowDown from a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one<a>', 'one')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(fixture.selectionSnapshot).toBe('\none\nhidden\none┃\n')
+  })
+
+  it('ArrowUp after a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one', 'one<a>')
+    await userEvent.keyboard('{ArrowUp}')
+    expect(fixture.selectionSnapshot).toBe('\none┃\nhidden\none\n')
   })
 })
