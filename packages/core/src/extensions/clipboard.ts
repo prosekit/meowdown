@@ -353,6 +353,27 @@ function findDropPosition(doc: Plot.Doc, position: number, slice: OpenSlice): nu
   return position
 }
 
+/**
+ * The caret after pasted content that ends at `end`. When no textblock follows
+ * the content, the caret goes to the end of its last textblock.
+ */
+function createPasteSelection(
+  context: GardSelection.Context,
+  end: number,
+  bias: -1 | 1,
+): GardSelection {
+  const selection = GardSelection.near(context, end, -1, bias)
+  if (context.doc.resolve(selection.head).parent.node.inlineContent) return selection
+  let position = end
+  let node = context.doc.resolve(end).nodeBefore
+  while (node?.isPlot) {
+    position--
+    if (node.isTextblock) return GardSelection.cursor(position)
+    node = node.content.at(-1) ?? null
+  }
+  return selection
+}
+
 const pasteContent = /* @__PURE__ */ Wordgard.pasteHandler.of((wg, _event, parsed) => {
   const { doc, selection } = wg.state
   const slice = fromWordgardSlice(parsed)
@@ -364,7 +385,7 @@ const pasteContent = /* @__PURE__ */ Wordgard.pasteHandler.of((wg, _event, parse
       changes.iterChangedRanges((_fromA, _toA, _fromB, toB) => {
         end ??= toB
       })
-      return end == null ? null : GardSelection.near(context, end, -1, bias)
+      return end == null ? null : createPasteSelection(context, end, bias)
     },
     userEvent: 'input.paste',
     scrollIntoView: true,
