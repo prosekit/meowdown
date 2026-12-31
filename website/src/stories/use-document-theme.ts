@@ -19,7 +19,6 @@ function subscribeDocumentTheme(onChange: VoidFunction) {
   return () => observer.disconnect()
 }
 
-// Astrobook's theme toggle fires no event. It writes `data-theme` on <html>.
 export function useDocumentTheme(): DocumentTheme {
   return useSyncExternalStore(subscribeDocumentTheme, getDocumentTheme, getServerTheme)
 }
