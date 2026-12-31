@@ -165,7 +165,10 @@ export {
   type ReferenceDefinitionIndex,
   type ReferenceDefinitions,
 } from './extensions/reference-links.ts'
-export { getMarkBuilders, type TypedMarkBuilders } from './extensions/schema.ts'
+export {
+  getMarkBuilders,
+  type MarkBuilders as TypedMarkBuilders,
+} from './extensions/inline-mark.ts'
 export { defineSubstitution } from './extensions/substitution.ts'
 export {
   getTableColumnAlign,
