@@ -1,4 +1,5 @@
 import {
+  ATOM_VIEW_LEAD_CLASS,
   collectReferenceDefinitions,
   defaultResolveImageUrl,
   defaultResolveXPost,
@@ -7,7 +8,10 @@ import {
   getCodeTokens,
   getFileKind,
   getMarkBuilders,
+  getMarkWrapper,
+  getNodeBuilders,
   inlineTextToMarkChunksWithContext,
+  isMarkOfType,
   isModEvent,
   isNodeOfType,
   isReferenceDefinitionNode,
@@ -21,6 +25,7 @@ import {
   type FileLinkResolver,
   type ImageClickHandler,
   type ImageUrlResolver,
+  type InlineMark,
   type LinkClickHandler,
   type ListMarker,
   type MarkChunk,
@@ -32,7 +37,6 @@ import {
   type MdMathAttrs,
   type MdWikilinkAttrs,
   type MeowdownListAttrs,
-  type NodeName,
   type XPostResolver,
   type YouTubeVideoResolver,
   type ReferenceDefinitions,
@@ -45,8 +49,6 @@ import {
 import { registerXPost, X_POST_MEDIA_CLICK } from '@meowdown/embed/x'
 import { registerYouTubeVideo, YOUTUBE_VIDEO_CLICK } from '@meowdown/embed/youtube'
 import { matchEmbed, type EmbedKind } from '@meowdown/markdown'
-import type { DOMOutputSpec } from '@prosekit/pm/model'
-import { Mark, type Node as ProseMirrorNode } from '@prosekit/pm/model'
 import { clsx } from 'clsx/lite'
 import {
   cloneElement,
@@ -59,30 +61,36 @@ import {
   useMemo,
   useRef,
   useState,
+  type DOMAttributes,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
 } from 'react'
+import type { Elt, Node as DocNode, Plot } from 'wordgard/doc'
 
 import {
   ATOM_VIEW_CLASS,
   ATOM_VIEW_CONTENT_CLASS,
   ATOM_VIEW_PREVIEW_CLASS,
   CONTENT_CLASS,
+  FILE_MARK_CLASS,
   FILE_VIEW_CLASS,
   FILE_VIEW_CONTENT_CLASS,
   FILE_VIEW_ICON_CLASS,
   FILE_VIEW_NAME_CLASS,
   FILE_VIEW_PREVIEW_CLASS,
   FILE_VIEW_SIZE_CLASS,
+  IMAGE_MARK_CLASS,
   IMAGE_RESIZABLE_CLASS,
   IMAGE_VIEW_CLASS,
   IMAGE_VIEW_CONTENT_CLASS,
   IMAGE_VIEW_PREVIEW_CLASS,
   LINK_TEXT_MARK_CLASS,
+  MATH_MARK_CLASS,
   MATH_VIEW_CLASS,
   MATH_VIEW_CONTENT_CLASS,
   MATH_VIEW_PREVIEW_CLASS,
+  WIKILINK_MARK_CLASS,
   WIKILINK_VIEW_CLASS,
   WIKILINK_VIEW_CONTENT_CLASS,
   WIKILINK_VIEW_LABEL_CLASS,
@@ -94,10 +102,10 @@ import { usePele } from '../hooks/use-pele.ts'
 
 import { attributesToProps } from './attributes-to-props.ts'
 import styles from './code-block-view.module.css'
-import { normalizeDOMOutputSpec, type TypedDOMOutputSpec } from './dom-output-spec.tsx'
 import { registerViewCopy, type ViewCopyTarget } from './markdown-view-clipboard.ts'
 import { MathRender } from './math-render.tsx'
 import { MermaidRender } from './mermaid-render.tsx'
+import { getElementAttributes, getNodeElement } from './node-element.ts'
 
 /**
  * Payload for {@link TaskClickHandler}.
@@ -288,29 +296,26 @@ interface RenderContext extends BlockContext {
 }
 
 /**
- * Convert a ProseMirror `DOMOutputSpec` into a React node, substituting `content`
- * for the spec's content hole (`0`). Reused for every node/mark spec the static
- * walker does not special-case, so blocks and plain marks render off their real
- * `toDOM`, exactly as the editor serializes them.
+ * Convert an element description to a React node, with `content` in its hole
+ * (`0`). Every block renders from the shape that its node type declares, so the
+ * view has the DOM of the editor.
  */
-function outputSpecToReact(
-  spec: DOMOutputSpec | 0 | string,
+function elementToReact(
+  element: Elt | string | 0,
   content: ReactNode,
   context: RenderContext,
-): ReactElement | string | null {
+): ReactElement<DOMAttributes<Element>> | string {
   const key = context.keyCounter.value++
 
-  if (typeof spec === 'string') return spec
-  if (spec === 0) return <Fragment key={key}>{content}</Fragment>
+  if (typeof element === 'string') return element
+  if (element === 0) return <Fragment key={key}>{content}</Fragment>
 
-  const normalized = normalizeDOMOutputSpec(spec as TypedDOMOutputSpec)
-  if (!normalized) return null
+  const { tagName } = element
+  const attributes = getElementAttributes(element)
+  const reactProps = attributesToProps(attributes, tagName)
+  reactProps.key = `${key} ${JSON.stringify(attributes)}`
 
-  const [tag, attrs, rest] = normalized
-  const reactProps = { ...attributesToProps(attrs, tag) }
-  reactProps.key = `${key} ${JSON.stringify(attrs)}`
-
-  if (tag === 'input' && attrs?.['type'] === 'checkbox') {
+  if (tagName === 'input' && attributes['type'] === 'checkbox') {
     reactProps.readOnly = true
     if (!context.interactive) {
       reactProps.disabled = true
@@ -318,17 +323,48 @@ function outputSpecToReact(
     }
   }
 
-  const reactChildren = rest.map((child) => outputSpecToReact(child, content, context))
-  return createElement(tag, reactProps, ...reactChildren)
+  const reactChildren = element.children.map((child) => elementToReact(child, content, context))
+  return createElement(tagName, reactProps, ...reactChildren)
+}
+
+/**
+ * The rendered source of an atom unit, cut after its first character.
+ */
+interface AtomSource {
+  lead: ReactNode
+  content: ReactNode
+}
+
+/**
+ * The preview of an atom unit inside its hidden source, as `defineAtomView`
+ * renders it in the editor.
+ */
+function AtomView(props: {
+  viewClass: string
+  markClass: string
+  contentClass: string
+  source: AtomSource
+  children: ReactNode
+}): ReactElement {
+  const { viewClass, markClass, contentClass, source, children } = props
+  return (
+    <span className={viewClass}>
+      <span className={markClass}>
+        <span className={ATOM_VIEW_LEAD_CLASS}>{source.lead}</span>
+        {children}
+        <span className={contentClass}>{source.content}</span>
+      </span>
+    </span>
+  )
 }
 
 function WikilinkChip(props: {
   target: string
   display: string
   onWikilinkClick?: WikilinkClickHandler
-  children: ReactNode
+  source: AtomSource
 }): ReactElement {
-  const { target, display, onWikilinkClick, children } = props
+  const { target, display, onWikilinkClick, source } = props
   const handleClick = onWikilinkClick
     ? (event: MouseEvent) => {
         return onWikilinkClick({
@@ -339,7 +375,12 @@ function WikilinkChip(props: {
       }
     : undefined
   return (
-    <span className={`${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}>
+    <AtomView
+      viewClass={`${WIKILINK_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}
+      markClass={WIKILINK_MARK_CLASS}
+      contentClass={`${WIKILINK_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}
+      source={source}
+    >
       <span
         className={`${WIKILINK_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`}
         data-testid="wikilink"
@@ -350,10 +391,7 @@ function WikilinkChip(props: {
           {display || target}
         </span>
       </span>
-      <span className={`${WIKILINK_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}>
-        {children}
-      </span>
-    </span>
+    </AtomView>
   )
 }
 
@@ -511,11 +549,16 @@ function ImageView(props: {
   height: number | null
   snapshot: object | null
   context: RenderContext
-  children: ReactNode
+  source: AtomSource
 }): ReactElement {
-  const { src, alt, width, height, snapshot, context, children } = props
+  const { src, alt, width, height, snapshot, context, source } = props
   return (
-    <span className={`${IMAGE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}>
+    <AtomView
+      viewClass={`${IMAGE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}
+      markClass={IMAGE_MARK_CLASS}
+      contentClass={`${IMAGE_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}
+      source={source}
+    >
       <ImagePreview
         src={src}
         alt={alt}
@@ -529,8 +572,7 @@ function ImageView(props: {
         onImageClick={context.onImageClick}
         interactive={context.interactive}
       />
-      <span className={`${IMAGE_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}>{children}</span>
-    </span>
+    </AtomView>
   )
 }
 
@@ -538,9 +580,9 @@ function FileView(props: {
   href: string
   name: string
   context: RenderContext
-  children: ReactNode
+  source: AtomSource
 }): ReactElement {
-  const { href, name, context, children } = props
+  const { href, name, context, source } = props
   const resolveFileInfo = context.resolveFileInfo
   const [resolvedSize, setResolvedSize] = useState<{
     href: string
@@ -583,7 +625,12 @@ function FileView(props: {
       }
     : undefined
   return (
-    <span className={`${FILE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}>
+    <AtomView
+      viewClass={`${FILE_VIEW_CLASS} ${ATOM_VIEW_CLASS}`}
+      markClass={FILE_MARK_CLASS}
+      contentClass={`${FILE_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}
+      source={source}
+    >
       <span
         className={`${FILE_VIEW_PREVIEW_CLASS} ${ATOM_VIEW_PREVIEW_CLASS}`}
         data-testid="file-pill"
@@ -610,8 +657,7 @@ function FileView(props: {
           {size}
         </span>
       </span>
-      <span className={`${FILE_VIEW_CONTENT_CLASS} ${ATOM_VIEW_CONTENT_CLASS}`}>{children}</span>
-    </span>
+    </AtomView>
   )
 }
 
@@ -649,16 +695,28 @@ function CodeBlock({ code, language }: { code: string; language: string }): Reac
 }
 
 /**
- * Mirrors the editor's `MathMarkView` DOM: a KaTeX preview next to the source
+ * Mirrors the DOM of `defineMath` in the editor: a KaTeX preview next to the source
  * text, flipped by the same mode CSS (the read-only view has no caret, so the
  * preview always shows in hide/focus modes).
  */
-function MathView(props: { formula: string; children: ReactNode }): ReactElement {
-  const { formula, children } = props
+function MathView(props: { formula: string; source: AtomSource }): ReactElement {
+  const { formula, source } = props
   const katex = useKaTeX(true)
-  if (!katex) return <span>{children}</span>
+  if (!katex) {
+    return (
+      <span className={MATH_MARK_CLASS}>
+        {source.lead}
+        {source.content}
+      </span>
+    )
+  }
   return (
-    <span className={MATH_VIEW_CLASS}>
+    <AtomView
+      viewClass={MATH_VIEW_CLASS}
+      markClass={MATH_MARK_CLASS}
+      contentClass={MATH_VIEW_CONTENT_CLASS}
+      source={source}
+    >
       <MathRender
         katex={katex}
         formula={formula}
@@ -666,8 +724,7 @@ function MathView(props: { formula: string; children: ReactNode }): ReactElement
         className={MATH_VIEW_PREVIEW_CLASS}
         data-testid="math-preview"
       />
-      <span className={MATH_VIEW_CONTENT_CLASS}>{children}</span>
-    </span>
+    </AtomView>
   )
 }
 
@@ -707,26 +764,62 @@ function MermaidCodeBlock({ code }: { code: string }): ReactElement {
   )
 }
 
+interface NestedMark {
+  mark: InlineMark
+  /**
+   * The count of `mdPack` marks before this one, for `getMarkWrapper`.
+   */
+  packDepth: number
+}
+
+interface InlineRun {
+  text: string
+  /**
+   * Marks in the nesting order of the editor (outermost first).
+   */
+  marks: readonly NestedMark[]
+}
+
 /**
- * Wrap inline `children` in one mark, special-casing the view/link marks.
+ * Cut the first character off the runs of one atom unit.
  */
-function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): ReactNode {
-  const name = mark.type.name as MarkName
+function splitLead(runs: readonly InlineRun[]): [lead: InlineRun[], content: InlineRun[]] {
+  const [first, ...rest] = runs
+  const lead = { ...first, text: first.text.slice(0, 1) }
+  const tail = { ...first, text: first.text.slice(1) }
+  return [[lead], tail.text ? [tail, ...rest] : rest]
+}
+
+function renderAtomSource(
+  runs: readonly InlineRun[],
+  depth: number,
+  context: RenderContext,
+): AtomSource {
+  const [lead, content] = splitLead(runs)
+  return { lead: renderRuns(lead, depth, context), content: renderRuns(content, depth, context) }
+}
+
+/**
+ * Render the runs that share the mark at `depth` inside the element of that
+ * mark, special-casing the atom and link marks.
+ */
+function renderMark(runs: readonly InlineRun[], depth: number, context: RenderContext): ReactNode {
+  const { mark, packDepth } = runs[0].marks[depth]
+  const name: MarkName = mark.type.name
   switch (name) {
     case 'mdWikilink': {
-      const attrs = mark.attrs as MdWikilinkAttrs
+      const attrs = mark.attrs as object as MdWikilinkAttrs
       return (
         <WikilinkChip
           target={attrs.target}
           display={attrs.display}
           onWikilinkClick={context.onWikilinkClick}
-        >
-          {children}
-        </WikilinkChip>
+          source={renderAtomSource(runs, depth + 1, context)}
+        />
       )
     }
     case 'mdImage': {
-      const attrs = mark.attrs as MdImageAttrs
+      const attrs = mark.attrs as object as MdImageAttrs
       return (
         <ImageView
           src={attrs.src}
@@ -735,25 +828,30 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
           height={attrs.height}
           snapshot={attrs.snapshot}
           context={context}
-        >
-          {children}
-        </ImageView>
+          source={renderAtomSource(runs, depth + 1, context)}
+        />
       )
     }
     case 'mdFile': {
-      const attrs = mark.attrs as MdFileAttrs
+      const attrs = mark.attrs as object as MdFileAttrs
       return (
-        <FileView href={attrs.href} name={attrs.name} context={context}>
-          {children}
-        </FileView>
+        <FileView
+          href={attrs.href}
+          name={attrs.name}
+          context={context}
+          source={renderAtomSource(runs, depth + 1, context)}
+        />
       )
     }
     case 'mdMath': {
-      const attrs = mark.attrs as MdMathAttrs
-      return <MathView formula={attrs.formula}>{children}</MathView>
+      const attrs = mark.attrs as object as MdMathAttrs
+      return (
+        <MathView formula={attrs.formula} source={renderAtomSource(runs, depth + 1, context)} />
+      )
     }
     case 'mdLinkText': {
-      const attrs = mark.attrs as MdLinkTextAttrs
+      const attrs = mark.attrs as object as MdLinkTextAttrs
+      const children = renderRuns(runs, depth + 1, context)
       if (!context.interactive) return <span className={LINK_TEXT_MARK_CLASS}>{children}</span>
       const handleClick = context.onLinkClick
         ? (event: MouseEvent) => {
@@ -772,26 +870,18 @@ function wrapMark(mark: Mark, children: ReactNode, context: RenderContext): Reac
       )
     }
     default: {
-      const toDOM = mark.type.spec.toDOM
-      if (!toDOM) return children
-      return outputSpecToReact(toDOM(mark, true), children, context)
+      const { tagName, attributes } = getMarkWrapper(mark, packDepth)
+      const children = renderRuns(runs, depth + 1, context)
+      return createElement(tagName, attributesToProps(attributes, tagName), children)
     }
   }
 }
 
-interface InlineRun {
-  text: string
-  /**
-   * Marks in ProseMirror's canonical order (outermost first).
-   */
-  marks: readonly Mark[]
-}
-
 /**
  * Render a run of inline pieces, sharing a parent element across adjacent pieces
- * that have the same mark at `depth`. This mirrors ProseMirror's DOM
- * serialization, which keeps a mark element open across consecutive content (so
- * `**bold**` is one `<strong>` wrapping `**`, `bold`, `**`, not three).
+ * that have the same mark at `depth`. This mirrors the editor, which renders one
+ * element over consecutive content (so `**bold**` is one `<strong>` wrapping
+ * `**`, `bold`, `**`, not three).
  */
 function renderRuns(
   runs: readonly InlineRun[],
@@ -808,23 +898,22 @@ function renderRuns(
       index++
       continue
     }
-    const mark = run.marks[depth]
+    const { mark } = run.marks[depth]
     let end = index + 1
-    while (end < runs.length && runs[end].marks.length > depth && runs[end].marks[depth].eq(mark)) {
-      end++
-    }
-    const inner = renderRuns(runs.slice(index, end), depth + 1, context)
-    out.push(<Fragment key={key++}>{wrapMark(mark, inner, context)}</Fragment>)
+    while (end < runs.length && runs[end].marks.at(depth)?.mark.eq(mark)) end++
+    const element = renderMark(runs.slice(index, end), depth, context)
+    out.push(<Fragment key={key++}>{element}</Fragment>)
     index = end
   }
   return out
 }
 
-function parseInlineRuns(
+function parseInlineChunks(
   text: string,
-  context: BlockContext & { referenceDefinitions: ReferenceDefinitions },
-): InlineRun[] {
-  const chunks: readonly MarkChunk[] = inlineTextToMarkChunksWithContext(
+  context: BlockContext,
+  referenceDefinitions: ReferenceDefinitions,
+): MarkChunk[] {
+  return inlineTextToMarkChunksWithContext(
     getMarkBuilders(),
     text,
     {
@@ -832,35 +921,53 @@ function parseInlineRuns(
       resolveWikiEmbed: context.resolveWikiEmbed,
       resolveWikilink: context.resolveWikilink,
     },
-    { referenceDefinitions: context.referenceDefinitions },
+    { referenceDefinitions },
   )
-  // Sort each chunk's marks into ProseMirror's canonical order so the grouping
-  // and nesting match the editor.
-  return chunks.map(([from, to, marks]): InlineRun => ({
-    text: text.slice(from, to),
-    marks: Mark.setFrom(marks),
-  }))
 }
 
-function renderInline(node: ProseMirrorNode, context: RenderContext): ReactNode {
-  if (!node.textContent) return <br className="ProseMirror-trailingBreak" />
-  return renderRuns(parseInlineRuns(node.textContent, context), 0, context)
+/**
+ * Sort marks by the rank of their elements, so that the grouping and nesting
+ * match the editor.
+ */
+function sortMarks(marks: readonly InlineMark[]): NestedMark[] {
+  let packDepth = 0
+  return marks
+    .map((mark) => {
+      const nested = { mark, packDepth, rank: getMarkWrapper(mark, packDepth).rank }
+      if (isMarkOfType(mark, 'mdPack')) packDepth++
+      return nested
+    })
+    .sort((left, right) => left.rank - right.rank)
+}
+
+function renderInline(node: Plot, context: RenderContext): ReactNode {
+  const text = node.textContent()
+  if (!text) return <br />
+  const chunks = parseInlineChunks(text, context, context.referenceDefinitions)
+  const runs = chunks.map(([from, to, marks]): InlineRun => {
+    return { text: text.slice(from, to), marks: sortMarks(marks) }
+  })
+  return renderRuns(runs, 0, context)
+}
+
+function getListAttrs(node: Plot): MeowdownListAttrs {
+  return node.tag.param as MeowdownListAttrs
 }
 
 /**
  * A collapsed list renders as an expanded one
  */
-function expandCollapsedList(node: ProseMirrorNode): ProseMirrorNode {
-  const attrs = node.attrs as MeowdownListAttrs
+function expandCollapsedList(node: Plot): Plot {
+  const attrs = getListAttrs(node)
   if (!attrs.collapsed) return node
-  return node.type.create({ ...attrs, collapsed: false }, node.content, node.marks)
+  return getNodeBuilders().list({ ...attrs, collapsed: false }, ...node.content)
 }
 
 function createTaskClickHandler(
-  node: ProseMirrorNode,
+  node: Plot,
   context: RenderContext,
 ): ((event: MouseEvent) => void) | undefined {
-  const attrs = node.attrs as MeowdownListAttrs
+  const attrs = getListAttrs(node)
   const { onTaskClick } = context
   if (attrs.kind !== 'task' || !onTaskClick) return undefined
 
@@ -868,98 +975,68 @@ function createTaskClickHandler(
   const checked = attrs.checked === true
   const marker = attrs.marker ?? null
   // TODO: the rule to get the text is a bit weird. Re-visit this later.
-  const text = node.firstChild?.isTextblock
-    ? (node.firstChild.textContent.split('\n', 1)[0] ?? '')
-    : ''
+  const first = node.firstChild
+  const text =
+    first?.isPlot && first.isTextblock ? (first.textContent().split('\n', 1)[0] ?? '') : ''
   return (event) => {
     event.preventDefault()
     onTaskClick({ index, checked, marker, text, event: event.nativeEvent })
   }
 }
 
-function renderCodeBlock(node: ProseMirrorNode, key: number): ReactNode {
-  const attrs = node.attrs as CodeBlockAttrs
+function renderCodeBlock(node: Plot, key: number): ReactNode {
+  const attrs = node.tag.param as CodeBlockAttrs
+  const code = node.textContent()
   const language: string = typeof attrs.language === 'string' ? attrs.language : ''
   if (language === 'math') {
-    return <MathCodeBlock key={key} code={node.textContent} />
+    return <MathCodeBlock key={key} code={code} />
   }
   if (language === 'mermaid') {
-    return <MermaidCodeBlock key={key} code={node.textContent} />
+    return <MermaidCodeBlock key={key} code={code} />
   }
-  return <CodeBlock key={key} code={node.textContent} language={language} />
+  return <CodeBlock key={key} code={code} language={language} />
 }
 
 function renderBlock(
-  node: ProseMirrorNode,
+  node: DocNode,
   context: RenderContext,
-  parent: ProseMirrorNode | null,
+  parent: Plot | null,
   index: number,
 ): ReactNode {
+  if (!node.isPlot) return elementToReact(getNodeElement(node), undefined, context)
   if (!context.singleParagraph && isReferenceDefinitionNode(node, parent, index)) return null
-
-  const key = context.keyCounter.value++
-  const typeName = node.type.name as NodeName
-
-  let handleTaskClick: ((event: MouseEvent) => void) | undefined
-
-  if (typeName === 'list') {
-    if (context.expandCollapsed) {
-      node = expandCollapsedList(node)
-    }
-    handleTaskClick = createTaskClickHandler(node, context)
-  }
-
-  if (typeName === 'codeBlock') {
-    return renderCodeBlock(node, key)
-  }
-
-  const toDOM = node.type.spec.toDOM
+  if (isNodeOfType(node, 'codeBlock')) return renderCodeBlock(node, context.keyCounter.value++)
   if (node.isTextblock) {
-    const inline = renderInline(node, context)
-    return toDOM ? (
-      outputSpecToReact(toDOM(node), inline, context)
-    ) : (
-      <Fragment key={key}>{inline}</Fragment>
-    )
+    return elementToReact(getNodeElement(node), renderInline(node, context), context)
   }
 
-  const children: ReactNode[] = node.content.content.map((child, childIndex) => {
-    return renderBlock(child, context, node, childIndex)
+  const isList = isNodeOfType(node, 'list')
+  const plot = isList && context.expandCollapsed ? expandCollapsedList(node) : node
+  // Before the children, so that a parent task has a lower index.
+  const handleTaskClick = isList ? createTaskClickHandler(plot, context) : undefined
+  const children: ReactNode[] = plot.content.map((child, childIndex) => {
+    return renderBlock(child, context, plot, childIndex)
   })
-
-  const reactNode = toDOM ? (
-    outputSpecToReact(toDOM(node), children, context)
-  ) : (
-    <Fragment key={key}>{children}</Fragment>
-  )
-
-  if (
-    typeName === 'list' &&
-    handleTaskClick &&
-    typeof reactNode !== 'string' &&
-    reactNode != null
-  ) {
+  const reactNode = elementToReact(getNodeElement(plot), children, context)
+  if (handleTaskClick && typeof reactNode !== 'string') {
     // eslint-disable-next-line @eslint-react/no-clone-element
     return cloneElement(reactNode, { onClick: handleTaskClick })
   }
-
   return reactNode
 }
 
-function isTaskList(node: ProseMirrorNode): boolean {
-  return isNodeOfType(node, 'list') && (node.attrs as MeowdownListAttrs).kind === 'task'
+function isTaskList(node: DocNode): boolean {
+  return node.isPlot && isNodeOfType(node, 'list') && getListAttrs(node).kind === 'task'
 }
 
 /**
  * Checkboxes a block renders, in the same pre-order `renderBlock` walks, so a
  * block's first checkbox index is the sum over the blocks before it.
  */
-function countTaskItems(node: ProseMirrorNode): number {
+function countTaskItems(node: DocNode): number {
+  if (!node.isPlot || node.isTextblock) return 0
   let count = isTaskList(node) ? 1 : 0
-  node.descendants((child) => {
-    if (isTaskList(child)) count++
-    return true
-  })
+  for (const child of node.content) count += countTaskItems(child)
   return count
 }
 
@@ -976,17 +1053,17 @@ function definitionsSignature(definitions: ReferenceDefinitions): string {
 }
 
 interface Block {
-  node: ProseMirrorNode
+  node: DocNode
   /**
    * Checkboxes rendered by the blocks before this one.
    */
   taskBase: number
 }
 
-function splitBlocks(doc: ProseMirrorNode): Block[] {
+function splitBlocks(doc: Plot): Block[] {
   const blocks: Block[] = []
   let taskBase = 0
-  for (const node of doc.content.content) {
+  for (const node of doc.content) {
     blocks.push({ node, taskBase })
     taskBase += countTaskItems(node)
   }
@@ -994,7 +1071,7 @@ function splitBlocks(doc: ProseMirrorNode): Block[] {
 }
 
 interface MarkdownBlockProps {
-  node: ProseMirrorNode
+  node: DocNode
   taskBase: number
   context: BlockContext
   referenceDefinitions: ReferenceDefinitions
@@ -1034,7 +1111,7 @@ const MarkdownBlock = memo(
 /**
  * Render Markdown to a read-only React tree that looks exactly like the editor
  * in `hide` mark mode: inline marks, wikilink chips, images, tweet/YouTube
- * embeds, and syntax-highlighted code. No editor, no ProseMirror view; just a
+ * embeds, and syntax-highlighted code. No editor view; just a
  * walk over `markdownToDoc`'s document reusing meowdown's own parse, mark logic,
  * and CSS (the root carries `ProseMirror` + `data-mark-mode` so the existing
  * stylesheet applies). Requires a DOM environment.
@@ -1106,7 +1183,7 @@ export function MarkdownView({
     ],
   )
 
-  const { doc, blocks, referenceDefinitions, definitionsKey } = useMemo(() => {
+  const { blocks, referenceDefinitions, definitionsKey } = useMemo(() => {
     const doc = singleParagraph
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter })
@@ -1117,7 +1194,6 @@ export function MarkdownView({
       ? new Map([...suppliedDefinitions, ...localDefinitions])
       : localDefinitions
     return {
-      doc,
       blocks: splitBlocks(doc),
       referenceDefinitions,
       definitionsKey: definitionsSignature(referenceDefinitions),
@@ -1127,22 +1203,17 @@ export function MarkdownView({
   // The cards' events bubble, so one listener each on the root covers every card.
   const handleXPostMediaClick = interactive ? onXPostMediaClick : undefined
   const handleYouTubeVideoClick = interactive ? onYouTubeVideoClick : undefined
-  const copyTargetRef = useRef<ViewCopyTarget>({
-    schema: doc.type.schema,
-    markMode,
-    parseInline: (text) => (text ? [doc.type.schema.text(text)] : []),
-  })
-  useLayoutEffect(() => {
-    copyTargetRef.current = {
-      schema: doc.type.schema,
+  const copyTarget = useMemo<ViewCopyTarget>(
+    () => ({
       markMode,
-      parseInline: (text) => {
-        return parseInlineRuns(text, { ...context, referenceDefinitions }).map((run) => {
-          return doc.type.schema.text(run.text, run.marks)
-        })
-      },
-    }
-  }, [doc, markMode, context, referenceDefinitions])
+      parseInline: (text) => parseInlineChunks(text, context, referenceDefinitions),
+    }),
+    [markMode, context, referenceDefinitions],
+  )
+  const copyTargetRef = useRef(copyTarget)
+  useLayoutEffect(() => {
+    copyTargetRef.current = copyTarget
+  }, [copyTarget])
 
   const rootRef = useCallback(
     (root: HTMLDivElement) => {

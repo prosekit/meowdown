@@ -731,7 +731,7 @@ describe('MarkdownView block memoization', () => {
 })
 
 // Strip editor-only attributes and sort the rest, so two DOM subtrees compare
-// equal regardless of attribute order or ProseMirror's editing affordances.
+// equal regardless of attribute order or the editor's editing affordances.
 function canonicalize(root: Element): string {
   const SKIP = new Set([
     'contenteditable',
@@ -743,6 +743,8 @@ function canonicalize(root: Element): string {
     'writingsuggestions',
     'tabindex',
     'readonly',
+    // Keeps two adjacent units apart in Wordgard's DOM.
+    'data-slot',
   ])
   const walk = (node: ChildNode): string => {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''

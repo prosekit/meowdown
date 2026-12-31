@@ -1,24 +1,37 @@
-import { isNodeOfType, serializeClipboardSlice, type MarkMode } from '@meowdown/core'
-import { getNodeType } from '@prosekit/core'
-import { DOMParser, Fragment, Slice, type ProseMirrorNode, type Schema } from '@prosekit/pm/model'
+import {
+  getMarkBuilders,
+  getNodeBuilders,
+  isNodeOfType,
+  parseClipboardDOM,
+  serializeClipboardSlice,
+  type InlineMark,
+  type MarkChunk,
+  type MarkedSlice,
+  type MarkMode,
+} from '@meowdown/core'
+import type { Node as DocNode, Plot } from 'wordgard/doc'
 
 import {
   ATOM_VIEW_CLASS,
   ATOM_VIEW_PREVIEW_CLASS,
+  LINK_TITLE_MARK_CLASS,
+  LINK_URI_MARK_CLASS,
   MATH_VIEW_CLASS,
   MATH_VIEW_PREVIEW_CLASS,
+  SYNTAX_MARK_CLASS,
 } from '../class-names.ts'
 
 const PREVIEW_SELECTOR = `.${ATOM_VIEW_PREVIEW_CLASS}, .${MATH_VIEW_PREVIEW_CLASS}`
 const ATOM_SELECTOR = `.${ATOM_VIEW_CLASS}, .${MATH_VIEW_CLASS}, [data-code]`
 const EDITABLE_SELECTOR = '.ProseMirror, [contenteditable]:not([contenteditable=false])'
 const REPLACED_SELECTOR = 'img, video, canvas, svg, br, hr, input, textarea'
+const TEXTBLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, td, th'
+const SYNTAX_SELECTOR = `.${SYNTAX_MARK_CLASS}, .${LINK_URI_MARK_CLASS}, .${LINK_TITLE_MARK_CLASS}`
 const INLINE_ANCESTOR_TAGS = new Set(['STRONG', 'EM', 'DEL', 'MARK', 'A', 'CODE'])
 
 export interface ViewCopyTarget {
-  schema: Schema
   markMode: MarkMode
-  parseInline: (text: string) => ProseMirrorNode[]
+  parseInline: (text: string) => readonly MarkChunk[]
 }
 
 const documentTargets = new WeakMap<Document, Map<HTMLElement, { current: ViewCopyTarget }>>()
@@ -60,13 +73,13 @@ function snapAtomBoundaries(root: HTMLElement, range: Range): void {
       range.setStartAfter(startAtom)
     } else {
       range.setStartBefore(startAtom)
-      const block = findEnclosing(startAtom, 'p, h1, h2, h3, h4, h5, h6', root)
+      const block = findEnclosing(startAtom, TEXTBLOCK_SELECTOR, root)
       if (block) {
         const before = range.cloneRange()
         before.setStart(block, 0)
         before.setEnd(range.startContainer, range.startOffset)
         const fragment = before.cloneContents()
-        for (const mark of fragment.querySelectorAll('.md-mark')) mark.remove()
+        for (const mark of fragment.querySelectorAll(`.${SYNTAX_MARK_CLASS}`)) mark.remove()
         if (fragment.textContent?.length === 0 && !fragment.querySelector(REPLACED_SELECTOR)) {
           range.setStart(block, 0)
         }
@@ -94,22 +107,94 @@ function coversEntireRoot(root: HTMLElement, range: Range): boolean {
   return !hasCopyableContent(after)
 }
 
-function attachInlineMarks(
-  fragment: Fragment,
-  parseInline: (text: string) => ProseMirrorNode[],
-): Fragment {
-  return Fragment.from(
-    fragment.content.map((node) => {
-      if (node.isTextblock) {
-        if (node.type.spec.code || !node.textContent) return node
-        const parsed = parseInline(node.textContent)
-        const hasParsedMarks = parsed.some((child) => child.marks.length > 0)
-        const hasExistingMarks = node.content.content.some((child) => child.marks.length > 0)
-        return hasParsedMarks || !hasExistingMarks ? node.copy(Fragment.from(parsed)) : node
+function getElementMark(element: Element): InlineMark | undefined {
+  const marks = getMarkBuilders()
+  if (element.matches(SYNTAX_SELECTOR)) return marks.mdMark.create()
+  switch (element.tagName) {
+    case 'STRONG':
+      return marks.mdStrong.create()
+    case 'EM':
+      return marks.mdEm.create()
+    case 'DEL':
+      return marks.mdDel.create()
+    case 'MARK':
+      return marks.mdHighlight.create()
+    case 'CODE':
+      return marks.mdCode.create()
+    case 'A':
+      return marks.mdLinkText.create({ href: element.getAttribute('href') ?? '' })
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Read the marks from the rendered elements. The offsets count from the start of
+ * the text of `wrap`.
+ */
+function readElementChunks(wrap: HTMLElement): MarkChunk[] {
+  const chunks: MarkChunk[] = []
+  let offset = 0
+  const visit = (parent: Node, marks: readonly InlineMark[]): void => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const end = offset + (child.nodeValue ?? '').length
+        if (end > offset) chunks.push([offset, end, marks])
+        offset = end
+      } else if (child instanceof Element) {
+        const mark = getElementMark(child)
+        visit(child, mark ? [...marks, mark] : marks)
       }
-      return node.childCount > 0 ? node.copy(attachInlineMarks(node.content, parseInline)) : node
-    }),
-  )
+    }
+  }
+  visit(wrap, [])
+  return chunks
+}
+
+function clipChunks(chunks: readonly MarkChunk[], from: number, to: number): MarkChunk[] {
+  return chunks
+    .filter(([start, end]) => start < to && end > from)
+    .map(([start, end, marks]) => [Math.max(start, from) - from, Math.min(end, to) - from, marks])
+}
+
+function hasMarks(chunks: readonly MarkChunk[]): boolean {
+  return chunks.some(([, , marks]) => marks.length > 0)
+}
+
+/**
+ * Find the marks of every textblock that was parsed from `wrap`. A selection can
+ * cut the syntax off a unit (`onder` in `**wonderful**`). The rendered elements
+ * then give the marks, because the text does not.
+ */
+function collectChunks(
+  content: readonly DocNode[],
+  wrap: HTMLElement,
+  parseInline: ViewCopyTarget['parseInline'],
+): Map<Plot, readonly MarkChunk[]> {
+  const elementChunks = readElementChunks(wrap)
+  const result = new Map<Plot, readonly MarkChunk[]>()
+  let offset = 0
+  const visit = (node: DocNode): void => {
+    if (!node.isPlot) return
+    if (!node.isTextblock) {
+      for (const child of node.content) visit(child)
+      return
+    }
+    const text = node.textContent()
+    const from = offset
+    offset += text.length
+    if (!text || isNodeOfType(node, 'codeBlock')) return
+    const parsed = parseInline(text)
+    result.set(node, hasMarks(parsed) ? parsed : clipChunks(elementChunks, from, offset))
+  }
+  for (const node of content) visit(node)
+  return result
+}
+
+function getOpenDepth(content: readonly DocNode[], side: 'start' | 'end'): number {
+  const node = content.at(side === 'start' ? 0 : -1)
+  if (!node?.isPlot) return 0
+  return node.isTextblock ? 1 : 1 + getOpenDepth(node.content, side)
 }
 
 function clampRangeToRoot(
@@ -150,7 +235,8 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
   const wrap = doc.createElement('div')
   wrap.append(range.cloneContents())
   for (const preview of wrap.querySelectorAll(PREVIEW_SELECTOR)) preview.remove()
-  for (const trailing of wrap.querySelectorAll('br.ProseMirror-trailingBreak')) trailing.remove()
+  // A line break in the text is a `\n`, so every `<br>` fills an empty textblock.
+  for (const filler of wrap.querySelectorAll('br')) filler.remove()
   for (const rendered of wrap.querySelectorAll('[data-code]')) {
     const pre = doc.createElement('pre')
     pre.setAttribute('data-code-block', '')
@@ -162,7 +248,7 @@ function cloneCleanedDOM(root: HTMLElement, range: Range): HTMLDivElement {
     rendered.replaceWith(pre)
   }
   const isSingleTextblock =
-    findEnclosing(range.commonAncestorContainer, 'p, h1, h2, h3, h4, h5, h6, pre', root) != null
+    findEnclosing(range.commonAncestorContainer, `${TEXTBLOCK_SELECTOR}, pre`, root) != null
   let ancestor: Node | null = range.commonAncestorContainer
   while (ancestor && ancestor !== root) {
     if (
@@ -184,42 +270,32 @@ function parseRangeToSlice(
   root: HTMLElement,
   range: Range,
   target: ViewCopyTarget,
-): Slice | undefined {
+): MarkedSlice | undefined {
   const result = clampRangeToRoot(root, range)
   if (!result) return undefined
   const { range: clamped, coversAll } = result
   const wrap = cloneCleanedDOM(root, clamped)
-  const parsed = DOMParser.fromSchema(target.schema).parseSlice(wrap, {
-    preserveWhitespace: 'full',
-  })
-  if (parsed.content.childCount === 0) return undefined
 
-  let content = parsed.content
-  let openStart = parsed.openStart
-  let openEnd = parsed.openEnd
   const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
-  if (content.firstChild?.isInline) {
-    if (codePre) {
-      const codeBlock = getNodeType(target.schema, 'codeBlock')
-      const language = codePre.getAttribute('data-language') ?? ''
-      content = Fragment.from(codeBlock.create({ language }, content))
-    } else {
-      const paragraph = getNodeType(target.schema, 'paragraph')
-      content = Fragment.from(paragraph.create(undefined, content))
-    }
-    openStart = 1
-    openEnd = 1
+  if (codePre) {
+    const code = wrap.textContent
+    if (!code) return undefined
+    const language = codePre.getAttribute('data-language') ?? ''
+    const codeBlock = getNodeBuilders().codeBlock({ language }, code)
+    return { content: [codeBlock], openStart: 1, openEnd: 1, getChunks: () => [] }
   }
 
-  if (!codePre) content = attachInlineMarks(content, target.parseInline)
-
-  const isSingleParagraph = content.childCount === 1 && isNodeOfType(content.child(0), 'paragraph')
-  if (!isSingleParagraph && coversAll) {
-    return new Slice(content, 0, 0)
+  const content = parseClipboardDOM(wrap)
+  if (content.length === 0) return undefined
+  const chunks = collectChunks(content, wrap, target.parseInline)
+  const isSingleParagraph = content.length === 1 && isNodeOfType(content[0], 'paragraph')
+  const isClosed = coversAll && !isSingleParagraph
+  return {
+    content,
+    openStart: isClosed ? 0 : getOpenDepth(content, 'start'),
+    openEnd: isClosed ? 0 : getOpenDepth(content, 'end'),
+    getChunks: (textblock) => chunks.get(textblock) ?? [],
   }
-  if (content.firstChild?.isTextblock) openStart = Math.max(openStart, 1)
-  if (content.lastChild?.isTextblock) openEnd = Math.max(openEnd, 1)
-  return new Slice(content, openStart, openEnd)
 }
 
 function handleDocumentCopy(event: ClipboardEvent): void {
@@ -235,11 +311,7 @@ function handleDocumentCopy(event: ClipboardEvent): void {
     if (!isOwnRange(root, range)) continue
     const slice = parseRangeToSlice(root, range, targetRef.current)
     if (slice == null) return
-    const { text, html } = serializeClipboardSlice(
-      targetRef.current.schema,
-      slice,
-      targetRef.current.markMode,
-    )
+    const { text, html } = serializeClipboardSlice(slice, targetRef.current.markMode)
     event.clipboardData.setData('text/plain', text)
     event.clipboardData.setData('text/html', html)
     event.preventDefault()
