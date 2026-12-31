@@ -5,3 +5,9 @@
   background: var(--meowdown-accent);
   transition: all 150ms;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .DropIndicator {
+    transition: none;
+  }
+}

@@ -7,20 +7,26 @@ import {
   type DragBlock,
   GardSelection,
 } from '@meowdown/core/wordgard'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 
 import { useEditor, useExtension } from '../hooks/wordgard.ts'
 
 import styles from './block-handle.module.css'
 import { Icon } from './icon.tsx'
+import { useHandlePosition } from './use-handle-position.ts'
 
 const gutter = Wordgard.theme({ 'wg-content': { paddingInline: 'var(--meowdown-gutter, 3.5rem)' } })
 
 export function BlockHandle() {
   const editor = useEditor()
-  const [block, setBlock] = useState<DragBlock & { top: number; left: number }>()
+  const {
+    ref: handleRef,
+    position: block,
+    show: setBlock,
+    hide: hideBlock,
+    visible,
+  } = useHandlePosition<DragBlock & { top: number; left: number }>()
   const [dragging, setDragging] = useState(false)
-  const handleRef = useRef<HTMLDivElement>(null)
   const extension = useMemo(
     () => [
       gutter,
@@ -30,10 +36,10 @@ export function BlockHandle() {
           (!current.state.selection.empty &&
             !(current.state.selection instanceof GardSelection.Node))
         )
-          setBlock(undefined)
+          hideBlock()
       }),
     ],
-    [],
+    [hideBlock],
   )
   useExtension(extension)
   useLayoutEffect(() => {
@@ -49,22 +55,28 @@ export function BlockHandle() {
         !editor.contentDOM.contains(event.target) ||
         (!editor.state.selection.empty && !(editor.state.selection instanceof GardSelection.Node))
       ) {
-        setBlock(undefined)
+        hideBlock()
         return
       }
       const hit = getDragBlock(editor, event.target)
       if (!hit) return
       const rect = hit.dom.getBoundingClientRect()
-      const rtl = getComputedStyle(hit.dom).direction === 'rtl'
-      const left = rtl ? rect.right + 4 : rect.left - 24
+      const style = getComputedStyle(hit.dom)
+      const rtl = style.direction === 'rtl'
+      const left = Math.round(rtl ? rect.right + 6 : rect.left - 26)
+      const top = Math.floor(
+        rect.top +
+          (Math.min(rect.height, parseFloat(style.lineHeight) || rect.height) - 24) / 2 +
+          parseFloat(style.paddingTop),
+      )
       setBlock((previous) => {
-        return previous?.dom === hit.dom && previous.top === rect.top && previous.left === left
+        return previous?.dom === hit.dom && previous.top === top && previous.left === left
           ? previous
-          : { ...hit, top: rect.top, left }
+          : { ...hit, top, left }
       })
     }
     function hide() {
-      if (!dragging) setBlock(undefined)
+      if (!dragging) hideBlock()
     }
     document.addEventListener('mousemove', move)
     document.addEventListener('scroll', hide, { capture: true })
@@ -75,15 +87,20 @@ export function BlockHandle() {
       document.removeEventListener('scroll', hide, true)
       editor.dom.removeEventListener('keydown', hide, true)
     }
-  }, [editor, dragging])
+  }, [editor, dragging, handleRef, hideBlock, setBlock])
   if (!block) return null
   return (
     <div
       ref={handleRef}
       className={styles.Positioner}
-      style={{ position: 'fixed', top: block.top, left: block.left }}
+      style={{ transform: 'translate(' + block.left + 'px, ' + block.top + 'px)' }}
+      inert={!visible}
     >
-      <div className={styles.Popup} data-testid="block-handle">
+      <div
+        className={styles.Popup}
+        data-state={visible ? 'open' : 'closed'}
+        data-testid="block-handle"
+      >
         <div
           draggable
           className={styles.Draggable}
@@ -99,7 +116,7 @@ export function BlockHandle() {
           onDragEnd={(event) => {
             endBlockDrag(editor, event.dataTransfer.dropEffect)
             setDragging(false)
-            setBlock(undefined)
+            hideBlock()
           }}
         >
           <Icon name="grip-vertical" />

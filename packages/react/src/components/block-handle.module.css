@@ -1,4 +1,7 @@
 .Positioner {
+  position: fixed;
+  top: 0;
+  left: 0;
   display: block;
   z-index: 50;
   width: min-content;

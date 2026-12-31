@@ -25,6 +25,7 @@ import { useEditor, useExtension } from '../hooks/wordgard.ts'
 import { CollisionBoundaryContext } from './collision-boundary.ts'
 import { Icon } from './icon.tsx'
 import styles from './table-handle.module.css'
+import { useHandlePosition } from './use-handle-position.ts'
 
 interface CellHit {
   cell: HTMLTableCellElement
@@ -102,20 +103,25 @@ interface DropTarget {
 export function TableHandle() {
   const editor = useEditor()
   const collisionBoundary = use(CollisionBoundaryContext)
-  const [hit, setHit] = useState<CellHit>()
+  const {
+    ref: handlesRef,
+    position: hit,
+    show: setHit,
+    hide: hideHandles,
+    visible,
+  } = useHandlePosition<CellHit>()
   const [open, setOpen] = useState<TableAxis>()
   const [drag, setDrag] = useState<TableAxis>()
   const [indicator, setIndicator] = useState<DropTarget>()
   const firstItemRef = useRef<HTMLDivElement>(null)
-  const handlesRef = useRef<HTMLDivElement>(null)
   const extension = useMemo(() => {
     return Wordgard.transactionListener.of((transactions) => {
       if (transactions.some((transaction) => transaction.docChanged)) {
-        setHit(undefined)
+        hideHandles()
         setOpen(undefined)
       }
     })
-  }, [])
+  }, [hideHandles])
   useExtension(extension)
   useLayoutEffect(() => {
     const document = editor.dom.ownerDocument
@@ -127,10 +133,11 @@ export function TableHandle() {
       )
         return
       const next = hitCell(editor, event.target)
+      if (!next) return hideHandles()
       setHit((previous) => (previous?.cell === next?.cell ? previous : next))
     }
     function close() {
-      if (!drag && !open) setHit(undefined)
+      if (!drag && !open) hideHandles()
     }
     document.addEventListener('mousemove', move)
     document.addEventListener('scroll', close, { capture: true })
@@ -140,7 +147,7 @@ export function TableHandle() {
       document.removeEventListener('scroll', close, true)
       editor.dom.removeEventListener('keydown', close, true)
     }
-  }, [editor, open, drag])
+  }, [editor, open, drag, handlesRef, hideHandles, setHit])
   useLayoutEffect(() => {
     if (!drag || !hit) return
     const document = editor.dom.ownerDocument
@@ -192,7 +199,7 @@ export function TableHandle() {
   }, [editor, drag, hit])
   if (!hit) return null
   return (
-    <div ref={handlesRef}>
+    <div ref={handlesRef} inert={!visible}>
       {(['column', 'row'] as const).map((axis) => {
         const column = axis === 'column'
         const select = () => {
@@ -200,91 +207,100 @@ export function TableHandle() {
         }
         const top = Math.max(
           0,
-          column ? hit.table.top - 11 : hit.rect.top + hit.rect.height / 2 - 11,
+          column ? hit.table.top - 21 : hit.rect.top + hit.rect.height / 2 - 11,
         )
         const left = Math.max(
           0,
-          column ? hit.rect.left + hit.rect.width / 2 - 11 : hit.table.left - 11,
+          column ? hit.rect.left + hit.rect.width / 2 - 11 : hit.table.left - 21,
         )
         return (
           <div
             key={axis}
             className={styles.Positioner}
-            style={{ position: 'fixed', top, left, transition: open ? 'none' : undefined }}
+            style={{
+              transform: 'translate(' + Math.round(left) + 'px, ' + Math.round(top) + 'px)',
+              transition: open ? 'none' : undefined,
+            }}
           >
-            <Menu.Root
-              modal={false}
-              onOpenChangeComplete={(visible) => {
-                if (visible) firstItemRef.current?.focus()
-              }}
-              open={open === axis}
-              onOpenChange={(value) => {
-                if (value && !drag && select()) setOpen(axis)
-                else setOpen(undefined)
-              }}
+            <div
+              className={column ? styles.ColumnPopup : styles.RowPopup}
+              data-state={visible ? 'open' : 'closed'}
             >
-              <Menu.Trigger
-                className={styles.Trigger}
-                data-testid={'table-handle-' + axis}
-                aria-label={column ? 'Column actions' : 'Row actions'}
-                draggable
-                onDragStart={(event) => {
-                  if (!select()) {
-                    event.preventDefault()
-                    return
-                  }
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', axis)
-                  event.dataTransfer.setDragImage(
-                    column ? hit.cell : (hit.cell.parentElement ?? hit.cell),
-                    0,
-                    0,
-                  )
-                  setOpen(undefined)
-                  setDrag(axis)
+              <Menu.Root
+                modal={false}
+                onOpenChangeComplete={(visible) => {
+                  if (visible) firstItemRef.current?.focus()
                 }}
-                onDragEnd={() => {
-                  setDrag(undefined)
-                  setIndicator(undefined)
+                open={open === axis}
+                onOpenChange={(value) => {
+                  if (value && !drag && select()) setOpen(axis)
+                  else setOpen(undefined)
                 }}
               >
-                <Icon name={column ? 'grip-horizontal' : 'grip-vertical'} />
-              </Menu.Trigger>
-              {open === axis && (
-                <Menu.Portal>
-                  <Menu.Positioner
-                    className={styles.MenuPositioner}
-                    sideOffset={4}
-                    collisionBoundary={collisionBoundary}
-                  >
-                    <Menu.Popup
-                      className={styles.MenuPopup}
-                      data-testid={'table-handle-' + axis + '-menu'}
-                      finalFocus={false}
+                <Menu.Trigger
+                  className={styles.Trigger}
+                  data-testid={'table-handle-' + axis}
+                  aria-label={column ? 'Column actions' : 'Row actions'}
+                  draggable
+                  onDragStart={(event) => {
+                    if (!select()) {
+                      event.preventDefault()
+                      return
+                    }
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', axis)
+                    event.dataTransfer.setDragImage(
+                      column ? hit.cell : (hit.cell.parentElement ?? hit.cell),
+                      0,
+                      0,
+                    )
+                    setOpen(undefined)
+                    setDrag(axis)
+                  }}
+                  onDragEnd={() => {
+                    setDrag(undefined)
+                    setIndicator(undefined)
+                  }}
+                >
+                  <Icon name={column ? 'grip-horizontal' : 'grip-vertical'} />
+                </Menu.Trigger>
+                {open === axis && (
+                  <Menu.Portal>
+                    <Menu.Positioner
+                      className={styles.MenuPositioner}
+                      sideOffset={6}
+                      align="start"
+                      collisionBoundary={collisionBoundary}
                     >
-                      {tableActions(editor, axis).map((action, index) => (
-                        <Menu.Item
-                          ref={index === 0 ? firstItemRef : undefined}
-                          key={action.id}
-                          className={styles.MenuItem}
-                          data-testid={'table-' + action.id}
-                          data-danger={action.danger ? '' : undefined}
-                          data-active={action.active ? '' : undefined}
-                          onClick={() => {
-                            Command.dispatch(editor, action.run)
-                            editor.focus()
-                          }}
-                        >
-                          <span>{action.label}</span>
-                          {action.active && <Icon name="check" />}
-                          {action.run === deleteCellSelection && <kbd>Del</kbd>}
-                        </Menu.Item>
-                      ))}
-                    </Menu.Popup>
-                  </Menu.Positioner>
-                </Menu.Portal>
-              )}
-            </Menu.Root>
+                      <Menu.Popup
+                        className={styles.MenuPopup}
+                        data-testid={'table-handle-' + axis + '-menu'}
+                        finalFocus={false}
+                      >
+                        {tableActions(editor, axis).map((action, index) => (
+                          <Menu.Item
+                            ref={index === 0 ? firstItemRef : undefined}
+                            key={action.id}
+                            className={styles.MenuItem}
+                            data-testid={'table-' + action.id}
+                            data-danger={action.danger ? '' : undefined}
+                            data-active={action.active ? '' : undefined}
+                            onClick={() => {
+                              Command.dispatch(editor, action.run)
+                              editor.focus()
+                            }}
+                          >
+                            <span>{action.label}</span>
+                            {action.active && <Icon name="check" />}
+                            {action.run === deleteCellSelection && <kbd>Del</kbd>}
+                          </Menu.Item>
+                        ))}
+                      </Menu.Popup>
+                    </Menu.Positioner>
+                  </Menu.Portal>
+                )}
+              </Menu.Root>
+            </div>
           </div>
         )
       })}
