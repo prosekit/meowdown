@@ -1,4 +1,5 @@
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
+import { returnTrue } from '@ocavue/utils'
 import { pasteHTML, pasteText } from '@prosekit/core/test'
 import type { EditorNode } from '@prosekit/pm/model'
 import { TextSelection } from '@prosekit/pm/state'
@@ -73,6 +74,50 @@ describe('clipboard HTML', () => {
           bold
         </strong>
         text
+      </p>
+      "
+    `)
+  })
+
+  it('serializes an image with its title and size', () => {
+    using fixture = setupFixture()
+    const html = captureClipboardHTML(
+      fixture,
+      '![cat](cat.png "Title")<!-- {"width":120,"height":80} -->',
+    )
+    expect(formatHTML(html)).toMatchInlineSnapshot(`
+      "
+      <p
+        data-md="![cat](cat.png &quot;Title&quot;)&lt;!-- {&quot;width&quot;:120,&quot;height&quot;:80} --&gt;"
+        data-meowdown
+        data-pm-slice="0 0 []"
+      >
+        <img
+          alt="cat"
+          height="80"
+          src="cat.png"
+          title="Title"
+          width="120"
+        >
+      </p>
+      "
+    `)
+  })
+
+  it('serializes a file pill as a link', () => {
+    using fixture = setupFixture({ extensionOptions: { resolveFileLink: returnTrue } })
+    const html = captureClipboardHTML(fixture, 'see [report.pdf](assets/report.pdf)')
+    expect(formatHTML(html)).toMatchInlineSnapshot(`
+      "
+      <p
+        data-md="see [report.pdf](assets/report.pdf)"
+        data-meowdown
+        data-pm-slice="0 0 []"
+      >
+        see
+        <a href="assets/report.pdf">
+          report.pdf
+        </a>
       </p>
       "
     `)
@@ -1038,6 +1083,19 @@ describe('plain text copy block layout', () => {
         )
       }),
     ).toBe('| a | b |\n| --- | --- |\n| c | d |')
+  })
+
+  it('copies a selection across body cells as lines', () => {
+    expect(
+      copySelectionText('focus', (n) => {
+        return n.doc(
+          n.table(
+            n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b'))),
+            n.tableRow(n.tableCell(n.paragraph('c<a>c')), n.tableCell(n.paragraph('d<b>d'))),
+          ),
+        )
+      }),
+    ).toBe('c\nd')
   })
 
   it('keeps flat-list selection unwrapping', () => {

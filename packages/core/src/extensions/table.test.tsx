@@ -4,6 +4,7 @@ import { NodeSelection, TextSelection } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
+import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
@@ -350,6 +351,52 @@ describe('table cell is inline-only', () => {
 
     await userEvent.keyboard('{Enter}')
     expect(maxCellChildCount(fixture.doc)).toBe(1)
+  })
+})
+
+describe('copy and paste of cells', () => {
+  function setupRowCopy() {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.table(
+          n.tableRow(n.tableHeaderCell(n.paragraph('a<a>')), n.tableHeaderCell(n.paragraph('b'))),
+          n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+        ),
+      ),
+    )
+    fixture.view.focus()
+    fixture.editor.commands.selectTableRow()
+    return fixture
+  }
+
+  it('pastes a copied row over another row', async () => {
+    using fixture = setupRowCopy()
+    const { commands } = fixture.editor
+    await userEvent.copy()
+    commands.selectText(getCellHitPositions(fixture.doc)[2] + 1)
+    await userEvent.paste()
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('adds the columns that a wider paste needs', async () => {
+    using fixture = setupRowCopy()
+    const { commands } = fixture.editor
+    await userEvent.copy()
+    commands.selectText(getCellHitPositions(fixture.doc)[3] + 1)
+    await userEvent.paste()
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |  |\n| --- | --- | --- |\n| 1 | a | b |\n')
+  })
+
+  it('pastes a copied row as a table into an empty paragraph', async () => {
+    using fixture = setupRowCopy()
+    const { n } = fixture
+    await userEvent.copy()
+    fixture.set(n.doc(n.paragraph('<a>')))
+    fixture.view.focus()
+    await userEvent.paste()
+    expect(docToMarkdown(fixture.doc)).toBe('\n| a | b |\n| --- | --- |\n')
   })
 })
 

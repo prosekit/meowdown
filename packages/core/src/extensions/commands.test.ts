@@ -570,3 +570,26 @@ describe('deleteBlock', () => {
     expect(fixture.doc).toBe(doc)
   })
 })
+
+describe('selectTextBetween', () => {
+  it('moves positions between blocks to the nearest text', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo'), n.paragraph('bar')))
+    const { doc } = fixture
+    expect(editor.commands.selectTextBetween(doc.resolve(0), doc.resolve(doc.content.size))).toBe(
+      true,
+    )
+    expect(fixture.selectionSnapshot).toBe('\n❰foo\nbar❱\n')
+  })
+
+  it('keeps the direction of a backward range', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo'), n.paragraph('bar')))
+    const { doc } = fixture
+    editor.commands.selectTextBetween(doc.resolve(doc.content.size), doc.resolve(0))
+    expect(fixture.state.selection.anchor).toBe(9)
+    expect(fixture.state.selection.head).toBe(1)
+  })
+})

@@ -55,6 +55,19 @@ describe('isMarkdownAstEqual', () => {
     expect(isMarkdownAstEqual(document, parseMarkdownAst('- [ ] a\n'))).toBe(false)
   })
 
+  it('compares the recorded segments of an inline', () => {
+    const createDocument = (chunks: Array<string | undefined>): MarkdownDocument => ({
+      type: 'document',
+      children: [{ type: 'paragraph', value: 'ab', segments: { value: 'ab', chunks } }],
+    })
+    expect(isMarkdownAstEqual(createDocument(['a', 'b']), createDocument(['a', 'b']))).toBe(true)
+    expect(isMarkdownAstEqual(createDocument(['a', 'b']), createDocument(['ab']))).toBe(false)
+    expect(isMarkdownAstEqual(createDocument(['a', 'b']), createDocument(['a', undefined]))).toBe(
+      false,
+    )
+    expect(isMarkdownAstEqual(createDocument(['ab']), parseMarkdownAst('ab\n'))).toBe(false)
+  })
+
   it('finds a changed node type', () => {
     expect(isMarkdownAstEqual(parseMarkdownAst('a\n'), parseMarkdownAst('# a\n'))).toBe(false)
   })

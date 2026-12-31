@@ -50,6 +50,19 @@ describe('LinkMenu', () => {
     await expect.element(popover.getByText('Replace URL with its title?')).toBeVisible()
   })
 
+  it('drops a site icon that fails to load', async () => {
+    await render(
+      <MarkdownEditor
+        initialMarkdown="[Example](https://example.com)"
+        resolveLinkPreview={() => ({ title: 'Example Domain', iconSrc: 'data:image/png,broken' })}
+      />,
+    )
+
+    await hover(pmRoot.getByRole('link', { name: 'Example', exact: false }))
+    await expect.element(popover.getByText('Example Domain')).toBeVisible()
+    await expect.element(popover.locate('img')).not.toBeInTheDocument()
+  })
+
   it('clamps a long description cleanly without leaking the next line into padding', async () => {
     const description =
       'Sign in to the Stripe Dashboard to manage business payments and operations in your account. Manage payments and refunds, respond to disputes, and review payouts across all connected accounts.'
@@ -375,6 +388,19 @@ describe('LinkMenu', () => {
     const markdown = ref.current?.getMarkdown() ?? ''
     expect(markdown).toContain('a Docs b')
     expect(markdown).not.toContain('https://example.com')
+  })
+
+  it('removes a link from the edit form', async () => {
+    const ref = createRef<EditorHandle>()
+    const screen = await render(
+      <MarkdownEditor handleRef={ref} initialMarkdown="a [Docs](https://example.com) b" />,
+    )
+    await hover(screen.getByText('Docs', { exact: false }))
+    await popover.getByRole('button', { name: 'Edit link' }).click()
+    await expect.element(popover.getByTestId('link-popover-edit')).toBeVisible()
+    await popover.getByRole('button', { name: 'Remove link' }).click()
+    await expect.element(popover).not.toBeInTheDocument()
+    expect(ref.current?.getMarkdown()).toBe('a Docs b\n')
   })
 
   it('edits a link href from the read preview', async () => {
