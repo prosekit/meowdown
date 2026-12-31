@@ -9,6 +9,7 @@ import { MarkdownEditor } from './editor.tsx'
 import { ProseKitEditor } from './prosekit-editor.tsx'
 import type { EditorHandle } from './types.ts'
 
+const pmRoot = page.locate('.ProseMirror')
 const preview = page.getByTestId('pending-replacement')
 const previewText = page.getByTestId('pending-replacement-text')
 const acceptButton = page.getByTestId('pending-replacement-accept')
@@ -89,6 +90,72 @@ describe('PendingReplacementPreview', () => {
       'discarded',
       expect.objectContaining({ text: 'goodbye' }),
     )
+  })
+
+  it('accepts the staged text through the handle', async () => {
+    const ref = createRef<EditorHandle>()
+    const onResolve = vi.fn()
+    await render(
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown="say hello end"
+        onPendingReplacementResolve={onResolve}
+      />,
+    )
+
+    ref.current?.startPendingReplacement({ ...HELLO_RANGE, mode: 'replace' })
+    ref.current?.appendPendingReplacementText('goodbye')
+    await expect.element(preview).toBeVisible()
+    ref.current?.acceptPendingReplacement()
+
+    await expect.element(preview).not.toBeInTheDocument()
+    expect(ref.current?.getMarkdown()).toBe('say goodbye end\n')
+    expect(onResolve).toHaveBeenCalledWith('accepted', expect.objectContaining({ text: 'goodbye' }))
+  })
+
+  it('discards the staged text through the handle', async () => {
+    const ref = createRef<EditorHandle>()
+    const onResolve = vi.fn()
+    await render(
+      <MarkdownEditor
+        handleRef={ref}
+        initialMarkdown="say hello end"
+        onPendingReplacementResolve={onResolve}
+      />,
+    )
+
+    ref.current?.startPendingReplacement({ ...HELLO_RANGE, mode: 'replace' })
+    ref.current?.appendPendingReplacementText('goodbye')
+    await expect.element(preview).toBeVisible()
+    ref.current?.discardPendingReplacement()
+
+    await expect.element(preview).not.toBeInTheDocument()
+    expect(ref.current?.getMarkdown()).toBe('say hello end\n')
+    expect(onResolve).toHaveBeenCalledWith(
+      'discarded',
+      expect.objectContaining({ text: 'goodbye' }),
+    )
+  })
+
+  it('scrolls a staged range below the viewport into view, with room for the preview', async () => {
+    const ref = createRef<EditorHandle>()
+    const paragraphs = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`)
+    await render(
+      <div data-testid="scroller" style={{ height: 500, overflowY: 'auto' }}>
+        <MarkdownEditor handleRef={ref} initialMarkdown={paragraphs.join('\n\n')} />
+      </div>,
+    )
+    const scroller = page.getByTestId('scroller')
+    const lastLine = pmRoot.getByText('line 60', { exact: true })
+    await expect.element(lastLine).toBeInTheDocument()
+    expect(scroller.element().scrollTop).toBe(0)
+
+    const end = ref.current?.getEditor()?.state.doc.content.size ?? 0
+    ref.current?.startPendingReplacement({ from: end - 8, to: end - 1, mode: 'replace' })
+
+    await expect.element(preview).toBeVisible()
+    await expect.element(lastLine).toBeInViewport()
+    expect(scroller.element().scrollTop).toBeGreaterThan(0)
   })
 
   it('renders host actions in the footer', async () => {
