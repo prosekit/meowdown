@@ -1,5 +1,15 @@
 # @meowdown/core
 
+## 0.88.0
+
+### Minor Changes
+
+- [#856](https://github.com/prosekit/meowdown/pull/856) [`32ccb7a`](https://github.com/prosekit/meowdown/commit/32ccb7a8f183fc05110d319297b69908fce67420) Thanks [@ocavuebot](https://github.com/ocavuebot)! - Code blocks are now highlighted with [`@pierre/highlights`](https://www.npmjs.com/package/@pierre/highlights).
+
+### Patch Changes
+
+- [#860](https://github.com/prosekit/meowdown/pull/860) [`6c8a6db`](https://github.com/prosekit/meowdown/commit/6c8a6db4d7a0c8638e2e655ca70dbe5709b7e809) Thanks [@ocavue](https://github.com/ocavue)! - The link popover and the wikilink hover card now close when the window loses focus, for example when the user switches to another app or clicks a link that opens a browser.
+
 ## 0.87.1
 
 ### Patch Changes
