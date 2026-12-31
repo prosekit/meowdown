@@ -1,129 +1,61 @@
-import { DOMParser, DOMSerializer } from '@prosekit/pm/model'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { parse, serialize } from 'wordgard/doc'
 
-import { setupFixture } from '../testing/index.ts'
+import { setupCodeEditor } from '../wordgard/code-fixture.ts'
+import { markdownToDoc, docToMarkdown } from '../wordgard/converters.ts'
+import { documentSchema, Paragraph } from '../wordgard/schema.ts'
 
 describe('codeBlock attrs', () => {
-  it('keeps `fenceStyle` and `fenceLength` through a DOM round-trip', () => {
-    using fixture = setupFixture()
-    const { schema, n } = fixture
-    const doc = n.doc(n.codeBlock({ language: 'js', fenceStyle: 'tilde', fenceLength: 4 }, 'code'))
+  it.each([
+    ['indented block', '    code\n'],
+    ['tilde fence and length', '~~~~js\ncode\n~~~~\n'],
+    ['dollar fence', '$$\nE=mc^2\n$$\n'],
+    ['backtick fence length', '````js\ncode\n````\n'],
+  ])('keeps the %s through a DOM round-trip', (_name, source) => {
+    const original = markdownToDoc(source)
+    const parsed = parse(documentSchema, serialize(original).toDOM())
+    expect(parsed.eq(original)).toBe(true)
+    expect(docToMarkdown(parsed)).toBe(source)
+  })
 
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
-    const container = document.createElement('div')
-    container.appendChild(dom)
-
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
-      language: 'js',
-      fenceStyle: 'tilde',
-      fenceLength: 4,
-    })
+  it('ignores malformed fence metadata', () => {
+    const original = markdownToDoc('```js\ncode\n```')
+    const dom = serialize(original).toDOM()
+    dom.querySelector('pre')!.setAttribute('data-fence', '~')
+    expect(parse(documentSchema, dom).eq(original)).toBe(true)
   })
 })
 
-describe('tilde fence rules', () => {
-  it('creates a tilde code block from `~~~` and Enter', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    fixture.view.focus()
-    await userEvent.keyboard('~~~')
-    await userEvent.keyboard('{Enter}')
-    const expected = n.doc(n.codeBlock({ language: '', fenceStyle: 'tilde' }))
-    expect(fixture.doc.eq(expected)).toBe(true)
+describe('fence rules', () => {
+  it.each([
+    ['~~~{Enter}', '~~~'],
+    ['~~~js{Enter}', '~~~js'],
+    ['~~~ ', '~~~'],
+    ['$${Enter}', '$$'],
+  ])('creates a block from %s', async (keys, opening) => {
+    using fixture = setupCodeEditor()
+    await userEvent.keyboard(keys)
+    expect(fixture.doc.eq(markdownToDoc(opening + '\n' + opening.slice(0, 3)))).toBe(true)
   })
-
-  it('creates a tilde code block with a language from `~~~js` and Enter', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    fixture.view.focus()
-    await userEvent.keyboard('~~~js')
-    await userEvent.keyboard('{Enter}')
-    const expected = n.doc(n.codeBlock({ language: 'js', fenceStyle: 'tilde' }))
-    expect(fixture.doc.eq(expected)).toBe(true)
-  })
-
-  it('creates a tilde code block from `~~~` and Space', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    fixture.view.focus()
-    await userEvent.keyboard('~~~ ')
-    const expected = n.doc(n.codeBlock({ language: '', fenceStyle: 'tilde' }))
-    expect(fixture.doc.eq(expected)).toBe(true)
-  })
-})
-
-describe('dollar fence rules', () => {
-  it('keeps `fenceStyle: dollar` through a DOM round-trip', () => {
-    using fixture = setupFixture()
-    const { schema, n } = fixture
-    const doc = n.doc(n.codeBlock({ language: 'math', fenceStyle: 'dollar' }, 'E=mc^2'))
-
-    const dom = DOMSerializer.fromSchema(schema).serializeFragment(doc.content)
-    const container = document.createElement('div')
-    container.appendChild(dom)
-
-    const parsed = DOMParser.fromSchema(schema).parse(container)
-    expect(parsed.child(0).attrs).toMatchObject({
-      language: 'math',
-      fenceStyle: 'dollar',
-      fenceLength: null,
-    })
-  })
-
-  it('creates a math block from `$$` and Enter', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>')))
-    fixture.view.focus()
-    await userEvent.keyboard('$$')
-    await userEvent.keyboard('{Enter}')
-    const expected = n.doc(n.codeBlock({ language: 'math', fenceStyle: 'dollar' }))
-    expect(fixture.doc.eq(expected)).toBe(true)
-  })
-
   it('does not create a math block from `$$` inside other text', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('price $$<a>')))
-    fixture.view.focus()
+    using fixture = setupCodeEditor('price $$', 8)
     await userEvent.keyboard('{Enter}')
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
+    expect(fixture.doc.content[0].type).toBe(Paragraph.type)
   })
 })
-
-const codeTokens = page.locate('.ProseMirror pre code span[style*="light-dark("]')
 
 describe('typing over code block selections', () => {
-  it('keeps the typed text over a partial selection', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.codeBlock({ language: 'js' }, '<a>const answer = 4<b>2')))
-    // The bug only triggers once highlight token spans wrap the code text.
-    await expect.element(codeTokens.first(), { timeout: 15000 }).toBeInTheDocument()
-    fixture.view.focus()
+  it.each([
+    ['partial', 16, 'X2'],
+    ['full', 17, 'X'],
+  ] as const)('keeps the typed text over a %s selection', async (_name, end, expected) => {
+    using fixture = setupCodeEditor('~~~js\nconst answer = 42\n~~~', 0, end)
+    const tokens = page.locate('wg-content pre span[style*="light-dark("]')
+    await expect.element(tokens.first(), { timeout: 15000 }).toBeInTheDocument()
     await userEvent.keyboard('X')
-    const expected = n.doc(n.codeBlock({ language: 'js' }, 'X2'))
     await vi.waitFor(() => {
-      expect(fixture.doc.eq(expected)).toBe(true)
-    })
-  })
-
-  it('keeps the typed text over the full code text', async () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.codeBlock({ language: 'js' }, '<a>const answer = 42<b>')))
-    // The bug only triggers once highlight token spans wrap the code text.
-    await expect.element(codeTokens.first(), { timeout: 15000 }).toBeInTheDocument()
-    fixture.view.focus()
-    await userEvent.keyboard('X')
-    const expected = n.doc(n.codeBlock({ language: 'js' }, 'X'))
-    await vi.waitFor(() => {
-      expect(fixture.doc.eq(expected)).toBe(true)
+      expect(fixture.doc.eq(markdownToDoc('~~~js\n' + expected + '\n~~~'))).toBe(true)
     })
   })
 })

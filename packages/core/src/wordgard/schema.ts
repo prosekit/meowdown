@@ -5,7 +5,7 @@ import type {
   MarkdownListItem,
   MarkdownTableCell,
 } from '@meowdown/markdown'
-import { Elt, Leaf, Mark, Node, Plot, Schema } from 'wordgard/doc'
+import { Elt, Leaf, Mark, Node, Plot, Schema, parse } from 'wordgard/doc'
 import { GardState } from 'wordgard/state'
 import {
   BlockCell,
@@ -74,7 +74,23 @@ export const Fence = Mark.Type.define<Pick<MarkdownCodeBlock, 'fenceLength' | 'f
   'Fence',
   {
     target: CodeBlock,
-    shape: { attributes: {} },
+    shape: {
+      attribute: 'data-fence',
+      value({ fenceStyle, fenceLength }) {
+        if (fenceStyle === 'dollar') return '$$'
+        if (fenceStyle === 'indented') return 'indented'
+        return (fenceStyle === 'tilde' ? '~' : '`').repeat(fenceLength ?? 3)
+      },
+      readAttribute(value) {
+        if (value === '$$') return { fenceLength: undefined, fenceStyle: 'dollar' }
+        if (value === 'indented') return { fenceLength: undefined, fenceStyle: 'indented' }
+        if (!/^(?:~{3,}|`{3,})$/.test(value)) return parse.Reject
+        return {
+          fenceStyle: value[0] === '~' ? 'tilde' : undefined,
+          fenceLength: value.length > 3 ? value.length : undefined,
+        }
+      },
+    },
   },
 )
 

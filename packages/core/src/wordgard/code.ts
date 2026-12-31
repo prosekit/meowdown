@@ -64,7 +64,10 @@ export const exitCodeBlockAtEnd: Command.Pure = ({ state }) => {
 function codeTag(language: string, marker = '') {
   let marks = language ? [CodeBlockLanguage.of(language)] : Mark.none
   if (marker === '~~~' || marker === '$$')
-    marks = Fence.of({ fenceStyle: marker === '~~~' ? 'tilde' : 'dollar' }).addToSet(marks)
+    marks = Fence.of({
+      fenceLength: undefined,
+      fenceStyle: marker === '~~~' ? 'tilde' : 'dollar',
+    }).addToSet(marks)
   return CodeBlock.withMarks(marks)
 }
 
