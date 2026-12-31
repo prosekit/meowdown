@@ -199,12 +199,13 @@ function closeSlice(slice: Slice) {
     const tag = slice.context[0]?.type === CodeBlock.type ? CodeBlock : Paragraph
     children = [tag.create(children)]
   }
-  return wrapCells(children, slice.context.slice(depth))
+  return wrapSelection(children, slice.context.slice(depth))
 }
 
-function wrapCells(children: GardNode[], context: readonly Plot.Tag[]) {
+function wrapSelection(children: GardNode[], context: readonly Plot.Tag[]) {
   for (const tag of context) {
     if (
+      (tag.type === Blockquote.type && children.length > 1) ||
       children[0]?.type === TableRow.type ||
       children[0]?.type === BlockCell.type ||
       children[0]?.type === BlockHeaderCell.type
@@ -230,8 +231,7 @@ export function serializeClipboardSlice(slice: Slice, options: InlineOptions = {
 }
 
 const STYLE_ONLY_SELECTOR = 'html,head,body,meta,style,title,div,span,p,br,font,wbr'
-function extractStyledPlainText(html: string): string | undefined {
-  const dom = new window.DOMParser().parseFromString(html, 'text/html')
+function extractStyledPlainText(dom: Document): string | undefined {
   if (dom.querySelector(`:not(${STYLE_ONLY_SELECTOR})`)) return undefined
   const hasStyledLine = [...dom.querySelectorAll('div[style], div [style]')].some((element) => {
     return Boolean(element.getAttribute('style')?.trim())
@@ -287,6 +287,35 @@ export function markdownToSlice(
   )
 }
 
+function readCopiedTable(dom: Document) {
+  const table = dom.querySelector('table[data-meowdown]')
+  if (!(table instanceof HTMLTableElement) || table.rows.length === 0) return
+  const rows = Array.from(table.rows, (row) => {
+    const cells = Array.from(row.cells, (cell) => {
+      const text = cell.querySelector('[data-md]')?.getAttribute('data-md') ?? cell.textContent
+      const type = cell.tagName === 'TH' ? BlockHeaderCell : BlockCell
+      return type.create([Paragraph.create(text ? [Leaf.text(text)] : [])])
+    })
+    return TableRow.create(cells)
+  })
+  return Slice.of([Table.create(rows)])
+}
+
+function readParagraphSource(dom: Document) {
+  const paragraphs = Array.from(dom.body.children)
+  if (
+    paragraphs.length > 0 &&
+    paragraphs.every((node) => node.matches('p[data-md][data-meowdown]'))
+  ) {
+    return paragraphs.map((node) => node.getAttribute('data-md')).join('\n\n')
+  }
+  if (dom.querySelector('[data-pm-slice] .md-mark')) {
+    const blocks = dom.body.querySelectorAll('p')
+    if (blocks.length > 0) return Array.from(blocks, (p) => p.textContent).join('\n\n')
+  }
+  return undefined
+}
+
 function insideCode(state: GardState) {
   return state.doc.resolve(state.selection.from).textblockParent?.type === CodeBlock.type
 }
@@ -314,7 +343,15 @@ export function defineClipboard(options: ClipboardOptions = {}): GardState.Exten
       const internal = dom
         .querySelector('[data-meowdown][data-meowdown-source]')
         ?.getAttribute('data-meowdown-source')
-      const markdown = internal ?? extractStyledPlainText(html) ?? htmlToMarkdown(html)
+      if (!internal && isSelectionInTableCell(state)) {
+        const cells = readCopiedTable(dom)
+        if (cells) {
+          incoming.set(state, cells)
+          return ''
+        }
+      }
+      const markdown =
+        internal ?? readParagraphSource(dom) ?? extractStyledPlainText(dom) ?? htmlToMarkdown(html)
       if (!markdown.trim()) return html
       incoming.set(state, markdownToSlice(markdown, state, options))
       return ''

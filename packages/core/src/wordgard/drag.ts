@@ -175,13 +175,17 @@ export const moveBlock: Command.Pure<-1 | 1> = ({ state }, direction) => {
   }
 }
 
+export function startTextDrag(editor: Wordgard) {
+  const { selection, doc } = editor.state
+  if (!selection.empty) source = { editor, selection, doc }
+}
+
 export function defineCrossEditorDrag(): GardState.Extension {
   return [
     KeyBinding.of({ key: 'Alt-ArrowUp', run: Command.bind(moveBlock, -1) }),
     KeyBinding.of({ key: 'Alt-ArrowDown', run: Command.bind(moveBlock, 1) }),
     Wordgard.domEventObserver('dragstart', (_event, editor) => {
-      const { selection, doc } = editor.state
-      if (!selection.empty) source = { editor, selection, doc }
+      startTextDrag(editor)
     }),
     Wordgard.domEventObserver('dragend', (event, editor) => {
       return endBlockDrag(editor, event.dataTransfer?.dropEffect)
