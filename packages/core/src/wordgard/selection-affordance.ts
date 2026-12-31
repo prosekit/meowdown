@@ -162,7 +162,7 @@ export function defineSelectionAffordance(element: HTMLElement): GardState.Exten
     let active: ReturnType<typeof createSelectionAffordanceView> | undefined
     return {
       connect() {
-        active = createSelectionAffordanceView(view, element)
+        active ??= createSelectionAffordanceView(view, element)
       },
       update({ startState, state }: Wordgard.Update) {
         if (!active || startState === state) return

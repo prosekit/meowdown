@@ -248,6 +248,7 @@ export function defineInteractions(options: InteractionOptions = {}): GardState.
       const wiki = createWikiHover(options)
       return {
         connect() {
+          if (controller && !controller.signal.aborted) return
           controller = new AbortController()
           const { signal } = controller
           if (link) {
@@ -320,6 +321,7 @@ export function defineWikilinkHoverHandler(onWikilinkHover: WikilinkHoverHandler
     let controller: AbortController | undefined
     return {
       connect() {
+        if (controller && !controller.signal.aborted) return
         controller = new AbortController()
         if (tracker) connectHover(editor, tracker, controller.signal)
       },
