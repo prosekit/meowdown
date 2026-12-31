@@ -1,3 +1,4 @@
+import { returnFalse } from '@ocavue/utils'
 import { Decoration, Wordgard } from 'wordgard/editor'
 import { GardSelection, GardState, Transaction } from 'wordgard/state'
 
@@ -7,7 +8,7 @@ const setVirtualSelection = /* @__PURE__ */ Transaction.Effect.define<boolean>({
 
 const visibleField = /* @__PURE__ */ GardState.Field.define<boolean>({
   name: 'meowdown-virtual-selection',
-  create: () => false,
+  create: returnFalse,
   update: (visible, transaction) => {
     for (const effect of transaction.effects) {
       if (effect.is(setVirtualSelection)) visible = effect.value

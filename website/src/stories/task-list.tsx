@@ -25,7 +25,7 @@ const INITIAL_TASKS: Task[] = [
   { id: 4, text: 'Ship [[Daily notes]] to #beta', done: false },
 ]
 
-// Children of MarkdownEditor render inside the ProseKit context, which is what
+// Children of MarkdownEditor render inside the editor context, which is what
 // lets useKeymap claim keys; high priority outranks the editor's own bindings.
 function TaskKeymap({
   onCommit,

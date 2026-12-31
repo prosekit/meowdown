@@ -45,7 +45,7 @@ type BlockName = keyof BlockAttrs
 /**
  * A block type by name, with its attributes.
  */
-export type BlockSpec = {
+type BlockSpec = {
   [Name in BlockName]: { type: Name; attrs?: BlockAttrs[Name] | null | undefined }
 }[BlockName]
 
@@ -181,7 +181,7 @@ export type InsertNodeOptions = (BlockSpec | { node: Node }) & {
 /**
  * The position nearest to `pos` where `node` fits without a split.
  */
-export function findInsertPosition(pos: Pos, node: Node): number | undefined {
+function findInsertPosition(pos: Pos, node: Node): number | undefined {
   const { schema } = pos.doc
   if (schema.canContain(pos.parent.type, node.type)) return pos.pos
   for (let plot = pos.parent; plot.parent; plot = plot.parent) {

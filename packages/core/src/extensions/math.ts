@@ -1,3 +1,4 @@
+import { returnTrue } from '@ocavue/utils'
 import type { Wordgard } from 'wordgard/editor'
 import { GardSelection, type GardState } from 'wordgard/state'
 
@@ -61,7 +62,7 @@ export function defineMath(): GardState.Extension {
     contentClass: MATH_VIEW_CONTENT_CLASS,
     contentAttributes: NON_PROSE_ATTRS,
     render: renderMath,
-    canUpdate: () => true,
+    canUpdate: returnTrue,
     propagateEvent: (event) => event.type !== 'mousedown',
   })
 }

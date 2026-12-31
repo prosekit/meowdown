@@ -133,7 +133,7 @@ describe('hide mode pointer snapping', () => {
     const stall = () => {
       const until = performance.now() + 80
       while (performance.now() < until) {
-        // Busy main thread: the selection read misses prosemirror-view's pointer window.
+        // Busy main thread: the selection read misses the editor's pointer window.
       }
     }
     window.addEventListener('mousedown', stall)

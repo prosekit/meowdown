@@ -10,7 +10,7 @@ export interface MarkHoverHit<Payload, Element = HTMLElement> {
 /**
  * The hover state machine of one editor, stored in the editor state.
  */
-export interface HoverTracker {
+interface HoverTracker {
   readonly handleOver: (view: Wordgard, event: MouseEvent) => void
   readonly handleOut: (event: MouseEvent) => void
   readonly handlePointerDown: (event: PointerEvent) => void

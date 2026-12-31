@@ -154,7 +154,7 @@ function getBlockAtCaretStart(state: GardState): Pos.Plot | undefined {
  * At the start of the first block of an item, unwrap the item. At the start of
  * its last block, move that block out of the item.
  */
-export const joinListUp: EditorCommand = (state, dispatch) => {
+const joinListUp: EditorCommand = (state, dispatch) => {
   const block = getBlockAtCaretStart(state)
   const list = block?.parent
   if (!block || !list || !isListNode(list.node)) return false
@@ -172,7 +172,7 @@ export const joinListUp: EditorCommand = (state, dispatch) => {
  * At the start of a block after a collapsed item, join the block to the visible
  * block of that item, before its hidden content.
  */
-export const joinCollapsedListBackward: EditorCommand = (state, dispatch) => {
+const joinCollapsedListBackward: EditorCommand = (state, dispatch) => {
   let block = getBlockAtCaretStart(state)
   while (block?.isFirst && block.parent && !block.type.isolating) block = block.parent
   if (!block?.parent || block.type.isolating) return false

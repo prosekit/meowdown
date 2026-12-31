@@ -53,7 +53,8 @@ function appendTextWithBreaks(parent: HTMLElement, text: string): void {
 }
 
 function atomUnitToDOM(atom: InlineMark, sourceText: string): Node {
-  switch (atom.type.name) {
+  const markName: MarkName = atom.type.name
+  switch (markName) {
     case 'mdImage': {
       const attrs = atom.attrs as object as MdImageAttrs
       return createElement('img', {
@@ -140,8 +141,19 @@ export function headingClipboardDOM(node: Plot, chunks: readonly MarkChunk[]): H
 
 const HOISTED_CHECKBOX_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'])
 
-// An `<li>` in a native list, so that other apps read a list. The checkbox of a
-// task goes into its first textblock, where `rehype-remark` looks for it.
+// The checkbox of a task goes into its first textblock, where `rehype-remark`
+// looks for it.
+function prependTaskCheckbox(item: HTMLElement, checked: boolean): void {
+  const checkbox = createElement('input', {
+    type: 'checkbox',
+    checked: checked ? '' : undefined,
+  })
+  const first = item.firstElementChild
+  const hoisted = first != null && HOISTED_CHECKBOX_TAGS.has(first.tagName)
+  ;(hoisted ? first : item).prepend(checkbox)
+}
+
+// An `<li>` in a native list, so that other apps read a list.
 function listClipboardDOM(
   node: Plot,
   attrs: MeowdownListAttrs,
@@ -166,15 +178,7 @@ function listClipboardDOM(
     },
     children,
   )
-  if (attrs.kind === 'task' && !markerHidden) {
-    const checkbox = createElement('input', {
-      type: 'checkbox',
-      checked: attrs.checked ? '' : undefined,
-    })
-    const first = children.at(0)
-    const hoisted = first != null && HOISTED_CHECKBOX_TAGS.has(first.tagName)
-    ;(hoisted ? first : item).prepend(checkbox)
-  }
+  if (attrs.kind === 'task' && !markerHidden) prependTaskCheckbox(item, !!attrs.checked)
   return createElement(attrs.kind === 'ordered' ? 'ol' : 'ul', {}, [item])
 }
 

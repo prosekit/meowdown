@@ -295,7 +295,7 @@ describe('clipboard round trip', () => {
 
 describe('selection copy', () => {
   // Selecting everything inside a single list item is "a selection within one
-  // item", so flat-list's `unwrapListSlice` intentionally strips the list
+  // item", so `unwrapListSlice` intentionally strips the list
   // wrapper: pasting into another item must not create a nested list.
   it('unwraps a single task item into plain text', () => {
     using source = setupFixture()

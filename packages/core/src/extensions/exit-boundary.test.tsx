@@ -11,7 +11,7 @@ function setup(onExitBoundary: ExitBoundaryHandler): Fixture {
   return fixture
 }
 
-// A block node that can be wrapped in a NodeSelection.
+// A block node that can be selected as a node.
 function makeTable(n: Fixture['n']) {
   return n.table(
     n.tableRow(n.tableHeaderCell('a'), n.tableHeaderCell('b')),
@@ -124,7 +124,7 @@ describe('defineExitBoundaryHandler', () => {
     expect(onExitBoundary).toHaveBeenCalledWith(expect.objectContaining({ direction: 'down' }))
   })
 
-  it('does not fire "down" for a NodeSelection with content below', async () => {
+  it('does not fire "down" for a node selection with content below', async () => {
     const onExitBoundary = vi.fn<ExitBoundaryHandler>()
     using fixture = setup(onExitBoundary)
     const { n } = fixture

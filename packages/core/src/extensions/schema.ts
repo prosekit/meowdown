@@ -24,7 +24,7 @@ function compactAttributes(attributes: Record<string, string | undefined>): Reco
   return result
 }
 
-export const Doc: Plot.Type<null> = /* @__PURE__ */ Plot.defineDoc({ blockContent: Content })
+const Doc: Plot.Type<null> = /* @__PURE__ */ Plot.defineDoc({ blockContent: Content })
 
 export const Paragraph: Plot.Tag<null> = /* @__PURE__ */ Plot.define(
   'paragraph' satisfies NodeName,

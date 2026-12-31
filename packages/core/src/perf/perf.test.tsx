@@ -24,7 +24,8 @@ describe.runIf(sizeList)('performance', () => {
   it('measures loading and typing', { timeout: TIMEOUT_MS }, async () => {
     const sizes: Record<string, SizeResult> = {}
     const report = { engine: ENGINE, userAgent: navigator.userAgent, sizes }
-    for (const size of sizeList!.split(',').map(Number)) {
+    for (const sizeText of sizeList!.split(',')) {
+      const size = Number(sizeText)
       sizes[size] = await measureSize(size, getLoadRuns(size))
       await commands.writeFile(OUTPUT_FILE, JSON.stringify(report, undefined, 2) + '\n')
     }

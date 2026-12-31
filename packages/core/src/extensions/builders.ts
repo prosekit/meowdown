@@ -28,7 +28,7 @@ import {
   TableRow,
 } from './schema.ts'
 
-export type InlineChild = string | Node
+type InlineChild = string | Node
 
 /**
  * Convert text to leaves. A `\n` becomes a line break leaf.

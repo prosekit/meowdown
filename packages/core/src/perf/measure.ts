@@ -1,4 +1,4 @@
-import { noop } from '@ocavue/utils'
+import { noop, sleep } from '@ocavue/utils'
 import type {} from '@vitest/browser-playwright'
 import { cdp } from 'vitest/browser'
 
@@ -18,7 +18,7 @@ interface Summary {
   mean: number
 }
 
-export interface LoadResult {
+interface LoadResult {
   markdownChars: number
   topLevelNodes: number
   domElements: number
@@ -42,7 +42,7 @@ export interface LoadResult {
   serializedSha256: string
 }
 
-export interface KeyResult {
+interface KeyResult {
   keys: number
   /**
    * From the `keydown` event to the new state, the updated DOM, and a forced layout.
@@ -62,7 +62,7 @@ export interface KeyResult {
   correct: boolean
 }
 
-export type Outcome<T> = T | { error: string }
+type Outcome<T> = T | { error: string }
 
 export interface SizeResult {
   load: Outcome<LoadResult>
@@ -81,10 +81,6 @@ function summarize(samples: readonly number[]): Summary {
   const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1]
   const mean = sorted.reduce((sum, value) => sum + value, 0) / sorted.length
   return { median: round(median), p95: round(p95), max: round(sorted.at(-1)!), mean: round(mean) }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function nextTask(): Promise<void> {
@@ -113,7 +109,7 @@ function toErrorMessage(error: Error): string {
   return `${error.name}: ${error.message}`.slice(0, 500)
 }
 
-async function attempt<T>(run: () => Promise<T>): Promise<Outcome<T>> {
+async function attempt<T>(run: () => T | Promise<T>): Promise<Outcome<T>> {
   try {
     return await run()
   } catch (error) {
@@ -423,12 +419,12 @@ async function measureKeys(markdown: string): Promise<Record<string, Outcome<Key
         // A failed key can leave a broken view, so the next scenario gets a new one.
         const broken = editor
         editor = undefined
-        await attempt(async () => broken?.destroy())
+        await attempt(() => broken?.destroy())
       }
     }
   } finally {
     const last = editor
-    await attempt(async () => last?.destroy())
+    await attempt(() => last?.destroy())
   }
   return results
 }

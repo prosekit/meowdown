@@ -18,7 +18,7 @@ function getBlockText(node: Node): string {
 }
 
 describe('ProseKitEditor', () => {
-  it('mounts a ProseMirror editor with the default content', async () => {
+  it('mounts an editor with the default content', async () => {
     const screen = await render(<ProseKitEditor initialMarkdown="Hello World!" />)
     await expect.element(screen.getByText('Hello World!')).toBeInTheDocument()
   })

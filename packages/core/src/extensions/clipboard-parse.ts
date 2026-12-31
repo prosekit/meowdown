@@ -36,8 +36,9 @@ function getTextElement(element: Element): Element {
   const result = element.ownerDocument.createElement('span')
   const lines = source.split('\n')
   for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     if (i > 0) result.append(element.ownerDocument.createElement('br'))
-    if (lines[i]) result.append(lines[i])
+    if (line) result.append(line)
   }
   return result
 }
@@ -179,9 +180,10 @@ export function parseClipboardHTML(html: string): OpenSlice {
   const marked = body.querySelector('[data-pm-slice]')
   const container = marked?.parentElement ?? body
   // Some systems put line breaks around the fragment.
-  for (const child of [...container.childNodes]) {
-    if (child.nodeType === Node.TEXT_NODE && !child.nodeValue?.trim()) child.remove()
-  }
+  const lineBreaks = Array.from(container.childNodes).filter((child) => {
+    return child.nodeType === Node.TEXT_NODE && !child.nodeValue?.trim()
+  })
+  for (const lineBreak of lineBreaks) lineBreak.remove()
   let content = parseClipboardDOM(container)
 
   const match = SLICE_PATTERN.exec(marked?.getAttribute('data-pm-slice') ?? '')

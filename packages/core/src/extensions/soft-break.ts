@@ -7,6 +7,7 @@ import type { Pos } from 'wordgard/doc'
 import { GardSelection, Transaction, type GardState } from 'wordgard/state'
 
 import { chainCommands, fromWordgardCommand, type EditorCommand } from '../editor/command.ts'
+import { executeCommand } from '../utils/execute-command.ts'
 import { isAfterLineBreak, isBeforeLineBreak } from '../utils/line-break.ts'
 
 import { insertCodeLineBreak } from './code-block-enter.ts'
@@ -100,7 +101,7 @@ export function insertSoftBreak(): EditorCommand {
  */
 export function defineSoftBreak(): GardState.Extension {
   return Command.handler(insertLineBreakCommand, (view) => {
-    shiftEnterCommand(view.state, view.dispatch, view)
+    executeCommand(view, shiftEnterCommand)
     // The default handler would put a break in a heading or a table cell.
     return true
   })

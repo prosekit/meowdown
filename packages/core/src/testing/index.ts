@@ -116,11 +116,4 @@ function getTestContainer(id: string): HTMLDivElement {
   return div
 }
 
-export {
-  formatSelectionSteps,
-  traceKeyAt,
-  traceKeySelection,
-  traceShiftKeySelection,
-  traceShiftWordKeySelection,
-  traceWordKeySelection,
-} from './caret.ts'
+export { traceKeyAt, traceKeySelection } from './caret.ts'

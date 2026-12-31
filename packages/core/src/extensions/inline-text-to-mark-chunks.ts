@@ -20,7 +20,7 @@ import { parseWikiEmbed, wikiEmbedBasename, type WikiEmbedOptions } from './wiki
 import type { WikilinkOptions } from './wikilink.ts'
 
 /**
- * Lookup from Lezer node type id to the ProseMirror mark.
+ * Lookup from Lezer node type id to the inline mark.
  *
  * Notable absences:
  * - `Link` / `Image` / `Autolink` are wrapper nodes; their syntax
@@ -167,8 +167,7 @@ export function inlineTextToMarkChunksWithContext(
 /**
  * The pack of one unit starting at `from`. When the chunk ending exactly there
  * closes a unit whose pack equals this one, create it with `slot: 1` instead:
- * equal packs would let ProseMirror merge the two units into one text node,
- * one mark run and one mark view. The neighbour's own pack sits at the same
+ * equal packs would merge the two units into one mark run and one element. The neighbour's own pack sits at the same
  * depth, right after `parentMarks`; at any other depth that position holds a
  * different mark (or nothing) and never compares equal.
  */
@@ -767,7 +766,7 @@ function walkImage(
  * Special walker for inline math `$formula$`/`$$formula$$`.
  *
  * The whole run carries `mdPack({key:'math'})` (so focus mode reveals it) and
- * `mdMath({formula})` (so `MathMarkView` renders it); the dollar runs
+ * `mdMath({formula})` (so `defineMath` renders it); the dollar runs
  * additionally carry `mdMark`, the shared syntax-character mark, so the
  * existing hide/reveal CSS applies to them.
  */

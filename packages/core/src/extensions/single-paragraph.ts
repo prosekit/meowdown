@@ -10,7 +10,7 @@ import { isNodeOfType } from './node-names.ts'
  * Whether the editor holds one paragraph of inline Markdown (the
  * `singleParagraph` editor config option).
  */
-export function isSingleParagraph(state: GardState): boolean {
+function isSingleParagraph(state: GardState): boolean {
   return !!getEditorConfig(state).singleParagraph
 }
 

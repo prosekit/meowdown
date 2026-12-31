@@ -8,6 +8,7 @@ import type { InlineMark } from './inline-mark.ts'
 import type { MdPackAttrs } from './inline-marks.ts'
 import { getMarkRange, getMarksAfter, getMarksBefore } from './inline-query.ts'
 import { getMarkMode } from './mark-mode-config.ts'
+import { isMarkOfType } from './mark-names.ts'
 
 /**
  * Controls how markdown syntax characters are rendered and how the clipboard's
@@ -111,7 +112,7 @@ function findRevealablePack(
 ): InlineMark | undefined {
   const marks = direction === -1 ? getMarksBefore(state, pos) : getMarksAfter(state, pos)
   for (const mark of marks) {
-    if (mark.type.name === 'mdPack') {
+    if (isMarkOfType(mark, 'mdPack')) {
       const attrs = mark.attrs as MdPackAttrs
       if ((mode === 'focus' && attrs.revealInFocus) || (mode === 'hide' && attrs.revealInHide)) {
         return mark
@@ -154,5 +155,3 @@ export function defineMarkMode(): GardState.Extension {
     Wordgard.contentAttributes.of((view) => ({ 'data-mark-mode': getMarkMode(view.state) })),
   ]
 }
-
-export { getMarkMode } from './mark-mode-config.ts'

@@ -103,7 +103,7 @@ export interface MdFileAttrs {
 
 /**
  * Attributes of the `mdMath` mark: a whole `$formula$` / `$$formula$$` inline
- * math expression, rendered by `MathMarkView`.
+ * math expression, rendered by `defineMath`.
  */
 export interface MdMathAttrs {
   /**
@@ -126,7 +126,7 @@ export interface MdMathAttrs {
  *   re-parsing the text.
  * - `slot`: `1` when the pack would otherwise equal the pack of the unit
  *   ending exactly where this one starts; equal packs would merge the two
- *   units into one mark run and one mark view.
+ *   units into one mark run and one element.
  * - `revealInFocus`/`revealInHide`: the mark modes in which the unit's
  *   source reveals around the caret.
  */

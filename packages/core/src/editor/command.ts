@@ -2,6 +2,8 @@ import type { Command } from 'wordgard/command'
 import type { Wordgard } from 'wordgard/editor'
 import type { GardState, Transaction } from 'wordgard/state'
 
+import { executeCommand } from '../utils/execute-command.ts'
+
 export type DispatchTransaction = (transaction: Transaction | Transaction.Spec) => void
 
 /**
@@ -28,7 +30,7 @@ export function chainCommands(...commands: EditorCommand[]): EditorCommand {
  * Adapt an {@link EditorCommand} for a Wordgard key binding or command handler.
  */
 export function toWordgardCommand(command: EditorCommand): Command {
-  return (view) => command(view.state, view.dispatch, view)
+  return (view) => executeCommand(view, command)
 }
 
 /**

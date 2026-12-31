@@ -511,7 +511,7 @@ describe('MarkdownView', () => {
   it('renders headings, lists and blockquotes', async () => {
     await renderView('# Title\n\n- one\n- two\n\n> quote')
     await expect.element(view.locate('h1')).toHaveTextContent('Title')
-    // flat-list renders list items as `div.prosemirror-flat-list`, like the editor.
+    // List items render as `div.prosemirror-flat-list`, like the editor.
     await expect.element(view.locate('.prosemirror-flat-list').first()).toHaveTextContent('one')
     await expect.element(view.locate('blockquote')).toHaveTextContent('quote')
   })

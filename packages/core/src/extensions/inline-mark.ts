@@ -2,14 +2,9 @@ import { once } from '@ocavue/utils'
 
 import type { MarkName } from './mark-names.ts'
 
-export type InlineMarkAttrValue = string | number | boolean | object | null | undefined
+type InlineMarkAttrValue = string | number | boolean | object | null | undefined
 
 export type InlineMarkAttrs = Readonly<Record<string, InlineMarkAttrValue>>
-
-export interface InlineMarkJSON {
-  type: MarkName
-  attrs?: InlineMarkAttrs | undefined
-}
 
 const EMPTY_ATTRS: InlineMarkAttrs = /* @__PURE__ */ Object.freeze({})
 
@@ -42,19 +37,9 @@ export class InlineMark {
     if (this === other) return true
     return this.type.name === other.type.name && isValueEqual(this.attrs, other.attrs)
   }
-
-  toJSON(): InlineMarkJSON {
-    return this.attrs === EMPTY_ATTRS
-      ? { type: this.type.name }
-      : { type: this.type.name, attrs: this.attrs }
-  }
-
-  static fromJSON(json: InlineMarkJSON): InlineMark {
-    return getMarkBuilders()[json.type].create(json.attrs)
-  }
 }
 
-export interface MarkBuilder {
+interface MarkBuilder {
   create: (attrs?: object | null) => InlineMark
 }
 

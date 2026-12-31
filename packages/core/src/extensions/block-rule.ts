@@ -1,5 +1,5 @@
-import { autoJoinBlocks, Command, enter, findWrappable, wrapBlockRange } from 'wordgard/command'
-import { Node, Plot, type ChangeSet, type Pos } from 'wordgard/doc'
+import { autoJoinBlocks, findWrappable, wrapBlockRange } from 'wordgard/command'
+import { Plot, type ChangeSet, type Pos } from 'wordgard/doc'
 import { InputRule } from 'wordgard/editor'
 import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
 
@@ -79,39 +79,5 @@ export function defineWrappingInputRule(
       changes.push(wrapBlockRange(range, tag))
     }
     return autoJoinBlocks(state, { changes: { merge: changes } })
-  })
-}
-
-export interface BlockEnterRuleOptions {
-  /**
-   * Matched against the text between the start of the textblock and the caret.
-   */
-  regex: RegExp
-  /**
-   * The tag of the textblock that the match opens.
-   */
-  getTag: (match: RegExpExecArray) => Plot.Tag
-}
-
-/**
- * An enter rule whose match turns the textblock into a block node. In a single
- * paragraph the match is left as typed text, like {@link defineBlockInputRule}.
- */
-export function defineBlockEnterRule({
-  regex,
-  getTag,
-}: BlockEnterRuleOptions): GardState.Extension {
-  return Command.handler(enter, (view) => {
-    const { state } = view
-    if (state.readOnly || view.composing || !state.selection.isCursor) return false
-    if (getEditorConfig(state).singleParagraph) return false
-    const { head } = state.sel
-    const block = head.textblockParent
-    if (!block || block.start !== head.parent.start) return false
-    if (block.type.hasRole(Node.Role.Code)) return false
-    const textBefore = block.node.textContent({ to: head.pos - block.start })
-    const match = regex.exec(textBefore)
-    if (!match || match.index !== 0) return false
-    return replaceTextblockStart(state, block, head.pos, getTag(match)) ?? false
   })
 }

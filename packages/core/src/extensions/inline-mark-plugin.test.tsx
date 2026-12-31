@@ -1,3 +1,4 @@
+import { returnTrue } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { GardState } from 'wordgard/state'
@@ -204,7 +205,7 @@ describe('inlineMarkPlugin', () => {
     expect(stars).toBeGreaterThan(0)
     // Delete the leading "**".
     fixture.view.dispatch({ changes: { from: stars, to: stars + 2 } })
-    const text = fixture.doc.textContent
+    const text = fixture.doc.textContent()
     expect(text).not.toContain('**bold**')
     const boldPos = findText(fixture.doc, 'bold')
     expect(marksAt(fixture.state, boldPos + 1)).toEqual([])
@@ -550,7 +551,7 @@ describe('configuration changes', () => {
     using fixture = setup('[a.pdf](a.pdf)')
     expect(marksAt(fixture.state, 3)).toContain('mdLinkText')
 
-    updateEditorConfig(fixture.editor, { resolveFileLink: () => true })
+    updateEditorConfig(fixture.editor, { resolveFileLink: returnTrue })
     expect(marksAt(fixture.state, 3)).toContain('mdFile')
     expect(marksAt(fixture.state, 3)).not.toContain('mdLinkText')
   })

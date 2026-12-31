@@ -22,7 +22,7 @@ const tree = gfmParser.parse('Meeting with [[Ada Lovelace|Ada]]')
 ## Block AST
 
 `parseMarkdownAst` and `serializeMarkdownAst` work in Node or the browser without
-ProseMirror, an editor, or a DOM. They use the same block parsing and serialization
+an editor or a DOM. They use the same block parsing and serialization
 rules as the editor's `markdownToDoc` and `docToMarkdown`.
 
 ```ts
@@ -81,7 +81,7 @@ The serializer normalizes the whole document using existing editor rules. It is
 widths, and table layout. The AST provides no stable item IDs.
 
 The editor adapters are internal persistence projections, not a way to preserve
-arbitrary ProseMirror marks and extension nodes. They can attach `segments` to raw
+arbitrary editor marks and extension nodes. They can attach `segments` to raw
 inline values to retain text-boundary-sensitive continuation behavior. Changing a
 value invalidates those recorded segments. Unsupported editor blocks use `ignored`
 nodes, which emit nothing but keep list-run boundaries; standalone editor text uses

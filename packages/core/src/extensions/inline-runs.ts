@@ -23,7 +23,7 @@ export function hasSyntaxMark(marks: readonly InlineMark[]): boolean {
 /**
  * A piece of a textblock's text with a uniform mark set.
  */
-export interface InlineRunChild {
+interface InlineRunChild {
   text: string
   marks: readonly InlineMark[]
 }

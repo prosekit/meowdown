@@ -12,7 +12,7 @@ import type { CommandAction, CommandActions, CommandCreator, EditorCommand } fro
 /**
  * Registers named command creators. `Editor.commands` exposes them.
  */
-export const commandFacet: GardState.Facet<
+const commandFacet: GardState.Facet<
   Record<string, CommandCreator>,
   Record<string, CommandCreator>
 > = /* @__PURE__ */ GardState.Facet.define<

@@ -9,9 +9,11 @@ import type {
   MdWikilinkAttrs,
 } from '../extensions/inline-marks.ts'
 import { groupInlineRuns, hasSyntaxMark } from '../extensions/inline-runs.ts'
+import type { MarkName } from '../extensions/mark-names.ts'
 
 function getAtomDisplayText(atom: InlineMark): string {
-  switch (atom.type.name) {
+  const markName: MarkName = atom.type.name
+  switch (markName) {
     case 'mdWikilink': {
       const attrs = atom.attrs as object as MdWikilinkAttrs
       return attrs.display || attrs.target

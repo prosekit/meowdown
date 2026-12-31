@@ -435,7 +435,7 @@ describe('MarkdownEditor', () => {
   })
 
   // React's `className` is a whole-attribute write, so letting it own the
-  // editable root would drop the `ProseMirror` class ProseMirror adds itself —
+  // editable root would drop the `ProseMirror` class the editor adds itself —
   // silently unstyling the whole editor until it remounts.
   it('keeps the ProseMirror class when editorClassName changes', async () => {
     const screen = await render(

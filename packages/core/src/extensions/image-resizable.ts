@@ -10,7 +10,7 @@ function isFinitePositive(value: number): boolean {
  * The size after the bottom right corner moves by `deltaX` and `deltaY`. The
  * size keeps `aspectRatio`, and follows the sum of both distances.
  */
-export function calcCornerResize(
+function calcCornerResize(
   width: number,
   height: number,
   deltaX: number,

@@ -7,7 +7,7 @@ import type {
   MarkdownTableCell,
   MarkdownTableRow,
 } from '@meowdown/markdown'
-import type { Mark, Node, Plot } from 'wordgard/doc'
+import type { Leaf, Mark, Node, Plot } from 'wordgard/doc'
 
 import { getDocFrontmatter } from '../extensions/frontmatter.ts'
 import {
@@ -50,15 +50,17 @@ function readBlocks(node: Plot): MarkdownBlock[] {
   return node.content.map(readBlock)
 }
 
-function readBlock(node: Node): MarkdownBlock {
-  if (node.isLeaf) {
-    if (node.is(HorizontalRule)) {
-      return { type: 'horizontalRule', marker: node.param.marker ?? undefined }
-    }
-    if (node.is(HTMLComment)) return { type: 'htmlComment', value: node.param.content }
-    if (node.isText) return { type: 'text', value: node.param as string }
-    return { type: 'ignored', value: '', hasContent: false }
+function readLeaf(leaf: Leaf): MarkdownBlock {
+  if (leaf.is(HorizontalRule)) {
+    return { type: 'horizontalRule', marker: leaf.param.marker ?? undefined }
   }
+  if (leaf.is(HTMLComment)) return { type: 'htmlComment', value: leaf.param.content }
+  if (leaf.isText) return { type: 'text', value: leaf.param as string }
+  return { type: 'ignored', value: '', hasContent: false }
+}
+
+function readBlock(node: Node): MarkdownBlock {
+  if (node.isLeaf) return readLeaf(node)
   const tag = node.tag
   if (tag.is(Paragraph.type)) {
     const inline = readInline(node)

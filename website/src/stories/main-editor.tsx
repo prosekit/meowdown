@@ -116,7 +116,7 @@ function MainEditorDemo() {
     [setParams],
   )
 
-  // ProseMirror -> CodeMirror, as the smallest patch that gets there, so the
+  // Meowdown -> CodeMirror, as the smallest patch that gets there, so the
   // source caret and scroll position survive. The `remote` annotation is what
   // stops the write from coming straight back as a user edit.
   const writeSourceText = useCallback(() => {
@@ -129,7 +129,7 @@ function MainEditorDemo() {
     view.dispatch({ changes: patch, annotations: Transaction.remote.of(true) })
   }, [shareMarkdown])
 
-  // CodeMirror -> ProseMirror. setMarkdown no-ops on equivalent markdown and
+  // CodeMirror -> Meowdown. setMarkdown no-ops on equivalent markdown and
   // stays silent to onDocChange, so neither direction echoes.
   const writeRichText = useCallback(
     (markdown: string) => {

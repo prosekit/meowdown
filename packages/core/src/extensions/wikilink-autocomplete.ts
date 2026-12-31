@@ -1,4 +1,4 @@
-import type { Pos } from 'wordgard/doc'
+import type { ChangeSet, Pos } from 'wordgard/doc'
 import { Decoration, Wordgard } from 'wordgard/editor'
 import { GardState, Transaction } from 'wordgard/state'
 
@@ -169,22 +169,31 @@ function followCursor(
   return matchRule(state, previous.from, head, ignores)
 }
 
+function mapIgnores(ignores: readonly number[], changes: ChangeSet): number[] {
+  const mapped: number[] = []
+  for (const ignore of ignores) {
+    const pos = changes.mapPos(ignore, 1, 'around')
+    if (pos != null && !mapped.includes(pos)) mapped.push(pos)
+  }
+  return mapped
+}
+
+function mapMatching(matching: Matching, changes: ChangeSet): Matching {
+  return {
+    ...matching,
+    from: changes.mapPos(matching.from, 1),
+    to: changes.mapPos(matching.to, -1),
+  }
+}
+
 function updateAutocomplete(value: AutocompleteState, transaction: Transaction): AutocompleteState {
   const { state, startState, changes } = transaction
   const isIgnored = transaction.effects.some((effect) => effect.is(ignoreMatchEffect))
   if (!isIgnored && !transaction.docChanged && state.selection.eq(startState.selection))
     return value
 
-  const ignores: number[] = []
-  for (const ignore of value.ignores) {
-    const pos = changes.mapPos(ignore, 1, 'around')
-    if (pos != null && !ignores.includes(pos)) ignores.push(pos)
-  }
-  const previous: Matching | undefined = value.matching && {
-    ...value.matching,
-    from: changes.mapPos(value.matching.from, 1),
-    to: changes.mapPos(value.matching.to, -1),
-  }
+  const ignores = mapIgnores(value.ignores, changes)
+  const previous = value.matching && mapMatching(value.matching, changes)
 
   if (isIgnored) {
     if (previous) ignores.push(previous.from)

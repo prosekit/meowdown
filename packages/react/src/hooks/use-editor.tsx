@@ -6,14 +6,7 @@ import {
   type TypedEditor,
 } from '@meowdown/core'
 import { noop } from '@ocavue/utils'
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react'
+import { createContext, use, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import type { GardState } from 'wordgard/state'
 
 const EditorContext = createContext<TypedEditor | undefined>(undefined)
@@ -53,7 +46,7 @@ function subscribeNothing(): VoidFunction {
  * Return the editor of the nearest `EditorProvider`.
  */
 export function useEditor(options?: UseEditorOptions): TypedEditor {
-  const editor = useContext(EditorContext)
+  const editor = use(EditorContext)
   if (!editor) {
     throw new Error('[meowdown] useEditor must be used inside an EditorProvider')
   }
@@ -81,7 +74,7 @@ export interface EditorHookOptions {
 }
 
 function useEditorFrom(options: EditorHookOptions | undefined): TypedEditor {
-  const contextEditor = useContext(EditorContext)
+  const contextEditor = use(EditorContext)
   const editor = options?.editor ?? contextEditor
   if (!editor) {
     throw new Error('[meowdown] an editor hook must be used inside an EditorProvider')

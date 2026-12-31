@@ -563,7 +563,7 @@ function continuationPrefix(line: string, prefix: string): string {
 /**
  * The lazy spelling's indent: the whitespace the containers write after the
  * last `>` marker, which is also the columns the parser dedents an unmarked
- * continuation line by (`sliceColumn` in `md-to-pm.ts`). The single space
+ * continuation line by (`sliceColumn` in `parse.ts`). The single space
  * directly after the `>` belongs to the marker, not to the indent. A prefix
  * with no `>` to drop has flush left as its only lazy spelling: its columns
  * are the list's own indent, and writing them would just re-match the item.

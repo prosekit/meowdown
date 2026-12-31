@@ -9,8 +9,6 @@ import type { MeowdownHorizontalRuleAttrs } from './node-attrs.ts'
 import { HorizontalRule, Paragraph } from './schema.ts'
 import { findTable } from './table-utils.ts'
 
-export type { MeowdownHorizontalRuleAttrs } from './node-attrs.ts'
-
 function createHorizontalRule(): Leaf {
   return HorizontalRule.of({ marker: null })
 }

@@ -5,7 +5,7 @@ import { Blockquote, CodeBlock, Heading, List } from './schema.ts'
 
 // Pasting over all of its content keeps such a node around the new content.
 function definesContext(type: Plot.Type): boolean {
-  return type === Heading || type === Blockquote.type || type === CodeBlock || !!type.isolating
+  return type === Heading || type === Blockquote.type || type === CodeBlock || type.isolating
 }
 
 // Copied content brings such a node along when the target has room for it.
@@ -47,6 +47,51 @@ function getCoveredDepths(from: Pos, to: Pos, starts: Pos.Plot[], ends: Pos.Plot
   return depths
 }
 
+interface PasteTarget {
+  /**
+   * The plot that receives the content.
+   */
+  readonly parent: Pos.Plot
+  readonly from: number
+  readonly to: number
+}
+
+/**
+ * The ranges that the content can replace, in the order to try them. The first
+ * one replaces the most ancestors that the range covers completely.
+ */
+function getPasteTargets(from: Pos, to: Pos): PasteTarget[] {
+  const starts = getAncestors(from)
+  const ends = getAncestors(to)
+  const openTargets: PasteTarget[] = []
+  const coveredTargets = new Map<number, PasteTarget>(
+    getCoveredDepths(from, to, starts, ends).map((depth) => {
+      const target = {
+        parent: starts[depth - 1],
+        from: starts[depth].before,
+        to: ends[depth].after,
+      }
+      return [depth, target]
+    }),
+  )
+  const caretTarget: PasteTarget = { parent: from.parent, from: from.pos, to: to.pos }
+  let preferredTarget = caretTarget
+  let atStart = true
+  for (let depth = from.depth; depth > 0; depth--) {
+    if (definesContext(starts[depth].type)) break
+    const target = coveredTargets.get(depth)
+    atStart &&= starts[depth].start === from.pos - (from.depth - depth)
+    if (target) {
+      preferredTarget = target
+    } else if (atStart) {
+      openTargets.unshift({ parent: starts[depth - 1], from: starts[depth].before, to: to.pos })
+    }
+  }
+  const targets = [caretTarget, ...openTargets, ...coveredTargets.values()]
+  const preferredIndex = targets.indexOf(preferredTarget)
+  return [...targets.slice(preferredIndex), ...targets.slice(0, preferredIndex)]
+}
+
 // The first node at every open depth, from the outermost node inwards.
 function getLeftNodes({ content, openStart }: OpenSlice): Array<Node | undefined> {
   const nodes: Array<Node | undefined> = []
@@ -57,6 +102,26 @@ function getLeftNodes({ content, openStart }: OpenSlice): Array<Node | undefined
     siblings = node?.isPlot ? node.content : []
   }
   return nodes
+}
+
+/**
+ * The depth of the outermost left node to keep, so that the content brings its
+ * defining nodes along unless `parent` already is such a node.
+ */
+function getPreferredDepth(
+  leftNodes: ReadonlyArray<Node | undefined>,
+  openStart: number,
+  parent: Plot,
+): number {
+  let preferredDepth = openStart
+  for (let depth = openStart - 1; depth >= 0; depth--) {
+    const node = leftNodes[depth]
+    if (!node?.isPlot) break
+    const defines = definesContent(node.type)
+    if (defines && !node.tag.eq(parent.tag)) preferredDepth = depth
+    else if (defines || !node.isTextblock) break
+  }
+  return preferredDepth
 }
 
 function pushOpenEnd(tokens: Token[], nodes: readonly Node[], openEnd: number): void {
@@ -163,63 +228,20 @@ export function createPasteChange(
   }
   const start = doc.resolve(from)
   const end = doc.resolve(to)
-  const starts = getAncestors(start)
-  const ends = getAncestors(end)
   const canInsert = (plot: Pos.Plot, node: Node) => doc.schema.canContain(plot.type, node.type)
 
   if (isClosed && start.parent.start === end.parent.start && canInsert(start.parent, content[0])) {
     return replace(from, to, 0, start.parent)
   }
 
-  interface Target {
-    parent: Pos.Plot
-    from: number
-    to: number
-  }
-  const caretTarget: Target = { parent: start.parent, from, to }
-  const covered = getCoveredDepths(start, end, starts, ends)
-  const openTargets: Target[] = []
-  const coveredTargets = new Map<number, Target>(
-    covered.map((depth) => {
-      const target = {
-        parent: starts[depth - 1],
-        from: starts[depth].before,
-        to: ends[depth].after,
-      }
-      return [depth, target]
-    }),
-  )
-  let preferredTarget = caretTarget
-  let atStart = true
-  for (let depth = start.depth; depth > 0; depth--) {
-    if (definesContext(starts[depth].type)) break
-    const target = coveredTargets.get(depth)
-    atStart &&= starts[depth].start === from - (start.depth - depth)
-    if (target) {
-      preferredTarget = target
-    } else if (atStart) {
-      openTargets.unshift({ parent: starts[depth - 1], from: starts[depth].before, to })
-    }
-  }
-  const targets = [caretTarget, ...openTargets, ...coveredTargets.values()]
-  const preferredIndex = targets.indexOf(preferredTarget)
-
+  const targets = getPasteTargets(start, end)
   const leftNodes = getLeftNodes(slice)
-  let preferredDepth = openStart
-  for (let depth = openStart - 1; depth >= 0; depth--) {
-    const node = leftNodes[depth]
-    if (!node?.isPlot) break
-    const defines = definesContent(node.type)
-    if (defines && !node.tag.eq(preferredTarget.parent.node.tag)) preferredDepth = depth
-    else if (defines || !node.isTextblock) break
-  }
-
+  const preferredDepth = getPreferredDepth(leftNodes, openStart, targets[0].parent.node)
   for (let j = openStart; j >= 0; j--) {
     const depth = (j + preferredDepth + 1) % (openStart + 1)
     const node = leftNodes[depth]
     if (!node) continue
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[(i + preferredIndex) % targets.length]
+    for (const target of targets) {
       if (canInsert(target.parent, node)) {
         return replace(target.from, target.to, depth, target.parent)
       }
