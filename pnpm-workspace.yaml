@@ -100,6 +100,7 @@ catalog:
   vitest: ^5.1.2
   vitest-browser-commands: ^0.5.0
   vitest-browser-react: ^2.3.0
+  wordgard: 0.8.0
   wrangler: ^4.173.1
 
 catalogs:
@@ -135,6 +136,9 @@ allowBuilds:
   esbuild: false
   simple-git-hooks: false
   workerd: false
+
+patchedDependencies:
+  wordgard@0.8.0: patches/wordgard@0.8.0.patch
 
 # Keep these commented examples for future pkg.pr.new testing; do not remove them.
 # "blockExoticSubdeps" and "overrides" install packages from pkg.pr.new

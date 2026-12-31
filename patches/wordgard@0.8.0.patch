@@ -1,0 +1,41 @@
+diff --git a/dist/doc.d.ts b/dist/doc.d.ts
+index 1111111..2222222 100644
+--- a/dist/doc.d.ts
++++ b/dist/doc.d.ts
+@@ -841,6 +841,10 @@ declare class Slice {
+ type _Node = Node;
+ type _Plot = Plot;
+ type _Doc = Plot.Doc;
+ type _Tag = Plot.Tag;
++type _NodeTag = Node.Tag;
++type _NodeType = Node.Type;
++type _PlotTag = Plot.Tag;
++type _PlotType = Plot.Type;
+ /**
+ This class represents a {@link Plot.Doc.resolve resolved}
+ position.
+@@ -1045,11 +1049,11 @@ declare namespace Pos {
+         /**
+         The tag of the target node.
+         */
+-        get tag(): Node.Tag;
++        get tag(): _NodeTag;
+         /**
+         The type of the target node.
+         */
+-        get type(): Node.Type;
++        get type(): _NodeType;
+     }
+     /**
+     Subclass of {@link Pos.Node} that points at a plot node.
+@@ -1073,8 +1077,8 @@ declare namespace Pos {
+         A {@link Pos} at the end of this plot.
+         */
+         get posAtEnd(): Pos;
+-        get tag(): Plot.Tag;
+-        get type(): Plot.Type;
++        get tag(): _PlotTag;
++        get type(): _PlotType;
+         /**
+         Get the content of this plot.
+         */
