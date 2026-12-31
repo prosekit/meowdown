@@ -1,18 +1,15 @@
-import { definePlugin } from '@prosekit/core'
-import { Plugin } from '@prosekit/pm/state'
 import { describe, expect, it } from 'vitest'
+import { Wordgard } from 'wordgard/editor'
 
-import { WIKILINK_VIEW_PREVIEW_CLASS } from '../class-names.ts'
-import { setupFixture, type Fixture } from '../testing/index.ts'
-
-import type { MarkMode } from './mark-mode.ts'
+import { setupFixture, type Fixture } from '../wordgard/blocks-fixture.ts'
+import type { MarkMode } from '../wordgard/caret-fixture.ts'
 
 const ALL_MODES: MarkMode[] = ['hide', 'focus', 'show']
 
 // The scroll assertions need a scrollable ancestor; the mount container gets a
 // fixed height so a tall document overflows it.
-function makeScroller(): HTMLElement {
-  const container = document.getElementById('test-container') as HTMLElement
+function makeScroller(fixture: Fixture): HTMLElement {
+  const container = fixture.view.scrollDOM
   container.style.height = '200px'
   container.style.overflow = 'auto'
   return container
@@ -28,7 +25,8 @@ function setLongDoc(fixture: Fixture, last: string): void {
 }
 
 function dispatchScrollIntoView(fixture: Fixture): void {
-  fixture.view.dispatch(fixture.view.state.tr.scrollIntoView())
+  fixture.editor.scrollIntoView()
+  fixture.view.flush()
 }
 
 // Vertical containment within the scroller's client box (the same bounds the
@@ -49,7 +47,7 @@ function getLastTextRect(fixture: Fixture): DOMRect {
 }
 
 function wikilinkPreview(fixture: Fixture): Element {
-  const preview = fixture.dom.querySelector(`.${WIKILINK_VIEW_PREVIEW_CLASS}`)
+  const preview = fixture.dom.querySelector('[data-md-preview="mdWikilink"]')
   if (preview == null) throw new Error('no wikilink preview rendered')
   return preview
 }
@@ -57,7 +55,7 @@ function wikilinkPreview(fixture: Fixture): Element {
 describe.each(ALL_MODES)('scroll to an atom mark boundary in %s mode', (mode) => {
   it('scrolls to the caret after a trailing wikilink', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, '[[This is a backlink]]<a>')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
@@ -67,7 +65,7 @@ describe.each(ALL_MODES)('scroll to an atom mark boundary in %s mode', (mode) =>
 
   it('scrolls to the caret before a leading wikilink', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, '<a>[[This is a backlink]]')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
@@ -77,7 +75,7 @@ describe.each(ALL_MODES)('scroll to an atom mark boundary in %s mode', (mode) =>
 
   it('scrolls to the head of a selection that swallowed a wikilink', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, 'before <a>[[This is a backlink]]<b>')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
@@ -88,7 +86,7 @@ describe.each(ALL_MODES)('scroll to an atom mark boundary in %s mode', (mode) =>
   it('does not scroll while the caret is already visible', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: mode } })
     const { n } = fixture
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     const fillers = Array.from({ length: 40 }, (_, i) => n.paragraph(`filler ${String(i)}`))
     fixture.set(n.doc(n.paragraph('[[This is a backlink]]<a>'), ...fillers))
     fixture.view.focus()
@@ -103,7 +101,7 @@ describe('scroll to a hidden run boundary in hide mode', () => {
   // point; the takeover must land on the probe from the run's far end.
   it('scrolls to the caret after trailing hidden syntax', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, 'tail **bold**<a>')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
@@ -115,7 +113,7 @@ describe('scroll to a hidden run boundary in hide mode', () => {
 describe('the default scroll path', () => {
   it('still scrolls to a plain text caret', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, 'This is just plain text<a>')
     scroller.scrollTop = 0
     dispatchScrollIntoView(fixture)
@@ -127,11 +125,13 @@ describe('the default scroll path', () => {
 describe('scrollMargin', () => {
   it('keeps the configured margin below the caret', () => {
     using fixture = setupFixture({ extensionOptions: { markMode: 'hide' } })
-    fixture.editor.use(definePlugin(new Plugin({ props: { scrollMargin: 20 } })))
-    const scroller = makeScroller()
+    const scroller = makeScroller(fixture)
     setLongDoc(fixture, '[[This is a backlink]]<a>')
     scroller.scrollTop = 0
-    dispatchScrollIntoView(fixture)
+    fixture.view.dispatch({
+      effects: Wordgard.scrollIntoView(fixture.state.selection, { yMargin: 20 }),
+    })
+    fixture.view.flush()
     const bounds = scroller.getBoundingClientRect()
     const scrollerBottom = bounds.top + scroller.clientHeight
     const gap = scrollerBottom - wikilinkPreview(fixture).getBoundingClientRect().bottom

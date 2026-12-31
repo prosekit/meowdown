@@ -1,14 +1,10 @@
-import { createEditor } from '@prosekit/core'
 import { describe, expect, it } from 'vitest'
 
-import { defineEditorExtension } from './extension.ts'
-
-describe('defineEditorExtension', () => {
-  it('builds a document covering every node type', () => {
-    const extension = defineEditorExtension()
-    const editor = createEditor({ extension })
-    const n = editor.nodes
-
+import { nodes as n } from '../wordgard/commands-fixture.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { documentSchema } from '../wordgard/schema.ts'
+describe('Wordgard document schema', () => {
+  it('builds a document covering every block type', () => {
     const doc = n.doc(
       n.heading({ level: 1 }, 'Title'),
       n.paragraph('A paragraph.'),
@@ -25,243 +21,33 @@ describe('defineEditorExtension', () => {
       n.htmlComment({ content: '<!-- a comment -->' }),
     )
 
-    expect(doc.toJSON()).toMatchInlineSnapshot(`
-      {
-        "attrs": {
-          "frontmatter": null,
-          "frontmatterTight": false,
-        },
-        "content": [
-          {
-            "attrs": {
-              "closingHashes": null,
-              "level": 1,
-              "setextUnderline": null,
-            },
-            "content": [
-              {
-                "text": "Title",
-                "type": "text",
-              },
-            ],
-            "type": "heading",
-          },
-          {
-            "content": [
-              {
-                "text": "A paragraph.",
-                "type": "text",
-              },
-            ],
-            "type": "paragraph",
-          },
-          {
-            "content": [
-              {
-                "content": [
-                  {
-                    "text": "A quote.",
-                    "type": "text",
-                  },
-                ],
-                "type": "paragraph",
-              },
-            ],
-            "type": "blockquote",
-          },
-          {
-            "attrs": {
-              "checked": false,
-              "collapsed": false,
-              "kind": "bullet",
-              "marker": null,
-              "markerGap": 1,
-              "order": null,
-              "taskMarker": null,
-            },
-            "content": [
-              {
-                "content": [
-                  {
-                    "text": "A bullet item.",
-                    "type": "text",
-                  },
-                ],
-                "type": "paragraph",
-              },
-            ],
-            "type": "list",
-          },
-          {
-            "attrs": {
-              "checked": false,
-              "collapsed": false,
-              "kind": "ordered",
-              "marker": null,
-              "markerGap": 1,
-              "order": 1,
-              "taskMarker": null,
-            },
-            "content": [
-              {
-                "content": [
-                  {
-                    "text": "An ordered item.",
-                    "type": "text",
-                  },
-                ],
-                "type": "paragraph",
-              },
-            ],
-            "type": "list",
-          },
-          {
-            "attrs": {
-              "checked": false,
-              "collapsed": false,
-              "kind": "task",
-              "marker": null,
-              "markerGap": 1,
-              "order": null,
-              "taskMarker": null,
-            },
-            "content": [
-              {
-                "content": [
-                  {
-                    "text": "A task item.",
-                    "type": "text",
-                  },
-                ],
-                "type": "paragraph",
-              },
-            ],
-            "type": "list",
-          },
-          {
-            "attrs": {
-              "fenceLength": null,
-              "fenceStyle": null,
-              "language": "ts",
-            },
-            "content": [
-              {
-                "text": "const x = 1",
-                "type": "text",
-              },
-            ],
-            "type": "codeBlock",
-          },
-          {
-            "content": [
-              {
-                "content": [
-                  {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
-                    "content": [
-                      {
-                        "content": [
-                          {
-                            "text": "H1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
-                      },
-                    ],
-                    "type": "tableHeaderCell",
-                  },
-                  {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
-                    "content": [
-                      {
-                        "content": [
-                          {
-                            "text": "H2",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
-                      },
-                    ],
-                    "type": "tableHeaderCell",
-                  },
-                ],
-                "type": "tableRow",
-              },
-              {
-                "content": [
-                  {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
-                    "content": [
-                      {
-                        "content": [
-                          {
-                            "text": "A1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
-                      },
-                    ],
-                    "type": "tableCell",
-                  },
-                  {
-                    "attrs": {
-                      "align": null,
-                      "colspan": 1,
-                      "colwidth": null,
-                      "rowspan": 1,
-                    },
-                    "content": [
-                      {
-                        "content": [
-                          {
-                            "text": "B1",
-                            "type": "text",
-                          },
-                        ],
-                        "type": "paragraph",
-                      },
-                    ],
-                    "type": "tableCell",
-                  },
-                ],
-                "type": "tableRow",
-              },
-            ],
-            "type": "table",
-          },
-          {
-            "attrs": {
-              "marker": null,
-            },
-            "type": "horizontalRule",
-          },
-          {
-            "attrs": {
-              "content": "<!-- a comment -->",
-            },
-            "type": "htmlComment",
-          },
-        ],
-        "type": "doc",
-      }
-    `)
+    const restored = documentSchema.docFromJSON(structuredClone(doc.toJSON()))
+    expect(restored.eq(doc)).toBe(true)
+    expect(docToMarkdown(restored)).toBe(
+      [
+        '# Title',
+        '',
+        'A paragraph.',
+        '',
+        '> A quote.',
+        '',
+        '- A bullet item.',
+        '1. An ordered item.',
+        '- [ ] A task item.',
+        '',
+        '```ts',
+        'const x = 1',
+        '```',
+        '',
+        '| H1 | H2 |',
+        '| --- | --- |',
+        '| A1 | B1 |',
+        '',
+        '---',
+        '',
+        '<!-- a comment -->',
+        '',
+      ].join('\n'),
+    )
   })
 })

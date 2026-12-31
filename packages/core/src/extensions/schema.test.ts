@@ -1,29 +1,28 @@
 import { describe, expect, it } from 'vitest'
+import { Leaf } from 'wordgard/doc'
 
-import { getMarkBuilders, getNodeBuilders } from './schema.ts'
-
-describe('getNodeBuilders', () => {
+import { getInlineRuns } from '../wordgard/inline-runs.ts'
+import { Paragraph, documentSchema } from '../wordgard/schema.ts'
+describe('Wordgard node types', () => {
   it('builds a node from the shared schema', () => {
-    const nodes = getNodeBuilders()
-    const paragraph = nodes.paragraph('hello')
-    expect(paragraph.type.name).toBe('paragraph')
-    expect(paragraph.textContent).toBe('hello')
+    const paragraph = Paragraph.create([Leaf.text('hello')])
+    expect(documentSchema.nodes).toContain(paragraph.type)
+    expect(paragraph.textContent()).toBe('hello')
   })
-
-  it('returns a memoized instance', () => {
-    expect(getNodeBuilders()).toBe(getNodeBuilders())
+  it('reuses the schema paragraph tag', () => {
+    expect(Paragraph.create().tag).toBe(Paragraph.create().tag)
   })
 })
-
-describe('getMarkBuilders', () => {
-  it('applies a mark to its children', () => {
-    const marks = getMarkBuilders()
-    const nodes = marks.mdStrong('bold')
-    const markNames = nodes.flatMap((node) => node.marks.map((mark) => mark.type.name))
-    expect(markNames).toContain('mdStrong')
+describe('Markdown marks', () => {
+  it('applies a strong mark to the text between delimiters', () => {
+    const paragraph = Paragraph.create([Leaf.text('**bold**')])
+    const runs = getInlineRuns(paragraph)
+    expect(
+      runs.some(({ from, to, mark }) => mark.name === 'mdStrong' && from <= 2 && to >= 6),
+    ).toBe(true)
   })
-
-  it('returns a memoized instance', () => {
-    expect(getMarkBuilders()).toBe(getMarkBuilders())
+  it('memoizes the inline marks for a paragraph', () => {
+    const paragraph = Paragraph.create([Leaf.text('**bold**')])
+    expect(getInlineRuns(paragraph)).toBe(getInlineRuns(paragraph))
   })
 })

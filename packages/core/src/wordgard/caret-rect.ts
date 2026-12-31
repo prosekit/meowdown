@@ -15,7 +15,7 @@ export function findNativeCaretRect(view: Wordgard) {
   return Array.from(range.getClientRects()).findLast((rect) => rect.height > 0)
 }
 
-function findAtomRect(view: Wordgard, head: number) {
+export function findAtomRect(view: Wordgard, head: number) {
   const { node } = view.domAtPos(head)
   const parent = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element)
   const container = parent?.closest('p,h1,h2,h3,h4,h5,h6') ?? parent

@@ -1,11 +1,24 @@
-import { createTestEditor } from '@prosekit/core/test'
 import { expect, it } from 'vitest'
 
-import { defineEditorExtension } from './extension.ts'
-import { NODE_NAMES } from './node-names.ts'
-
-it('editor schema node names match NODE_NAMES exactly', () => {
-  const editor = createTestEditor({ extension: defineEditorExtension() })
-  const schemaNodeNames = Object.keys(editor.schema.nodes).sort()
-  expect(schemaNodeNames).toEqual([...NODE_NAMES].sort())
+import { documentSchema } from '../wordgard/schema.ts'
+it('has the expected Wordgard schema node names', () => {
+  expect(documentSchema.nodes.map((node) => node.name).sort()).toEqual(
+    [
+      'Doc',
+      'Text',
+      'Paragraph',
+      'Heading',
+      'Blockquote',
+      'ListItem',
+      'CodeBlock',
+      'HorizontalRule',
+      'HTMLComment',
+      'Table',
+      'TableRow',
+      'Cell',
+      'HeaderCell',
+      'LineBreak',
+      'Frontmatter',
+    ].sort(),
+  )
 })

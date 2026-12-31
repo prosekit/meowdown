@@ -1414,6 +1414,8 @@ wordgard-editor.meowdown-editor {
 }
 
 wg-scroller > wg-content.meowdown-content {
+  align-self: flex-start;
+  min-height: 100%;
   caret-color: transparent;
   min-width: 0;
   padding: revert-layer;

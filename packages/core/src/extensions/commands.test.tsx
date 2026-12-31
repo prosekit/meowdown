@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { Command } from 'wordgard/command'
+import { undo } from 'wordgard/history'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
-import { setupHeadlessFixture } from '../testing/headless.ts'
-
-import { deleteBlock } from './commands.ts'
+import { setupFixture } from '../wordgard/blocks-fixture.ts'
+import { insertMarkdown, turnIntoText, deleteBlock } from '../wordgard/commands.ts'
+import { docToMarkdown } from '../wordgard/converters.ts'
+import { insertTrigger } from '../wordgard/links-trigger.ts'
 
 describe('insertMarkdown', () => {
   it('inserts a lone-paragraph fragment inline at the cursor', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello <a>world')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -17,7 +20,7 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    expect(editor.commands.insertMarkdown('brave **new** ')).toBe(true)
+    expect(Command.dispatch(editor, insertMarkdown, 'brave **new** ')).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -28,8 +31,8 @@ describe('insertMarkdown', () => {
   })
 
   it('collapses an active selection instead of deleting it', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>Hello<b> world')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -38,7 +41,7 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    editor.commands.insertMarkdown('Goodbye ')
+    Command.dispatch(editor, insertMarkdown, 'Goodbye ')
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -48,9 +51,9 @@ describe('insertMarkdown', () => {
     `)
   })
 
-  it('inserts a multi-block fragment as blocks with the cursor at its end', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+  it('inserts a multi-block fragment as blocks with the cursor at its end', async () => {
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>'), n.paragraph('World')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -61,8 +64,9 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    editor.commands.insertMarkdown('# Title\n\n- item')
-    editor.commands.insertText({ text: '!' })
+    Command.dispatch(editor, insertMarkdown, '# Title\n\n- item')
+    editor.focus()
+    await userEvent.keyboard('!')
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -79,8 +83,8 @@ describe('insertMarkdown', () => {
   })
 
   it('undoes an inserted fragment as a single history entry', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -89,7 +93,7 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    editor.commands.insertMarkdown('# Title\n\n- item')
+    Command.dispatch(editor, insertMarkdown, '# Title\n\n- item')
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       Hello
@@ -101,7 +105,7 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    editor.commands.undo()
+    Command.dispatch(editor, undo)
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       Hello
@@ -111,8 +115,8 @@ describe('insertMarkdown', () => {
   })
 
   it('ignores an empty or whitespace-only fragment', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -121,8 +125,8 @@ describe('insertMarkdown', () => {
       """
     `)
 
-    expect(editor.commands.insertMarkdown('')).toBe(false)
-    expect(editor.commands.insertMarkdown('  \n\t ')).toBe(false)
+    expect(Command.dispatch(editor, insertMarkdown, '')).toBe(false)
+    expect(Command.dispatch(editor, insertMarkdown, '  \n\t ')).toBe(false)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -135,8 +139,8 @@ describe('insertMarkdown', () => {
 
 describe('insertTrigger', () => {
   it('inserts the trigger text at the cursor', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello <a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -145,7 +149,7 @@ describe('insertTrigger', () => {
       """
     `)
 
-    expect(editor.commands.insertTrigger('/')).toBe(true)
+    expect(insertTrigger(editor, '/')).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -156,8 +160,8 @@ describe('insertTrigger', () => {
   })
 
   it('prefixes a space after a non-space character', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -166,7 +170,7 @@ describe('insertTrigger', () => {
       """
     `)
 
-    editor.commands.insertTrigger('[[')
+    insertTrigger(editor, '[[')
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -177,8 +181,8 @@ describe('insertTrigger', () => {
   })
 
   it('does nothing in a code block', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.codeBlock('const a<a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -189,7 +193,7 @@ describe('insertTrigger', () => {
       """
     `)
 
-    expect(editor.commands.insertTrigger('/')).toBe(false)
+    expect(insertTrigger(editor, '/')).toBe(false)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -202,8 +206,8 @@ describe('insertTrigger', () => {
   })
 
   it('ignores empty trigger text', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -212,7 +216,7 @@ describe('insertTrigger', () => {
       """
     `)
 
-    expect(editor.commands.insertTrigger('')).toBe(false)
+    expect(insertTrigger(editor, '')).toBe(false)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -225,8 +229,8 @@ describe('insertTrigger', () => {
 
 describe('turnIntoText', () => {
   it('turns a heading into a paragraph', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.heading({ level: 1 }, 'He<a>llo')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -235,7 +239,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -246,8 +250,8 @@ describe('turnIntoText', () => {
   })
 
   it('returns false on a plain top-level paragraph', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('He<a>llo')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -256,7 +260,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(false)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(false)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -267,8 +271,8 @@ describe('turnIntoText', () => {
   })
 
   it('unwraps a bullet list item', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('a<a>'))))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -277,7 +281,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -288,8 +292,8 @@ describe('turnIntoText', () => {
   })
 
   it('unwraps only the middle item of three', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(
       n.doc(
         n.list({ kind: 'bullet' }, n.paragraph('a')),
@@ -306,7 +310,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -321,8 +325,8 @@ describe('turnIntoText', () => {
   })
 
   it('unwraps a checked task item, dropping the checkbox', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.list({ kind: 'task', checked: true }, n.paragraph('a<a>'))))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -331,7 +335,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -342,8 +346,8 @@ describe('turnIntoText', () => {
   })
 
   it('turns a nested item into a continuation paragraph of its parent', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(
       n.doc(
         n.list(
@@ -361,7 +365,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -374,8 +378,8 @@ describe('turnIntoText', () => {
   })
 
   it('lifts a paragraph out of a blockquote', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.blockquote(n.paragraph('q<a>uote'))))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -384,7 +388,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -395,8 +399,8 @@ describe('turnIntoText', () => {
   })
 
   it('splits the quote when lifting its middle paragraph', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(
       n.doc(n.blockquote(n.paragraph('one'), n.paragraph('t<a>wo'), n.paragraph('three'))),
     )
@@ -411,7 +415,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -426,8 +430,8 @@ describe('turnIntoText', () => {
   })
 
   it('peels a heading inside a list item one layer per call', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.list({ kind: 'bullet' }, n.heading({ level: 1 }, 'foo<a>'))))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -436,7 +440,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       - foo
@@ -444,7 +448,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       foo
@@ -454,8 +458,8 @@ describe('turnIntoText', () => {
   })
 
   it('peels a list inside a blockquote one layer per call', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.blockquote(n.list({ kind: 'bullet' }, n.paragraph('a<a>')))))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -464,7 +468,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       > a
@@ -472,7 +476,7 @@ describe('turnIntoText', () => {
       """
     `)
 
-    expect(editor.commands.turnIntoText()).toBe(true)
+    expect(Command.dispatch(editor, turnIntoText)).toBe(true)
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
       a
@@ -481,9 +485,9 @@ describe('turnIntoText', () => {
     `)
   })
 
-  it('keeps the caret in the text', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+  it('keeps the caret in the text', async () => {
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.heading({ level: 1 }, 'He<a>llo')))
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -492,8 +496,9 @@ describe('turnIntoText', () => {
       """
     `)
 
-    editor.commands.turnIntoText()
-    editor.commands.insertText({ text: 'X' })
+    Command.dispatch(editor, turnIntoText)
+    editor.focus()
+    await userEvent.keyboard('X')
 
     expect(docToMarkdown(fixture.doc)).toMatchInlineSnapshot(`
       """
@@ -506,67 +511,77 @@ describe('turnIntoText', () => {
 
 describe('deleteBlock', () => {
   it('deletes a block and puts the caret at the start of the next one', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code'), n.paragraph('After')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
-    expect(editor.exec(deleteBlock(pos))).toBe(true)
+    expect(Command.dispatch(editor, deleteBlock, pos)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toBe('Before\n\nAfter\n')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`
-      "
+      """
       Before
       ┃After
-      "
+      """
     `)
   })
 
   it('puts the caret at the end of the previous block after deleting the last block', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Before'), n.codeBlock('code')))
-    const pos = fixture.doc.child(0).nodeSize
+    const pos = fixture.doc.content[0].length
 
-    expect(editor.exec(deleteBlock(pos))).toBe(true)
+    expect(Command.dispatch(editor, deleteBlock, pos)).toBe(true)
 
     expect(docToMarkdown(fixture.doc)).toBe('Before\n')
     expect(fixture.selectionSnapshot).toMatchInlineSnapshot(`"Before┃"`)
   })
 
   it('leaves an empty paragraph after deleting the only block of the document', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.codeBlock('code')))
 
-    expect(editor.exec(deleteBlock(0))).toBe(true)
+    expect(Command.dispatch(editor, deleteBlock, 0)).toBe(true)
 
-    expect(fixture.doc.childCount).toBe(1)
-    expect(fixture.doc.child(0).type.name).toBe('paragraph')
-    expect(fixture.doc.child(0).content.size).toBe(0)
+    expect(fixture.doc.eq(n.doc(n.paragraph()))).toBe(true)
   })
 
   it('leaves an empty paragraph inside a container that would be left empty', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.blockquote(n.codeBlock('code')), n.paragraph('After')))
 
-    expect(editor.exec(deleteBlock(1))).toBe(true)
+    expect(Command.dispatch(editor, deleteBlock, 1)).toBe(true)
 
-    const blockquote = fixture.doc.child(0)
-    expect(blockquote.type.name).toBe('blockquote')
-    expect(blockquote.childCount).toBe(1)
-    expect(blockquote.child(0).type.name).toBe('paragraph')
-    expect(blockquote.child(0).content.size).toBe(0)
+    expect(fixture.doc.eq(n.doc(n.blockquote(n.paragraph()), n.paragraph('After')))).toBe(true)
   })
 
   it('does nothing when no block starts at the position', () => {
-    const fixture = setupHeadlessFixture()
-    const { editor, n } = fixture
+    using fixture = setupFixture()
+    const { view: editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Text')))
     const doc = fixture.doc
 
-    expect(editor.exec(deleteBlock(doc.content.size))).toBe(false)
+    expect(Command.dispatch(editor, deleteBlock, doc.length)).toBe(false)
     expect(fixture.doc).toBe(doc)
   })
+})
+
+it('inserts literal Markdown in single paragraph mode', () => {
+  using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })
+  expect(fixture.editor.insertMarkdown('# Title\n\n- item')).toBe(true)
+  expect(fixture.editor.getMarkdown()).toBe('# Title\n- item')
+})
+
+it('keeps frontmatter when deleting the only visible block', () => {
+  using fixture = setupFixture({
+    extensionOptions: { frontmatter: true, initialMarkdown: '---\ntitle: test\n---\n\nBody' },
+  })
+  expect(Command.dispatch(fixture.view, deleteBlock, 1)).toBe(true)
+  expect(fixture.doc.content).toHaveLength(2)
+  expect(fixture.editor.insertMarkdown('Text')).toBe(true)
+  expect(fixture.editor.getMarkdown()).toBe('---\ntitle: test\n---\n\nText\n')
 })

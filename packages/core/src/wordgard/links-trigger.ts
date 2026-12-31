@@ -42,6 +42,7 @@ export function replaceText(editor: Wordgard, from: number, to: number, text: st
 }
 
 export function insertTrigger(editor: Wordgard, trigger: string) {
+  if (!trigger) return false
   const { state } = editor
   const block = state.sel.from.textblockParent
   if (!block || block.type === CodeBlock.type || state.readOnly || state.selection.to > block.end)

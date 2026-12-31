@@ -1,3 +1,6 @@
+import { defineCommandOptions, insertMarkdown } from './wordgard/commands.ts'
+export * from './wordgard/commands.ts'
+export { EDITOR_KEY_BINDINGS } from './extensions/key-bindings.ts'
 import type { Plot } from 'wordgard/doc'
 
 import { definePaste, type PasteOptions } from './wordgard/paste.ts'
@@ -180,6 +183,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       appearance.of(viewOptions(options)),
       defineFind(options),
       options.singleParagraph ? [] : [defineCrossEditorDrag(), tableEditing, codeEditing],
+      defineCommandOptions(behavior),
       defineBlocks(behavior),
       options.singleParagraph ? [] : listEditing,
       formattingKeys,
@@ -320,18 +324,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
     getState: (): [string, ReturnType<typeof getSelection>] => [getMarkdown(), getSelection()],
     setMarkdown: (markdown: string) => setState(markdown),
     setSelection: (selection: SelectionHint) => setState(undefined, selection),
-    insertMarkdown(markdown: string) {
-      const doc = parse(markdown)
-      const block = doc.content[0]
-      const content =
-        doc.content.length === 1 && block?.isPlot && block.isTextblock
-          ? doc.slice(1, block.length - 1)
-          : doc.slice(0)
-      editor.dispatch({
-        changes: editor.state.selection.replaceWith(content),
-        scrollIntoView: true,
-      })
-    },
+    insertMarkdown: (markdown: string) => Command.dispatch(editor, insertMarkdown, markdown),
     getSelectedText: () => getSelectedText(editor.state),
     focus: () => editor.focus(),
     scrollIntoView: () => editor.dispatch({ scrollIntoView: true }),
@@ -404,6 +397,10 @@ export {
   Frontmatter,
   HTMLComment,
   HorizontalRule,
+  LineBreak,
+  HeadingSyntax,
+  RuleMarker,
+  Fence,
   documentSchema,
 } from './wordgard/schema.ts'
 export { references, collectReferenceDefinitions } from './wordgard/references.ts'
