@@ -61,6 +61,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type DOMAttributes,
   type MouseEvent,
   type ReactElement,
@@ -296,6 +297,23 @@ interface RenderContext extends BlockContext {
 }
 
 /**
+ * Convert the `style` attribute of a node shape to a React style object.
+ */
+function parseStyle(style: string): CSSProperties {
+  const properties: Record<string, string> = {}
+  for (const declaration of style.split(';')) {
+    const colon = declaration.indexOf(':')
+    if (colon < 0) continue
+    const name = declaration.slice(0, colon).trim()
+    const key = name.startsWith('--')
+      ? name
+      : name.replaceAll(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase())
+    properties[key] = declaration.slice(colon + 1).trim()
+  }
+  return properties
+}
+
+/**
  * Convert an element description to a React node, with `content` in its hole
  * (`0`). Every block renders from the shape that its node type declares, so the
  * view has the DOM of the editor.
@@ -312,8 +330,10 @@ function elementToReact(
 
   const { tagName } = element
   const attributes = getElementAttributes(element)
-  const reactProps = attributesToProps(attributes, tagName)
+  const reactProps: Record<PropertyKey, string | boolean | number | CSSProperties> =
+    attributesToProps(attributes, tagName)
   reactProps.key = `${key} ${JSON.stringify(attributes)}`
+  if (attributes['style']) reactProps.style = parseStyle(attributes['style'])
 
   if (tagName === 'input' && attributes['type'] === 'checkbox') {
     reactProps.readOnly = true

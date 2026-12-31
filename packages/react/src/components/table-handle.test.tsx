@@ -3,8 +3,9 @@ import '../testing/index.ts'
 import dedent from 'dedent'
 import { createRef, type Ref } from 'react'
 import { describe, expect, it } from 'vitest'
+import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
-import { page, userEvent } from 'vitest/browser'
+import { page, userEvent, type Locator } from 'vitest/browser'
 
 import { hover, unhover } from '../testing/mouse.ts'
 
@@ -34,6 +35,17 @@ async function renderEditor(ref?: Ref<EditorHandle>) {
 // the column handle (above column 0) and the row handle (left of that row).
 function firstBodyCell() {
   return pmRoot.locate('td').first()
+}
+
+async function dragHandle(handle: Locator, target: Locator) {
+  const start = await hover(handle)
+  await mouse.down()
+  // Move a bit to fire dragstart before targeting the drop position.
+  await mouse.move(start.x - 5, start.y - 5)
+  const end = await hover(target)
+  // The drop needs more dragover events after the drag target changes.
+  await mouse.move(end.x + 3, end.y, { steps: 3 })
+  await mouse.up()
 }
 
 describe('TableHandle', () => {
@@ -164,6 +176,7 @@ describe('TableHandle', () => {
     await expect.element(columnMenu).toBeVisible()
     await columnHandle.click()
     await expect.element(columnMenu).not.toBeInTheDocument()
+    await expect.element(columnMenu.getByTestId('table-insert-left')).not.toBeInTheDocument()
   })
 
   it('shows the handles again when the pointer moves in the same cell after typing', async () => {
@@ -179,7 +192,7 @@ describe('TableHandle', () => {
     const ref = createRef<EditorHandle>()
     await renderEditor(ref)
     await hover(firstBodyCell())
-    await userEvent.dragAndDrop(columnHandle, pmRoot.locate('td').nth(1), { steps: 5 })
+    await dragHandle(columnHandle, pmRoot.locate('td').nth(1))
     await expect
       .poll(() => ref.current?.getMarkdown())
       .toBe('| b | a |\n| --- | --- |\n| 2 | 1 |\n')
@@ -189,7 +202,7 @@ describe('TableHandle', () => {
     const ref = createRef<EditorHandle>()
     await renderEditor(ref)
     await hover(firstBodyCell())
-    await userEvent.dragAndDrop(rowHandle, pmRoot.locate('th').first(), { steps: 5 })
+    await dragHandle(rowHandle, pmRoot.locate('th').first())
     await expect
       .poll(() => ref.current?.getMarkdown())
       .toBe('| 1 | 2 |\n| --- | --- |\n| a | b |\n')

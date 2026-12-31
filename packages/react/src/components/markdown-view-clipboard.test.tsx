@@ -1,8 +1,8 @@
 import '../testing/index.ts'
 
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
-import { noop } from '@ocavue/utils'
-import { createRef } from 'react'
+import { noop, returnTrue } from '@ocavue/utils'
+import { createRef, type ReactElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { mouse } from 'vitest-browser-commands/playwright'
 import { render } from 'vitest-browser-react'
@@ -251,6 +251,29 @@ describe('MarkdownView clipboard parity with MarkdownEditor', () => {
     const { text, html } = await readClipboard()
     expect(text).toBe('First ![private](private.png) Last')
     expect(html).toContain('data-meowdown')
+  })
+
+  it('copies the source of a file pill', async () => {
+    const markdown = 'First [report.pdf](assets/report.pdf) Last'
+    const copy = async (element: ReactElement) => {
+      await writeClipboard({ 'text/plain': 'clipboard sentinel' })
+      const screen = await render(element)
+      await expect.element(page.getByTestId('file-pill')).toBeVisible()
+      await selectTextblock()
+      await userEvent.copy()
+      const { text, html } = await readClipboard()
+      await screen.unmount()
+      return { text, html: new DOMParser().parseFromString(html, 'text/html').body.innerHTML }
+    }
+    const fromEditor = await copy(
+      <MarkdownEditor initialMarkdown={markdown} resolveFileLink={returnTrue} mode="hide" />,
+    )
+    expect(fromEditor.text).toBe(markdown)
+    expect(fromEditor.html).toContain('data-meowdown')
+    const fromView = await copy(
+      <MarkdownView markdown={markdown} resolveFileLink={returnTrue} markMode="hide" />,
+    )
+    expect(fromView).toEqual(fromEditor)
   })
 
   it('copies only selected text across table cells', async () => {

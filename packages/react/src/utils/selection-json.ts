@@ -6,7 +6,7 @@ import { GardSelection } from 'wordgard/state'
 /**
  * A selection as plain data. For a `node` selection, `anchor` is the position
  * before the node. For a `cell` selection, `anchor` and `head` are the
- * positions before the corner cells.
+ * positions before the corner cells. An `all` selection holds only its `type`.
  */
 export interface SelectionJSON {
   /**
@@ -38,13 +38,16 @@ export type SelectionHint =
   | 'end'
   | ((doc: Plot.Doc) => SelectionJSON | 'start' | 'end')
 
-export function selectionToJSON(selection: GardSelection): SelectionJSON {
+export function selectionToJSON(selection: GardSelection, doc: Plot.Doc): SelectionJSON {
   if (isCellSelection(selection)) {
     return { type: 'cell', anchor: selection.anchorCell, head: selection.headCell }
   }
   const { anchor, head, headSide } = selection
   if (selection instanceof GardSelection.Node) {
     return { type: 'node', anchor, head: anchor }
+  }
+  if (selection.from === 0 && selection.to === doc.length) {
+    return { type: 'all' } as SelectionJSON
   }
   const defaultSide = head > anchor ? -1 : 1
   return { type: 'text', anchor, head, ...(headSide === defaultSide ? {} : { side: headSide }) }

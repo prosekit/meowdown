@@ -3,21 +3,28 @@
   flex-direction: column;
   flex: 1 0 auto;
 
-  /* The editable element is as tall as the root. */
-  .meowdown-mount,
-  .meowdown-mount > wordgard-editor {
-    display: flex;
-    flex-direction: column;
+  /*
+  The editable element is as tall as the root. A stretched grid item has a
+  definite height, so the percentages below resolve, also when the host has only
+  a `min-height`. Between the grid and the document are only block containers,
+  because a flex container lays out the whole document twice for each change.
+  */
+  .meowdown-mount {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 0 auto;
+  }
+
+  .meowdown-mount > wordgard-editor {
+    display: block;
   }
 
   .meowdown-mount wg-scroller {
-    flex: 1 0 auto;
-    height: auto;
+    height: 100%;
   }
 
-  .ProseMirror {
-    min-width: 0;
+  .meowdown-mount .ProseMirror {
+    min-height: 100%;
   }
 }
 

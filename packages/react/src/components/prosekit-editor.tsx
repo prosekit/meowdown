@@ -614,7 +614,7 @@ export function ProseKitEditor({
         : docToMarkdown(editor.state.doc, { frontmatter })
     }
     function getSelection(): SelectionJSON {
-      return selectionToJSON(editor.state.selection)
+      return selectionToJSON(editor.state.selection, editor.state.doc)
     }
     function getState(): EditorStateSnapshot {
       return [getMarkdown(), getSelection()]
