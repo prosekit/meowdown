@@ -76,10 +76,10 @@ const keyDownPlugin = /* @__PURE__ */ Wordgard.Plugin.define(
  * Call `onExitBoundary` when an arrow key press would leave the document boundary.
  */
 export function defineExitBoundaryHandler(
-  getExitBoundaryHandler: (state: GardState) => ExitBoundaryHandler | undefined,
+  getExitBoundaryHandler?: (state: GardState) => ExitBoundaryHandler | undefined,
 ): GardState.Extension {
   const exitBoundary = (wg: Wordgard, direction: 'up' | 'down'): boolean => {
-    const handler = getExitBoundaryHandler(wg.state)
+    const handler = getExitBoundaryHandler?.(wg.state)
     const event = wg.plugin(keyDownPlugin)?.event
     if (!handler || !event) return false
     if (canMoveVertically(wg, direction === 'down')) return false

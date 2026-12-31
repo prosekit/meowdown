@@ -13,6 +13,10 @@ export { defineKeymap } from './editor/keymap.ts'
 export { Priority, withPriority } from './editor/priority.ts'
 export { getCaretCodeBlock, setCodeBlockAttrs } from './extensions/code-block-commands.ts'
 export type { MeowdownCodeBlockAttrs as CodeBlockAttrs } from './extensions/code-block.ts'
+export {
+  defineCodeBlockPreviewPlugin,
+  isCodeBlockPreviewHiddenDecoration,
+} from './extensions/code-block-preview.ts'
 export { definePlaceholder, type PlaceholderOptions } from './extensions/placeholder.ts'
 export {
   defineSearchStatusHandler,
@@ -42,6 +46,8 @@ export { parseClipboardDOM } from './extensions/clipboard-parse.ts'
 export type { ChunkSource, MarkedSlice, OpenSlice } from './extensions/clipboard-slice.ts'
 export { findCellPos, findTable, isCellSelection } from './extensions/table-utils.ts'
 export { docFromJSON, nodeFromJSON, nodeToJSON, type NodeJSON } from './extensions/doc-json.ts'
+export { docFromHTML, docToHTML } from './extensions/doc-html.ts'
+export { isMarkActive, isNodeActive } from './extensions/active.ts'
 export { getNodeBuilders } from './extensions/builders.ts'
 export {
   findMark,
