@@ -1,6 +1,6 @@
 import { isCellSelection } from '@meowdown/core'
 import { clamp } from '@ocavue/utils'
-import type { Plot } from 'wordgard/doc'
+import type { Plot, Pos } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
 /**
@@ -80,6 +80,20 @@ function selectionFromJSON(
 }
 
 /**
+ * The first or last textblock of the document. `undefined` when the document
+ * starts or ends with a leaf.
+ */
+function findEdgeTextblock(doc: Plot.Doc, side: -1 | 1): Pos.Plot | undefined {
+  let pos = doc.resolve(side < 0 ? 0 : doc.length)
+  while (!pos.parent.node.inlineContent) {
+    const child = side < 0 ? pos.nodeAfter : pos.nodeBefore
+    if (!child || child.isLeaf) return undefined
+    pos = doc.resolve(pos.pos - side)
+  }
+  return pos.parent
+}
+
+/**
  * Restores a selection hint exactly when possible. Otherwise clamps it to the
  * nearest valid text selection.
  */
@@ -89,8 +103,8 @@ export function resolveSelection(
 ): GardSelection {
   const { doc } = context
   const hint = typeof selection === 'function' ? selection(doc) : selection
-  if (hint === 'start') return GardSelection.atStart(context)
-  if (hint === 'end') return GardSelection.atEnd(context)
+  if (hint === 'start') return GardSelection.atStart(context, findEdgeTextblock(doc, -1))
+  if (hint === 'end') return GardSelection.atEnd(context, findEdgeTextblock(doc, 1))
   const exact = selectionFromJSON(context, hint)
   if (exact) return exact
   // JSON from a host may miss the head.
