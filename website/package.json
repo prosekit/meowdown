@@ -23,13 +23,13 @@
     "@meowdown/react": "workspace:*",
     "@ocavue/utils": "catalog:",
     "astro": "catalog:",
-    "astro-theme-toggle": "catalog:",
     "astrobook": "catalog:",
     "clsx": "catalog:",
     "lz-string": "catalog:",
     "nuqs": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "transition-theme": "catalog:"
   },
   "devDependencies": {
     "@egoist/tailwindcss-icons": "catalog:",

@@ -315,9 +315,6 @@ catalogs:
     astro:
       specifier: ^7.5.1
       version: 7.5.1
-    astro-theme-toggle:
-      specifier: ^0.8.2
-      version: 0.8.2
     astrobook:
       specifier: ^0.13.3
       version: 0.13.3
@@ -441,6 +438,9 @@ catalogs:
     tinyexec:
       specifier: ^1.5.1
       version: 1.5.1
+    transition-theme:
+      specifier: ^0.10.0
+      version: 0.10.0
     tsdown:
       specifier: ^0.23.10
       version: 0.23.10
@@ -910,9 +910,6 @@ importers:
       astro:
         specifier: 'catalog:'
         version: 7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      astro-theme-toggle:
-        specifier: 'catalog:'
-        version: 0.8.2
       astrobook:
         specifier: 'catalog:'
         version: 0.13.3(astro@7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3)
@@ -931,6 +928,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      transition-theme:
+        specifier: 'catalog:'
+        version: 0.10.0(astro@7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react@19.3.1)
     devDependencies:
       '@egoist/tailwindcss-icons':
         specifier: 'catalog:'
@@ -5371,6 +5371,32 @@ packages:
 
   tr46@0.0.3:
     resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
+
+  transition-theme@0.10.0:
+    resolution: {integrity: sha512-mVW+iXEm1rP3c7qNA7hMQaanILgcq4OPQ3DBvNhc/7m+AKTgnXNdNCA335pE+f4s4Wwp+6uzO68mtjFDW9jIgg==}
+    peerDependencies:
+      '@solidjs/web': ^2.0.0
+      astro: '>=4.0.0'
+      preact: '>=10.0.0'
+      react: '>=18.0.0'
+      solid-js: ^2.0.0
+      svelte: ^5.7.0
+      vue: '>=3.5.0'
+    peerDependenciesMeta:
+      '@solidjs/web':
+        optional: true
+      astro:
+        optional: true
+      preact:
+        optional: true
+      react:
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
 
   trim-lines@3.0.1:
     resolution: {integrity: sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg==}
@@ -10608,6 +10634,11 @@ snapshots:
   totalist@3.0.1: {}
 
   tr46@0.0.3: {}
+
+  transition-theme@0.10.0(astro@7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(react@19.3.1):
+    optionalDependencies:
+      astro: 7.5.1(@types/node@24.19.2)(@typescript-eslint/types@8.75.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      react: 19.3.1
 
   trim-lines@3.0.1: {}
 
