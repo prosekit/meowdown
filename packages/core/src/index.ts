@@ -273,3 +273,6 @@ export { getSelectedText } from './utils/selected-text.ts'
 export { getVirtualElementFromRange, type VirtualElement } from './utils/virtual-element.ts'
 
 export { docToParagraphMarkdown, paragraphMarkdownToDoc } from './converters/paragraph.ts'
+export { getMarkWrapper, type MarkWrapper } from './extensions/inline-marks.ts'
+export type { InlineMark } from './extensions/inline-mark.ts'
+export { ATOM_VIEW_LEAD_CLASS } from './utils/atom-view.ts'
