@@ -123,3 +123,50 @@ describe('Mod-ArrowUp / Mod-ArrowDown', () => {
     expect(fixture.state.selection.head).toBe(1)
   })
 })
+
+describe('a table or a code block at the document edge', () => {
+  it('Mod-ArrowDown goes to the last cell of a trailing table', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    const row = n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b')))
+    fixture.set(n.doc(n.paragraph('<a>x'), n.table(row)))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+    await userEvent.keyboard('q')
+    expect(fixture.selectionSnapshot).toBe('\nx\na\nbq┃\n')
+  })
+
+  it('Mod-ArrowUp goes to the first cell of a leading table', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    const row = n.tableRow(n.tableHeaderCell(n.paragraph('a')), n.tableHeaderCell(n.paragraph('b')))
+    fixture.set(n.doc(n.table(row), n.paragraph('x<a>')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowUp}{/ControlOrMeta}')
+    await userEvent.keyboard('q')
+    expect(fixture.selectionSnapshot).toBe('\nq┃a\nb\nx\n')
+  })
+
+  it('Mod-ArrowDown goes to the end of the code in a trailing code block', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>x'), n.codeBlock('cd')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('q')
+    expect(fixture.doc.eq(n.doc(n.paragraph('x'), n.codeBlock('cd\nq')))).toBe(true)
+  })
+
+  it('Mod-ArrowDown then two Mod-a selects the whole document from a trailing code block', async () => {
+    using fixture = setup()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>x'), n.codeBlock('cd')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}')
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
+    await userEvent.keyboard('Z')
+    expect(fixture.doc.textContent).toBe('Z')
+  })
+})
