@@ -57,6 +57,36 @@ export function references(doc: Plot.Doc) {
   return index
 }
 
+function updateDestination(transaction: Transaction, previous: ReferenceDefinitions) {
+  if (previous.size === 0) return
+  const range = transaction.changes
+  let count = 0
+  let result: Map<string, ReferenceDefinition> | undefined
+  range.iterChangedRanges((from, to, start, end) => {
+    if (++count !== 1) return
+    const old = transaction.startState.doc.resolve(from).textblockParent
+    const next = transaction.newDoc.resolve(start).textblockParent
+    if (
+      !old ||
+      !next ||
+      old.type !== Paragraph.type ||
+      next.type !== Paragraph.type ||
+      old.end < to ||
+      next.end < end ||
+      old.before !== next.before ||
+      !old.parent?.node.isDoc ||
+      !next.parent?.node.isDoc
+    )
+      return
+    const before = definitionFor(old.node)
+    const after = definitionFor(next.node)
+    if (!before || !after || before.key !== after.key || previous.get(before.key) !== before) return
+    result = new Map(previous)
+    result.set(after.key, after)
+  })
+  return count === 1 ? result : undefined
+}
+
 export function updateReferences(transaction: Transaction) {
   const before = transaction.startState.doc
   const after = transaction.newDoc
@@ -80,7 +110,7 @@ export function updateReferences(transaction: Transaction) {
     inspect(before, from, to)
     inspect(after, start, end)
   })
-  const next = refresh ? collect(after) : previous
+  const next = refresh ? (updateDestination(transaction, previous) ?? collect(after)) : previous
   indexes.set(after, next)
   return next !== previous
 }
