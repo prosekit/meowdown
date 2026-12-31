@@ -26,6 +26,7 @@ const theme = Wordgard.theme({
     top: 0,
     left: '-1px',
     width: '2px',
+    borderRadius: '999px',
     background: 'var(--meowdown-caret,currentColor)',
     transformOrigin: '0 50%',
     animation: 'steps(1) wg-blink 1.2s infinite',
