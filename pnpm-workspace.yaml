@@ -49,7 +49,6 @@ catalog:
   '@vitest/coverage-v8': ^5.1.2
   '@vitest/ui': ^5.1.2
   astro: ^7.5.1
-  astro-theme-toggle: ^0.8.2
   astrobook: ^0.13.3
   clsx: ^2.1.1
   commonmark.json: ^0.31.0
@@ -91,6 +90,7 @@ catalog:
   simple-git-hooks: ^2.14.0
   tailwindcss: ^4.3.5
   tinyexec: ^1.5.1
+  transition-theme: ^0.10.0
   tsdown: ^0.23.10
   typescript: ^6.0.3
   unicode-by-name: ^0.2.0

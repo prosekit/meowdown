@@ -1,19 +1,25 @@
-import { getTheme } from 'astro-theme-toggle/client'
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
-// astro-theme-toggle fires no event; the documented hook is the `data-theme`
-// attribute its ThemeScript writes on <html>.
-export function useDocumentTheme(): 'light' | 'dark' {
-  const [theme, setTheme] = useState(getTheme)
+type DocumentTheme = 'light' | 'dark'
 
-  useEffect(() => {
-    const observer = new MutationObserver(() => setTheme(getTheme()))
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    })
-    return () => observer.disconnect()
-  }, [])
+function getDocumentTheme(): DocumentTheme {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
 
-  return theme
+function getServerTheme(): DocumentTheme {
+  return 'light'
+}
+
+function subscribeDocumentTheme(onChange: VoidFunction) {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  })
+  return () => observer.disconnect()
+}
+
+// Astrobook's theme toggle fires no event. It writes `data-theme` on <html>.
+export function useDocumentTheme(): DocumentTheme {
+  return useSyncExternalStore(subscribeDocumentTheme, getDocumentTheme, getServerTheme)
 }
