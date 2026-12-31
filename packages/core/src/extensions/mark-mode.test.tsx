@@ -1205,54 +1205,59 @@ describe('focus mode', () => {
           class="md-pack"
           data-key="image"
         >
-          <span class="md-image-view md-atom-view">
-            <span
-              class="md-image-view-preview md-atom-view-preview"
-              contenteditable="false"
-              data-testid="image-preview"
-            >
-              <prosekit-resizable-root
-                class="md-image-resizable"
-                data-loading
-                data-testid="image-resizable"
-                style="width: auto; height: auto;"
-              >
-                <img
-                  alt="alt"
-                  draggable="false"
-                  src="http://x/p.png"
-                >
-                <prosekit-resizable-handle
-                  class="md-image-resize-handle"
-                  position="bottom-right"
-                >
-                </prosekit-resizable-handle>
-              </prosekit-resizable-root>
-              <button
-                aria-haspopup="menu"
-                aria-label="More"
-                class="md-embed-menu-button meowdown-icon-button"
-                data-testid="embed-menu"
-                tabindex="-1"
-                title="More (Mod-/)"
-                type="button"
+          <span
+            class="md-image-view md-atom-view"
+            data-slot="0"
+          >
+            <span class="md-image">
+              <span class="md-atom-view-lead">
+                !
+              </span>
+              <span
+                class="md-image-view-preview md-atom-view-preview"
+                contenteditable="false"
+                data-testid="image-preview"
               >
                 <span
-                  aria-hidden="true"
-                  class="meowdown-icon meowdown-icon-ellipsis"
+                  class="md-image-resizable"
+                  data-loading
+                  data-testid="image-resizable"
+                  style="width: auto; height: auto;"
                 >
+                  <img
+                    alt="alt"
+                    draggable="false"
+                    src="http://x/p.png"
+                  >
+                  <span class="md-image-resize-handle">
+                  </span>
                 </span>
-              </button>
-            </span>
-            <span
-              autocapitalize="off"
-              autocorrect="off"
-              class="md-image-view-content md-atom-view-content"
-              data-testid="image-source"
-              spellcheck="false"
-              writingsuggestions="false"
-            >
-              ![alt](pic.png)
+                <button
+                  aria-haspopup="menu"
+                  aria-label="More"
+                  class="md-embed-menu-button meowdown-icon-button"
+                  data-testid="embed-menu"
+                  tabindex="-1"
+                  title="More (Mod-/)"
+                  type="button"
+                >
+                  <span
+                    aria-hidden="true"
+                    class="meowdown-icon meowdown-icon-ellipsis"
+                  >
+                  </span>
+                </button>
+              </span>
+              <span
+                autocapitalize="off"
+                autocorrect="off"
+                class="md-image-view-content md-atom-view-content"
+                data-testid="image-source"
+                spellcheck="false"
+                writingsuggestions="false"
+              >
+                [alt](pic.png)
+              </span>
             </span>
           </span>
         </span>

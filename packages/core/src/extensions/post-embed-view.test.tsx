@@ -1,11 +1,11 @@
 import type { XPostMediaClickEvent } from '@meowdown/embed/x'
 import type { YouTubeVideoClickEvent } from '@meowdown/embed/youtube'
 import { noop } from '@ocavue/utils'
-import type { XPost } from '@post-embed/types'
+import type { XPost, YouTubeVideo } from '@post-embed/types'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 import { createTweet } from '../testing/tweet-fixture.ts'
 import { createXPost } from '../testing/x-post-fixture.ts'
@@ -342,6 +342,20 @@ describe('YouTube video resize', () => {
     expect(docToMarkdown(editor.state.doc).trim()).toBe(
       `${VIDEO}${formatMagicComment({ width: 200, snapshot })}`,
     )
+  })
+
+  it('undoes a resize that a saved snapshot followed', async () => {
+    let settle!: (video: YouTubeVideo) => void
+    const pending = new Promise<YouTubeVideo>((resolve) => {
+      settle = resolve
+    })
+    using fixture = setup(VIDEO, { resolveYouTubeVideo: () => pending })
+    await expect.element(videoResizable).toBeInTheDocument()
+    endResize(200)
+    settle(createYouTubeVideo())
+    await expect.poll(() => fixture.doc.textContent()).toContain('"snapshot"')
+    fixture.editor.commands.undo()
+    expect(fixture.doc.textContent()).toBe(VIDEO)
   })
 
   it('drops a stale height when resized again', async () => {

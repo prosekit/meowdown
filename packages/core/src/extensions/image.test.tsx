@@ -1,10 +1,10 @@
 import { isChromium } from '@meowdown/vitest/helpers'
 import { noop } from '@ocavue/utils'
-import { NodeSelection } from '@prosekit/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
+import { GardSelection } from 'wordgard/state'
 
-import { docToMarkdown } from '../converters/pm-to-md.ts'
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { findText } from '../testing/find-text.ts'
 import {
   getSelectionSnapshot,
@@ -14,7 +14,9 @@ import {
   type Fixture,
 } from '../testing/index.ts'
 
+import { textToLeaves } from './builders.ts'
 import type { ImageClickHandler } from './image-click.ts'
+import { parseMagicComment } from './magic-comment.ts'
 import type { MarkMode } from './mark-mode.ts'
 
 const pmRoot = page.locate('.ProseMirror')
@@ -124,7 +126,7 @@ describe('image selection ring', () => {
   it('does not ring the preview inside a node-selected block', async () => {
     using fixture = setupHidden('ABC![img](url)DEF')
     const { view } = fixture
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)))
+    view.dispatch({ selection: GardSelection.node(0, view.state.doc.content[0]) })
     await expect.element(preview).toHaveStyle({ outlineStyle: 'none' })
   })
 })
@@ -165,7 +167,7 @@ describe('image click callback', () => {
     using fixture = setupClickable('![cat](https://example.com/cat.png)', onImageClick)
     const { editor } = fixture
     await expect.element(preview).toBeInTheDocument()
-    editor.view.dom.blur()
+    editor.view.contentDOM.blur()
 
     const frame = window.frameElement
     if (!frame) throw new Error('missing test frame')
@@ -178,7 +180,7 @@ describe('image click callback', () => {
     await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 
     await vi.waitFor(() => expect(onImageClick).toHaveBeenCalledTimes(1))
-    expect(editor.view.hasFocus()).toBe(false)
+    expect(editor.view.hasFocus).toBe(false)
   })
 
   it('does not fire when plain text is clicked', async () => {
@@ -285,7 +287,7 @@ describe('image resize', () => {
     await expect.element(resizable).toBeInTheDocument()
     endResize(320)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
+      expect(fixture.doc.textContent()).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
     })
   })
 
@@ -294,7 +296,7 @@ describe('image resize', () => {
     await expect.element(resizable).toHaveAttribute('data-width', '100')
     endResize(320)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
+      expect(fixture.doc.textContent()).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
     })
     await expect.element(resizable).toHaveAttribute('data-width', '320')
   })
@@ -310,7 +312,7 @@ describe('image resize', () => {
     await expect.element(resizable).toBeInTheDocument()
     endResize(320)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe(
+      expect(fixture.doc.textContent()).toBe(
         '[![cat](u)<!-- {"width":320,"height":100} -->](/target)',
       )
     })
@@ -322,7 +324,7 @@ describe('image resize', () => {
     await expect.element(resizable).toHaveAttribute('data-width', '100')
     endResize(320)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe(
+      expect(fixture.doc.textContent()).toBe(
         '[![cat](u)<!-- {"width":320,"height":100} -->](/target)',
       )
     })
@@ -336,7 +338,7 @@ describe('image resize', () => {
     await expect.element(resizable).toHaveAttribute('data-width', '300')
     endResize(320)
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
+      expect(fixture.doc.textContent()).toBe('![cat](u)<!-- {"width":320,"height":100} -->')
     })
   })
 
@@ -378,6 +380,28 @@ describe('image resize', () => {
       expect(Math.abs(dataRatio - expectedRatio)).toBeLessThan(0.02)
       expect(Math.abs(displayRatio - expectedRatio)).toBeLessThan(0.02)
     })
+  })
+
+  it('resizes with a drag of the corner handle and keeps the aspect ratio', async () => {
+    using fixture = setupResize(
+      '![cat](u)<!-- {"width":200,"height":100} -->',
+      getSVGImageURL(20, 10),
+    )
+    await expect.element(resizable).not.toHaveAttribute('data-loading')
+    await userEvent.hover(resizable)
+    await userEvent.dragAndDrop(resizable.locate('.md-image-resize-handle'), resizable, {
+      targetPosition: { x: 120, y: 60 },
+    })
+    await vi.waitFor(() => {
+      expect(fixture.doc.textContent()).not.toContain('"width":200,')
+    })
+    const saved = parseMagicComment(fixture.doc.textContent().replace('![cat](u)', ''))
+    const { width = 0, height = 0 } = saved ?? {}
+    expect(width).toBeLessThan(200)
+    expect(width / height).toBeCloseTo(2, 1)
+    // The box is on whole pixels again after the drag.
+    expect(Math.abs(resizable.element().getBoundingClientRect().width - width)).toBeLessThan(1)
+    expect(resizable.element()).not.toHaveAttribute('data-resizing')
   })
 
   it('shows a loading placeholder until the image loads', async () => {
@@ -426,7 +450,7 @@ describe('wiki image resize', () => {
       .element()
       .dispatchEvent(new CustomEvent('resizeEnd', { detail: { width: 320, height: 180 } }))
     await vi.waitFor(() => {
-      expect(fixture.doc.textContent).toBe('![[nested/photo.png|320x180]]')
+      expect(fixture.doc.textContent()).toBe('![[nested/photo.png|320x180]]')
     })
   })
 })
@@ -437,7 +461,7 @@ describe('typing after an inline image', () => {
     await expect.element(preview).toBeVisible()
 
     await userEvent.keyboard('B')
-    expect(fixture.doc.textContent).toBe('A![img](url)B')
+    expect(fixture.doc.textContent()).toBe('A![img](url)B')
     expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"A![img](url)B┃"`)
   })
 
@@ -461,12 +485,12 @@ describe('image mark view update', () => {
     const image1Element = image1.element()
 
     const { view } = fixture
-    expect(fixture.doc.textContent).toMatchInlineSnapshot(`"ABC![alt1](url)DEF"`)
+    expect(fixture.doc.textContent()).toMatchInlineSnapshot(`"ABC![alt1](url)DEF"`)
     const altStart = findText(fixture.doc, 'alt1')
-    view.dispatch(
-      view.state.tr.replaceWith(altStart, altStart + 'alt1'.length, view.state.schema.text('ALT2')),
-    )
-    expect(fixture.doc.textContent).toMatchInlineSnapshot(`"ABC![ALT2](url)DEF"`)
+    view.dispatch({
+      changes: { from: altStart, to: altStart + 'alt1'.length, insert: textToLeaves('ALT2') },
+    })
+    expect(fixture.doc.textContent()).toMatchInlineSnapshot(`"ABC![ALT2](url)DEF"`)
 
     const image2 = pmRoot.getByAltText('ALT2')
     await expect.element(image2).toBeInTheDocument()
@@ -532,7 +556,7 @@ describe('async resolveImageUrl', () => {
 
     resolve(undefined)
     await expect.element(preview).not.toBeInTheDocument()
-    expect(fixture.doc.textContent).toBe('![img](photo.png)<!-- {"width":120,"height":80} -->')
+    expect(fixture.doc.textContent()).toBe('![img](photo.png)<!-- {"width":120,"height":80} -->')
   })
 })
 
@@ -577,7 +601,7 @@ describe('image resolver errors', () => {
 
       await userEvent.keyboard('x')
       await expect.element(pmRoot).toHaveTextContent('x![img](photo.png)')
-      expect(fixture.doc.textContent).toBe('x![img](photo.png)')
+      expect(fixture.doc.textContent()).toBe('x![img](photo.png)')
     } finally {
       reportErrorSpy.mockRestore()
     }

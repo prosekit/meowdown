@@ -1,42 +1,11 @@
+import { dropFiles, pasteFiles } from '@meowdown/vitest/file-events'
 import { sleep, noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
-import type { Wordgard } from 'wordgard/editor'
 
 import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { buildFileMarkdown, type FilePasteOptions } from './file-paste.ts'
-
-// TODO: Use `pasteFiles` and `dropFiles` from `@meowdown/vitest/file-events`
-// when that package takes a `Wordgard` view.
-function pasteFiles(view: Wordgard, files: File[]): void {
-  const clipboardData = createFileTransfer(files)
-  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
-  // Firefox discards the DataTransfer passed to the constructor.
-  if (event.clipboardData?.files.length !== files.length) {
-    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
-  }
-  view.contentDOM.dispatchEvent(event)
-}
-
-function dropFiles(view: Wordgard, files: File[], pos: number): DragEvent {
-  const coords = view.coordsAtPos(pos)
-  const event = new DragEvent('drop', {
-    dataTransfer: createFileTransfer(files),
-    clientX: coords.left,
-    clientY: (coords.top + coords.bottom) / 2,
-    bubbles: true,
-    cancelable: true,
-  })
-  view.contentDOM.dispatchEvent(event)
-  return event
-}
-
-function createFileTransfer(files: File[]): DataTransfer {
-  const dataTransfer = new DataTransfer()
-  for (const file of files) dataTransfer.items.add(file)
-  return dataTransfer
-}
 
 // An editor with the file paste extension configured with the given handlers.
 function setup(options: FilePasteOptions, text = ''): Fixture {

@@ -1,8 +1,6 @@
 import { X_POST_MEDIA_CLICK, type XPostMediaClickEvent } from '@meowdown/embed/x'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
-
-const xPostMediaClickKey = new PluginKey('meowdown-x-post-media-click')
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
 /**
  * Receives the `meowdown-embed-media-click` event of an X post card. Its
@@ -17,21 +15,12 @@ export type XPostMediaClickHandler = (event: XPostMediaClickEvent) => void
  * card.
  */
 export function defineXPostMediaClickHandler(
-  getOnClick?: (state: EditorState) => XPostMediaClickHandler | undefined,
-): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      key: xPostMediaClickKey,
-      props: {
-        handleDOMEvents: {
-          [X_POST_MEDIA_CLICK]: (view, event) => {
-            const handler = getOnClick?.(view.state)
-            if (!handler) return false
-            handler(event)
-            return event.defaultPrevented
-          },
-        },
-      },
-    }),
-  )
+  getOnClick?: (state: GardState) => XPostMediaClickHandler | undefined,
+): GardState.Extension {
+  return Wordgard.domEventHandler(X_POST_MEDIA_CLICK, (event, view) => {
+    const handler = getOnClick?.(view.state)
+    if (!handler) return false
+    handler(event)
+    return event.defaultPrevented
+  })
 }

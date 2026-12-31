@@ -1,12 +1,12 @@
 import { matchEmbed } from '@meowdown/markdown'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { closeHistory } from '@prosekit/pm/history'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Slice } from 'wordgard/doc'
+import { Wordgard } from 'wordgard/editor'
+import { history } from 'wordgard/history'
+import { GardSelection, type GardState } from 'wordgard/state'
 
+import { textToLeaves } from './builders.ts'
 import { getPastedText } from './paste.ts'
-
-const embedPasteKey = new PluginKey('meowdown-embed-paste')
+import { CodeBlock } from './schema.ts'
 
 export function detectEmbedUrl(text: string): string | undefined {
   const trimmed = text.trim()
@@ -14,13 +14,23 @@ export function detectEmbedUrl(text: string): string | undefined {
   return matchEmbed(trimmed) ? trimmed : undefined
 }
 
-function insertEmbedFromPaste(view: EditorView, url: string): void {
+function insertEmbedFromPaste(view: Wordgard, url: string): void {
   const { from, to } = view.state.selection
   // Insert the raw URL as its own history event.
-  view.dispatch(closeHistory(view.state.tr.insertText(url, from, to)))
+  view.dispatch({
+    changes: { from, to, fit: Slice.of(textToLeaves(url)) },
+    selection: GardSelection.cursor(from + url.length),
+    annotations: history.isolate.of('before'),
+    userEvent: 'input.paste',
+  })
   // Rewrite it to `![](url)` in a separate history event, so one undo restores the link.
-  const rewrite = view.state.tr.insertText(`![](${url})`, from, from + url.length)
-  view.dispatch(closeHistory(rewrite))
+  const embed = `![](${url})`
+  view.dispatch({
+    changes: { from, to: from + url.length, insert: textToLeaves(embed) },
+    selection: GardSelection.cursor(from + embed.length),
+    annotations: history.isolate.of('before'),
+    userEvent: 'input.paste',
+  })
 }
 
 /**
@@ -29,24 +39,17 @@ function insertEmbedFromPaste(view: EditorView, url: string): void {
  * renders as a rich embed. Enable it through the `embedPaste` configuration
  * or install this standalone extension.
  */
-export function defineEmbedPaste(enabled?: (state: EditorState) => boolean): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      key: embedPasteKey,
-      props: {
-        handlePaste: (view, event, slice) => {
-          if (enabled && !enabled(view.state)) return false
-          const parent = view.state.selection.$from.parent
-          // Never in a code block
-          if (!parent.inlineContent || parent.type.spec.code) return false
-          const text = getPastedText(event, slice)
-          if (!text) return false
-          const url = detectEmbedUrl(text)
-          if (!url) return false
-          insertEmbedFromPaste(view, url)
-          return true
-        },
-      },
-    }),
-  )
+export function defineEmbedPaste(enabled?: (state: GardState) => boolean): GardState.Extension {
+  return Wordgard.pasteHandler.of((view, event, slice) => {
+    const { state } = view
+    if (enabled && !enabled(state)) return false
+    const textblock = state.sel.from.textblockParent
+    if (!textblock || textblock.type === CodeBlock) return false
+    const text = getPastedText(event, slice)
+    if (!text) return false
+    const url = detectEmbedUrl(text)
+    if (!url) return false
+    insertEmbedFromPaste(view, url)
+    return true
+  })
 }

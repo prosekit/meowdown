@@ -256,9 +256,7 @@ describe('editor configuration', () => {
     expect(resolveFileInfo).toHaveBeenCalledWith('assets/next.pdf')
   })
 
-  // TODO: `updateEditorConfig` dispatches a transaction even without the
-  // configuration field. Make this a normal test once it returns early.
-  it.fails('ignores updates when the configuration extension is absent', () => {
+  it('ignores updates when the configuration extension is absent', () => {
     const editor = createEditor({ extension: GardState.schemaElement.of(SCHEMA_ELEMENTS) })
     const state = editor.state
     updateEditorConfig(editor, { markMode: 'hide' })

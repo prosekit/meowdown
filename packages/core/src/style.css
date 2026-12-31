@@ -1039,8 +1039,8 @@
   }
 
   /* ---------------------------------------------------------------------------
-   * Inline image / embed previews (`![alt](url)`), rendered in place via a mark
-   * view at the image's source position.
+   * Inline image / embed previews (`![alt](url)`), rendered in place via a
+   * widget at the image's source position.
    * ------------------------------------------------------------------------- */
 
   /* The cards are the atom previews whose text is meant to be selected. */

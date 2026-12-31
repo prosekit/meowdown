@@ -1,11 +1,13 @@
 import { isElementLike } from '@ocavue/utils'
-import { defineDOMEventHandler, defineKeymap, union, type PlainExtension } from '@prosekit/core'
-import { TextSelection, type Command, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
 
 import { EMBED_MENU_BUTTON_CLASS } from '../class-names.ts'
+import type { EditorCommand } from '../editor/command.ts'
+import { defineKeymap } from '../editor/keymap.ts'
 import { findAtomViewAt } from '../utils/atom-view.ts'
 
+import { textToLeaves } from './builders.ts'
 import { findImageAt, findImageForElement, type EmbedHit } from './image-click.ts'
 import { stripMagicComment } from './magic-comment.ts'
 
@@ -13,7 +15,7 @@ import { stripMagicComment } from './magic-comment.ts'
  * The image or card that the selection covers exactly, as arrow keys select
  * it.
  */
-function getSelectedEmbed(state: EditorState): EmbedHit | undefined {
+function getSelectedEmbed(state: GardState): EmbedHit | undefined {
   const { from, to, empty } = state.selection
   if (empty) return
   const embed = findImageAt(state, from)
@@ -27,13 +29,13 @@ function getSelectedEmbed(state: EditorState): EmbedHit | undefined {
  * `!`. The trailing magic comment (size and saved snapshot) is dropped. Images
  * and `![[target]]` embeds are not converted.
  */
-export function convertEmbedToLink(pos: number): Command {
+export function convertEmbedToLink(pos: number): EditorCommand {
   return (state, dispatch) => {
     const embed = findImageAt(state, pos)
     if (!embed || embed.kind === 'image' || embed.syntax != null) return false
     if (dispatch) {
-      const source = stripMagicComment(state.doc.textBetween(embed.from, embed.to))
-      dispatch(replaceEmbed(state, embed, embed.alt ? source.slice(1) : embed.src))
+      const source = stripMagicComment(state.doc.textContent({ from: embed.from, to: embed.to }))
+      dispatch(replaceEmbed(embed, embed.alt ? source.slice(1) : embed.src))
     }
     return true
   }
@@ -43,11 +45,11 @@ export function convertEmbedToLink(pos: number): Command {
  * Delete the image or card at `pos`, with its source and magic comment, and
  * put the caret where it was.
  */
-export function deleteEmbed(pos: number): Command {
+export function deleteEmbed(pos: number): EditorCommand {
   return (state, dispatch) => {
     const embed = findImageAt(state, pos)
     if (!embed) return false
-    if (dispatch) dispatch(replaceEmbed(state, embed, ''))
+    if (dispatch) dispatch(replaceEmbed(embed, ''))
     return true
   }
 }
@@ -56,16 +58,18 @@ export function deleteEmbed(pos: number): Command {
  * Replace the source of `embed` with `text`, which may be empty, and put the
  * caret after the text.
  */
-function replaceEmbed(state: EditorState, embed: EmbedHit, text: string) {
-  const { from, to } = embed
-  const tr = text ? state.tr.insertText(text, from, to) : state.tr.delete(from, to)
-  return tr.setSelection(TextSelection.create(tr.doc, from + text.length)).scrollIntoView()
+function replaceEmbed({ from, to }: EmbedHit, text: string): Transaction.Spec {
+  return {
+    changes: { from, to, insert: textToLeaves(text) },
+    selection: GardSelection.cursor(from + text.length),
+    scrollIntoView: true,
+  }
 }
 
 /**
  * The menu button of the card at `pos`, if the card is rendered.
  */
-function getEmbedMenuButton(view: EditorView, pos: number): HTMLElement | undefined | null {
+function getEmbedMenuButton(view: Wordgard, pos: number): HTMLElement | undefined | null {
   return findAtomViewAt(view, pos + 1)?.querySelector<HTMLElement>(`.${EMBED_MENU_BUTTON_CLASS}`)
 }
 
@@ -83,8 +87,8 @@ export type EmbedMenuOpenHandler = (embed: EmbedHit, button: HTMLElement) => voi
  * Call `onOpen` when the user clicks the menu button of an image, X post card,
  * or YouTube card, or presses `Mod-/` with one selected.
  */
-export function defineEmbedMenuHandler(onOpen: EmbedMenuOpenHandler): PlainExtension {
-  const openSelectedEmbed: Command = (state, dispatch, view) => {
+export function defineEmbedMenuHandler(onOpen: EmbedMenuOpenHandler): GardState.Extension {
+  const openSelectedEmbed: EditorCommand = (state, dispatch, view) => {
     const embed = getSelectedEmbed(state)
     const button = embed && view && getEmbedMenuButton(view, embed.from)
     if (!embed || !button) return false
@@ -92,15 +96,15 @@ export function defineEmbedMenuHandler(onOpen: EmbedMenuOpenHandler): PlainExten
     return true
   }
 
-  return union(
-    // Keep the caret and focus where they are, and keep ProseMirror from
+  return [
+    // Keep the caret and focus where they are, and keep the editor from
     // starting a selection on the non-editable card.
-    defineDOMEventHandler('mousedown', (_view, event) => {
+    Wordgard.domEventHandler('mousedown', (event) => {
       if (!getButtonTarget(event.target)) return false
       event.preventDefault()
       return true
     }),
-    defineDOMEventHandler('click', (view, event) => {
+    Wordgard.domEventHandler('click', (event, view) => {
       const button = getButtonTarget(event.target)
       if (!button) return false
       event.preventDefault()
@@ -109,5 +113,5 @@ export function defineEmbedMenuHandler(onOpen: EmbedMenuOpenHandler): PlainExten
       return true
     }),
     defineKeymap({ 'Mod-/': openSelectedEmbed }),
-  )
+  ]
 }

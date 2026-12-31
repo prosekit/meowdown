@@ -1,20 +1,18 @@
 import { matchEmbed, type EmbedKind } from '@meowdown/markdown'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { Plugin, PluginKey, type EditorState } from '@prosekit/pm/state'
-import type { EditorView } from '@prosekit/pm/view'
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
 import {
   EMBED_MENU_BUTTON_CLASS,
   IMAGE_RESIZE_HANDLE_CLASS,
   IMAGE_VIEW_PREVIEW_CLASS,
 } from '../class-names.ts'
-import { getAtomViewSourcePos } from '../utils/atom-view.ts'
+import { getAtomUnitAt, getAtomViewSourcePos } from '../utils/atom-view.ts'
+import { getIsTouchInput } from '../utils/input-modality.ts'
 import { isModEvent } from '../utils/is-mod-event.ts'
 
 import type { MdImageAttrs } from './inline-marks.ts'
-import { getMarkRangeAt } from './mark-range.ts'
-
-const imageClickKey = new PluginKey('meowdown-image-click')
+import { defineClickHandler } from './mark-click.ts'
 
 /**
  * An image, X post card, or YouTube card in the document. Its `![](src)` or
@@ -62,15 +60,15 @@ function getClosestImagePreview(target: EventTarget | null): HTMLElement | undef
   return preview
 }
 
-function getPreviewImage(preview: HTMLElement): HTMLImageElement | undefined | null {
+function getPreviewImage(preview: HTMLElement): HTMLImageElement | null {
   return preview.querySelector('img')
 }
 
-export function findImageAt(state: EditorState, pos: number): ImageHit | undefined {
-  const range = getMarkRangeAt(state, pos, 'mdImage')
-  if (!range) return
-  const { from, to, mark } = range
-  const { src, alt, syntax } = mark.attrs as MdImageAttrs
+export function findImageAt(state: GardState, pos: number): ImageHit | undefined {
+  const unit = getAtomUnitAt(state, pos, 'mdImage')
+  if (!unit) return
+  const { from, to, mark } = unit
+  const { src, alt, syntax } = mark.attrs as object as MdImageAttrs
   const kind = matchEmbed(src) ?? 'image'
   return { from, to, src, alt, syntax, kind }
 }
@@ -78,7 +76,7 @@ export function findImageAt(state: EditorState, pos: number): ImageHit | undefin
 /**
  * The image whose rendered preview, menu button, or other element is `element`.
  */
-export function findImageForElement(view: EditorView, element: Element): ImageHit | undefined {
+export function findImageForElement(view: Wordgard, element: Element): ImageHit | undefined {
   const pos = getAtomViewSourcePos(view, element)
   return pos == null ? undefined : findImageAt(view.state, pos)
 }
@@ -120,29 +118,30 @@ export type ImageClickHandler = (payload: ImageClickPayload) => void
  * the image's markdown `src`, `alt`, and the originating event.
  */
 export function defineImageClickHandler(
-  getOnClick?: (state: EditorState) => ImageClickHandler | undefined,
-): PlainExtension {
-  return definePlugin(
-    new Plugin({
-      key: imageClickKey,
-      props: {
-        handleClick: (view, _pos, event) => {
-          const handler = getOnClick?.(view.state)
-          if (!handler) return false
-          const preview = getClosestImagePreview(event.target)
-          if (!preview) return false
-          const hit = findImageForElement(view, preview)
-          if (!hit) return false
-          handler({
-            src: hit.src,
-            alt: hit.alt,
-            event,
-            element: getPreviewImage(preview) ?? undefined,
-            mod: isModEvent(event),
-          })
-          return true
-        },
-      },
+  getOnClick?: (state: GardState) => ImageClickHandler | undefined,
+): GardState.Extension {
+  const handleClick = (view: Wordgard, event: MouseEvent): boolean => {
+    const handler = getOnClick?.(view.state)
+    if (!handler) return false
+    const preview = getClosestImagePreview(event.target)
+    if (!preview) return false
+    const hit = findImageForElement(view, preview)
+    if (!hit) return false
+    handler({
+      src: hit.src,
+      alt: hit.alt,
+      event,
+      element: getPreviewImage(preview) ?? undefined,
+      mod: isModEvent(event),
+    })
+    return true
+  }
+  return [
+    // A tap sends `mousedown` after the finger lifts. Consuming it keeps the
+    // focus, and the software keyboard, where they are.
+    Wordgard.domEventHandler('mousedown', (event, view) => {
+      return getIsTouchInput() && event.button === 0 && handleClick(view, event)
     }),
-  )
+    defineClickHandler((view, _pos, event) => handleClick(view, event)),
+  ]
 }
