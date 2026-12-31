@@ -13,13 +13,14 @@ import {
   type AtomMark,
   type InlineOptions,
 } from './inline-runs.ts'
+import { renderFile, renderImage } from './media.ts'
 
 export { getInlineRuns, type InlineOptions, type InlineRun } from './inline-runs.ts'
 export type { InlineMark } from './inline-parser.ts'
 
 const reveal = Decoration.Range.wrapper('span', { rank: 0, attributes: { 'data-md-reveal': '' } })
 const syntax = Decoration.Range.wrapper('span', { attributes: { 'data-md-syntax': '' } })
-const source = Decoration.Range.wrapper('span', { attributes: { 'data-md-source': '' } })
+
 const mathSource = Decoration.Range.wrapper('span', { attributes: { 'data-md-math-source': '' } })
 const tags = { mdEm: 'em', mdStrong: 'strong', mdCode: 'code', mdDel: 'del', mdHighlight: 'mark' }
 const styles = new Map(
@@ -29,8 +30,9 @@ const tagStyle = Decoration.Range.wrapper('span', {
   attributes: { 'data-md-tag': '', class: 'md-tag' },
 })
 
-function decoration(mark: InlineMark, options: InlineOptions) {
-  if (isAtom(mark)) return source
+function decoration(mark: InlineMark, options: InlineOptions, from: number) {
+  if (isAtom(mark))
+    return Decoration.Range.wrapper('span', { attributes: { 'data-md-source': String(from) } })
   if (isSyntax(mark)) return options.markMode === 'show' ? undefined : syntax
   if (mark.name === 'mdTag') return tagStyle
   if (mark.name === 'mdMath') return options.markMode === 'show' ? undefined : mathSource
@@ -43,41 +45,33 @@ function decoration(mark: InlineMark, options: InlineOptions) {
   return styles.get(mark.name)
 }
 
-const preview = Widget.define<AtomMark | Extract<InlineMark, { name: 'mdMath' }>>({
-  render(mark) {
-    const element = document.createElement('span')
-    element.dataset.mdPreview = mark.name
-    switch (mark.name) {
-      case 'mdWikilink':
-        element.dataset.target = mark.attrs.target
-        element.textContent = mark.attrs.display || mark.attrs.target
-        break
-      case 'mdFile':
-        element.dataset.href = mark.attrs.href
-        element.textContent = mark.attrs.name
-        element.title = mark.attrs.title
-        break
-      case 'mdImage': {
-        const image = document.createElement('img')
-        image.src = mark.attrs.src
-        image.alt = mark.attrs.alt
-        image.title = mark.attrs.title
-        if (mark.attrs.width) image.width = mark.attrs.width
-        if (mark.attrs.height) image.height = mark.attrs.height
-        element.append(image)
-        break
+function createPreview(options: InlineOptions) {
+  return Widget.define<AtomMark | Extract<InlineMark, { name: 'mdMath' }>>({
+    render(mark) {
+      const element = document.createElement('span')
+      element.dataset.mdPreview = mark.name
+      switch (mark.name) {
+        case 'mdWikilink':
+          element.dataset.target = mark.attrs.target
+          element.textContent = mark.attrs.display || mark.attrs.target
+          break
+        case 'mdFile':
+          renderFile(element, mark.attrs, options)
+          break
+        case 'mdImage':
+          renderImage(element, mark.attrs, options)
+          break
+        case 'mdMath':
+          element.textContent = mark.attrs.formula
+          void loadKaTeX().then((render) => {
+            return renderMathInto(render, element, mark.attrs.formula, false)
+          })
+          break
       }
-      case 'mdMath':
-        element.textContent = mark.attrs.formula
-        void loadKaTeX().then((render) => {
-          return renderMathInto(render, element, mark.attrs.formula, false)
-        })
-        break
-    }
-    return element
-  },
-})
-
+      return element
+    },
+  })
+}
 function revealSelection(state: GardState, options: InlineOptions) {
   const { from, to } = state.selection
   return Decoration.Range.set((add) => {
@@ -110,7 +104,7 @@ function inlineRanges(options: InlineOptions) {
         state.doc.iterate((plot, pos) => {
           if (!plot.isPlot || !plot.isTextblock) return
           for (const { mark, from, to } of getInlineRuns(plot, options)) {
-            const wrapper = decoration(mark, options)
+            const wrapper = decoration(mark, options, from)
             if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
           }
           return false
@@ -132,7 +126,7 @@ function inlineRanges(options: InlineOptions) {
         add(add) {
           for (const [pos, plot] of blocks) {
             for (const { mark, from, to } of getInlineRuns(plot, options)) {
-              const wrapper = decoration(mark, options)
+              const wrapper = decoration(mark, options, from)
               if (wrapper) add(wrapper, pos + 1 + from, pos + 1 + to)
             }
           }
@@ -144,6 +138,7 @@ function inlineRanges(options: InlineOptions) {
 }
 
 export function defineInline(options: InlineOptions = {}): GardState.Extension {
+  const preview = createPreview(options)
   return [
     defineInlineCaret(options),
     Wordgard.theme({

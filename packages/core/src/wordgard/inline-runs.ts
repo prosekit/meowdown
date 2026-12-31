@@ -7,8 +7,9 @@ import {
   type InlineMark,
   type InlineMarkOptions,
 } from './inline-parser.ts'
+import type { MediaOptions } from './media.ts'
 
-export interface InlineOptions extends InlineMarkOptions {
+export interface InlineOptions extends InlineMarkOptions, MediaOptions {
   markMode?: 'hide' | 'focus' | 'show' | undefined
 }
 
