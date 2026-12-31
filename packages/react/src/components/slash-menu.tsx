@@ -140,35 +140,35 @@ export function SlashMenu({
           value: 'Heading 1 h1',
           label: 'Heading 1',
           kbd: '#',
-          onSelect: () => runCommand(editor, setHeading({ level: 1 })),
+          onSelect: () => runCommand(editor, setHeading(1)),
         },
         {
           key: 'h2',
           value: 'Heading 2 h2',
           label: 'Heading 2',
           kbd: '##',
-          onSelect: () => runCommand(editor, setHeading({ level: 2 })),
+          onSelect: () => runCommand(editor, setHeading(2)),
         },
         {
           key: 'h3',
           value: 'Heading 3 h3',
           label: 'Heading 3',
           kbd: '###',
-          onSelect: () => runCommand(editor, setHeading({ level: 3 })),
+          onSelect: () => runCommand(editor, setHeading(3)),
         },
         {
           key: 'h4',
           value: 'Heading 4 h4',
           label: 'Heading 4',
           kbd: '####',
-          onSelect: () => runCommand(editor, setHeading({ level: 4 })),
+          onSelect: () => runCommand(editor, setHeading(4)),
         },
         {
           key: 'blockquote',
           value: 'Blockquote',
           label: 'Blockquote',
           kbd: '>',
-          onSelect: () => runCommand(editor, wrapInBlockquote()),
+          onSelect: () => runCommand(editor, wrapInBlockquote),
         },
         {
           key: 'bullet',
@@ -226,24 +226,24 @@ export function SlashMenu({
       label: 'Now',
       onSelect: () => insertPlainText(editor, formatNowTime(timeFormat)),
     })
-    if (onFilePaste) {
-      list.push({
-        key: 'attach-file',
-        value: 'Attach file attachment file upload',
-        label: 'Attach file',
-        onSelect: openFilePicker,
-      })
-    }
-    for (const item of hostItems) {
-      list.push({
-        key: `host-${item.id ?? item.label}`,
-        value: [item.label, ...(item.keywords ?? [])].join(' '),
-        label: item.label,
-        detail: item.detail,
-        onSelect: item.onSelect,
-      })
-    }
-    return list
+    const attachItem: AutocompletePopupItem[] = onFilePaste
+      ? [
+          {
+            key: 'attach-file',
+            value: 'Attach file attachment file upload',
+            label: 'Attach file',
+            onSelect: openFilePicker,
+          },
+        ]
+      : []
+    const extraItems: AutocompletePopupItem[] = hostItems.map((item) => ({
+      key: `host-${item.id ?? item.label}`,
+      value: [item.label, ...(item.keywords ?? [])].join(' '),
+      label: item.label,
+      detail: item.detail,
+      onSelect: item.onSelect,
+    }))
+    return [...list, ...attachItem, ...extraItems]
   }, [editor, inTableCell, timeFormat, onFilePaste, openFilePicker, hostItems])
 
   return (

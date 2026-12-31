@@ -700,7 +700,7 @@ function parseInlineRuns(
   )
   return chunks.map(([from, to, marks]): InlineRun => ({
     text: text.slice(from, to),
-    marks: Mark.set(marks),
+    marks,
   }))
 }
 
@@ -1032,7 +1032,7 @@ export function MarkdownView({
 
   const { blocks, referenceDefinitions, definitionsKey } = useMemo(() => {
     const doc = singleParagraph
-      ? paragraphMarkdownToDoc(markdown, { schema })
+      ? paragraphMarkdownToDoc(markdown, schema)
       : markdownToDoc(markdown, { schema, frontmatter })
     const localDefinitions = singleParagraph
       ? new Map()

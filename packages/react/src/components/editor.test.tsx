@@ -55,10 +55,10 @@ describe('MarkdownEditor', () => {
       <MarkdownEditor handleRef={ref} singleParagraph initialMarkdown={'# literal\n**bold**'} />,
     )
     expect(ref.current?.getMarkdown()).toBe('# literal\n**bold**')
-    expect(ref.current?.getEditor()?.state.doc.child(0).type.name).toBe('paragraph')
+    expect(ref.current?.getEditor()?.state.doc.content[0].type.name).toBe('paragraph')
     ref.current?.setMarkdown('+ literal\nnext')
     expect(ref.current?.getMarkdown()).toBe('+ literal\nnext')
-    expect(ref.current?.getEditor()?.state.doc.childCount).toBe(1)
+    expect(ref.current?.getEditor()?.state.doc.content.length).toBe(1)
   })
 
   it('keeps the ProseKit editor instance when switching among rich modes', async () => {
@@ -622,8 +622,9 @@ describe('MarkdownEditor', () => {
     expect(ref.current?.revealHeading('#target%20heading')).toBe(true)
     const editor = ref.current?.getEditor()
     if (!editor) throw new Error('editor not mounted')
-    expect(editor.state.selection.$from.parent.type.name).toBe('heading')
-    expect(editor.state.selection.$from.parent.textContent).toBe('**Target Heading**')
+    const fromPos = editor.state.doc.resolve(editor.state.selection.from)
+    expect(fromPos.parent.type.name).toBe('heading')
+    expect(fromPos.parent.node.textContent()).toBe('**Target Heading**')
   })
 
   it('reveals GitHub-style heading slugs, including duplicate suffixes', async () => {

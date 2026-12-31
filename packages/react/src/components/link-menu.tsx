@@ -425,9 +425,9 @@ export function LinkMenu({
   const [state, dispatch] = useReducer(reduceLinkMenu, LINK_MENU_IDLE)
   const isPointerOverPopupRef = useRef(false)
 
-  const linkHoverExtension = useMemo(() => {
+  useEffect(() => {
     const canLeave = (): boolean => !isPointerOverPopupRef.current
-    return defineLinkHoverHandler(
+    const ext = defineLinkHoverHandler(
       (hit) => {
         // A popup that closes under a still pointer fires no `mouseleave`.
         if (!hit) isPointerOverPopupRef.current = false
@@ -435,8 +435,8 @@ export function LinkMenu({
       },
       { canLeave },
     )
-  }, [])
-  useExtension(linkHoverExtension)
+    return editor.use(ext)
+  }, [editor])
 
   const linkEditExtension = useMemo(
     () => (readOnly ? null : defineLinkEditKeymap((edit) => dispatch({ type: 'edit', edit }))),

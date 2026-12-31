@@ -1,3 +1,4 @@
+import { getPlotText } from '@meowdown/core'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react'
 import type { Node } from 'wordgard/doc'
 import type { Wordgard } from 'wordgard/editor'
@@ -85,7 +86,9 @@ export function BlockHandle(): ReactElement | null {
   const handleRef = useRef<HTMLDivElement>(null)
   const isOverHandleRef = useRef(false)
 
-  hoveredRef.current = hovered
+  useEffect(() => {
+    hoveredRef.current = hovered
+  }, [hovered])
 
   useEffect(() => {
     const wg = editor.wg
@@ -259,7 +262,7 @@ export function BlockHandle(): ReactElement | null {
       wg.dom.classList.add('meowdown-dragging')
       setDragging(true)
 
-      const text = block.node.textContent()
+      const text = block.node.isPlot ? getPlotText(block.node) : ''
       event.dataTransfer.setData('text/plain', text)
       event.dataTransfer.effectAllowed = 'move'
 

@@ -1,4 +1,9 @@
-import { getMeowdownSchema, type LinkEditOptions, type LinkUnit } from '@meowdown/core'
+import {
+  getMeowdownSchema,
+  MeowdownParagraph,
+  type LinkEditOptions,
+  type LinkUnit,
+} from '@meowdown/core'
 import { describe, expect, it } from 'vitest'
 import { GardState } from 'wordgard/state'
 
@@ -10,7 +15,7 @@ import {
 } from './link-menu-state.ts'
 
 const schema = getMeowdownSchema()
-const editorState = GardState.create({ doc: schema.doc([]) })
+const editorState = GardState.create({ doc: schema.doc([MeowdownParagraph.create([])]) })
 
 function buildLink(href: string): LinkUnit {
   return {

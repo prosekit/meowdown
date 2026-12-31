@@ -82,7 +82,7 @@ function createCodeBlockWidget(component: ReactNodeViewComponent): Widget<null> 
             const current = findCodeBlockPos(wg, container)
             if (!current) return
             const currentParam = current.node.tag.param as CodeBlockAttrs
-            const nextTag = MeowdownCodeBlock.tag({
+            const nextTag = MeowdownCodeBlock.of({
               ...currentParam,
               language,
             })
@@ -155,7 +155,7 @@ export function defineCodeBlockView(
       ),
     ),
     Wordgard.updateListener.of((update) => {
-      const set = activeInstances.get(update.wg)
+      const set = activeInstances.get(update.editor)
       if (!set || set.size === 0) return
       if (!update.docChanged && !update.selectionSet) return
       for (const instance of set) {

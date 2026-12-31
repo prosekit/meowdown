@@ -11,7 +11,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useSyncExternalStore,
   type ReactElement,
   type ReactNode,
@@ -72,13 +71,6 @@ export function useEditorDerivedValue<T>(
   options?: { editor?: TypedEditor | undefined },
 ): T {
   const editor = useEditor(options)
-  const deriveRef = useRef(derive)
-  deriveRef.current = derive
-
-  const lastValueRef = useRef<{ initialized: boolean; value: T }>({
-    initialized: false,
-    value: undefined as T,
-  })
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
@@ -90,13 +82,8 @@ export function useEditorDerivedValue<T>(
   )
 
   const getSnapshot = useCallback((): T => {
-    const next = deriveRef.current(editor)
-    if (lastValueRef.current.initialized && Object.is(lastValueRef.current.value, next)) {
-      return lastValueRef.current.value
-    }
-    lastValueRef.current = { initialized: true, value: next }
-    return next
-  }, [editor])
+    return derive(editor)
+  }, [derive, editor])
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }

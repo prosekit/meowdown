@@ -5,7 +5,7 @@ import {
   serializeClipboardSlice,
   type MarkMode,
 } from '@meowdown/core'
-import { Node, parse, Plot, Slice, type Leaf, type Schema } from 'wordgard/doc'
+import { Node, parse, Slice, type Leaf, type Schema } from 'wordgard/doc'
 
 import {
   ATOM_VIEW_CLASS,
@@ -195,16 +195,14 @@ function parseRangeToSlice(
   if (!result) return undefined
   const { range: clamped } = result
   const wrap = cloneCleanedDOM(root, clamped)
-  const parsed = parse.slice(target.schema, wrap, {
-    preserveWhitespace: 'full',
-  })
+  const parsed = parse.slice(target.schema, wrap)
   if (parsed.length === 0) return undefined
 
   const codePre = findEnclosing(clamped.commonAncestorContainer, 'pre[data-code-block]', root)
   const nodes: Node[] = []
   let hasInline = false
-  for (const token of parsed.tokens) {
-    if (token instanceof Node) {
+  for (const token of parsed.content) {
+    if (typeof token === 'object' && token !== null && 'length' in token) {
       if (token.isLeaf) hasInline = true
       nodes.push(token)
     }
@@ -215,7 +213,7 @@ function parseRangeToSlice(
   if (hasInline && nodes.every((n) => n.isLeaf)) {
     if (codePre) {
       const language = codePre.getAttribute('data-language') ?? ''
-      const block = MeowdownCodeBlock.tag({
+      const block = MeowdownCodeBlock.of({
         language,
         fenceStyle: null,
         fenceLength: null,

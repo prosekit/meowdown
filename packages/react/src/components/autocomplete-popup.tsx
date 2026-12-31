@@ -182,7 +182,7 @@ export function AutocompletePopup({
     setActiveMatch(null)
   }, [activeMatch])
 
-  const keymap = useMemo(() => {
+  const keymap = useMemo((): Record<string, import('@meowdown/core').KeymapHandler> => {
     if (!open) return {}
     return {
       ArrowDown: () => {

@@ -109,15 +109,16 @@ function resolveSelection(
   selection: SelectionHint,
   state: GardState,
 ): GardSelection {
-  if (typeof selection === 'function') selection = selection(doc)
-  if (selection === 'start') return GardSelection.atStart(doc)
-  if (selection === 'end') return GardSelection.atEnd(doc)
-
   const cx = { doc, config: state.config }
+  if (typeof selection === 'function') selection = selection(doc)
+  if (selection === 'start') return GardSelection.atStart(cx)
+  if (selection === 'end') return GardSelection.atEnd(cx)
+
   try {
     if (selection.type === 'cell' && typeof selection.anchor === 'number') {
       const head = typeof selection.head === 'number' ? selection.head : selection.anchor
-      return CellSelection.create(doc, selection.anchor, head)
+      const cellSel = CellSelection.create(doc, selection.anchor, head)
+      if (cellSel) return cellSel
     }
     if (selection.type === 'node' && typeof selection.anchor === 'number') {
       const resolved = doc.resolveNode(selection.anchor)
@@ -405,11 +406,11 @@ export function ProseKitEditor({
     const editor: TypedEditor = createEditor({ extension })
     if (initialMarkdown || singleParagraph) {
       const doc = singleParagraph
-        ? paragraphMarkdownToDoc(initialMarkdown ?? '', { schema: editor.schema })
+        ? paragraphMarkdownToDoc(initialMarkdown ?? '', editor.schema)
         : markdownToDoc(initialMarkdown ?? '', { schema: editor.schema, frontmatter })
       const sel = initialSelection
         ? resolveSelection(doc, initialSelection, editor.state)
-        : GardSelection.atStart(doc)
+        : GardSelection.atStart({ doc, config: editor.state.config })
       editor.dispatch({
         changes: { from: 0, to: editor.state.doc.length, insert: doc.content },
         selection: sel,
@@ -459,7 +460,7 @@ export function ProseKitEditor({
         | undefined
       if (markdown != null) {
         const doc = singleParagraph
-          ? paragraphMarkdownToDoc(markdown, { schema: editor.schema })
+          ? paragraphMarkdownToDoc(markdown, editor.schema)
           : markdownToDoc(markdown, { schema: editor.schema, frontmatter })
         const currentMarkdown = docToMarkdown(currentState.doc, { frontmatter })
         const nextMarkdown = docToMarkdown(doc, { frontmatter })

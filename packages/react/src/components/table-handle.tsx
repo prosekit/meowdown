@@ -62,9 +62,10 @@ function selectColumnForCell(editor: TypedEditor, info: ActiveCellInfo): void {
   const topCell = map.cellAt(rect.startCol, 0)
   const bottomCell = map.cellAt(rect.startCol, map.height - 1)
   if (topCell == null || bottomCell == null) return
-  editor.dispatch({
-    selection: CellSelection.create(editor.state.doc, topCell, bottomCell),
-  })
+  const sel = CellSelection.create(editor.state.doc, topCell, bottomCell)
+  if (sel) {
+    editor.dispatch({ selection: sel })
+  }
 }
 
 function selectRowForCell(editor: TypedEditor, info: ActiveCellInfo): void {
@@ -76,9 +77,10 @@ function selectRowForCell(editor: TypedEditor, info: ActiveCellInfo): void {
   const leftCell = map.cellAt(0, rect.startRow)
   const rightCell = map.cellAt(map.width - 1, rect.startRow)
   if (leftCell == null || rightCell == null) return
-  editor.dispatch({
-    selection: CellSelection.create(editor.state.doc, leftCell, rightCell),
-  })
+  const sel = CellSelection.create(editor.state.doc, leftCell, rightCell)
+  if (sel) {
+    editor.dispatch({ selection: sel })
+  }
 }
 
 function TableHandleItem({

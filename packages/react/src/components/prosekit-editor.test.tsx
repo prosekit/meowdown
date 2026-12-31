@@ -142,7 +142,7 @@ describe('ProseKitEditor', () => {
     const second = editor.state.doc.content[1]
     expect(first.type.name).toBe('paragraph')
     expect(first.isPlot ? first.contentLength : -1).toBe(0)
-    expect(second.textContent()).toBe('**Links**')
+    expect(second.isPlot ? second.textContent() : '').toBe('**Links**')
     expect(editor.state.sel.from.textblockParent?.node).toBe(second)
     expect(editor.state.sel.from.pos - (editor.state.sel.from.textblockParent?.start ?? 0)).toBe(0)
 
@@ -153,7 +153,7 @@ describe('ProseKitEditor', () => {
     const secondAfter = editor.state.doc.content[1]
     expect(firstAfter.type.name).toBe('paragraph')
     expect(firstAfter.isPlot ? firstAfter.contentLength : -1).toBe(0)
-    expect(secondAfter.textContent()).toBe('**Links**')
+    expect(secondAfter.isPlot ? secondAfter.textContent() : '').toBe('**Links**')
     expect(editor.state.sel.from.textblockParent?.node).toBe(secondAfter)
     expect(editor.state.sel.from.pos - (editor.state.sel.from.textblockParent?.start ?? 0)).toBe(0)
   })
