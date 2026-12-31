@@ -1,3 +1,13 @@
+import { Command } from 'wordgard/command'
+
+import {
+  defineFind,
+  findNext,
+  findPrevious,
+  setSearchQuery,
+  type SearchStatusHandler,
+} from './wordgard/find.ts'
+export * from './wordgard/find.ts'
 import { Wordgard, placeholder } from 'wordgard/editor'
 import { history } from 'wordgard/history'
 import { GardSelection, GardState } from 'wordgard/state'
@@ -25,6 +35,18 @@ export { Wordgard, GardSelection, GardState }
 export type SelectionHint = 'start' | 'end' | { anchor: number; head?: number }
 
 export interface EditorOptions extends InlineOptions {
+  searchQuery?: string | undefined
+  onSearchChange?: SearchStatusHandler | undefined
+  onExitBoundary?:
+    | ((options: { direction: 'up' | 'down'; event: KeyboardEvent }) => boolean | void)
+    | undefined
+  spellCheck?: boolean | undefined
+  writingSuggestions?: boolean | undefined
+  autoCorrect?: boolean | undefined
+  autoCapitalize?: 'off' | 'sentences' | 'words' | 'characters' | undefined
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send' | undefined
+  dir?: 'ltr' | 'rtl' | 'auto' | undefined
+  lang?: string | undefined
   initialMarkdown?: string | undefined
   initialSelection?: SelectionHint | undefined
   frontmatter?: boolean | undefined
@@ -48,6 +70,26 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       ? paragraphMarkdownToDoc(markdown)
       : markdownToDoc(markdown, { frontmatter: options.frontmatter })
   }
+  const appearance = GardState.Compartment.define('appearance')
+  function viewOptions(config: EditorOptions) {
+    return [
+      GardState.readOnly.of(!!config.readOnly),
+      Wordgard.editable.of(!config.readOnly),
+      config.placeholder ? placeholder(config.placeholder) : [],
+      Wordgard.contentAttributes.of({
+        spellcheck: config.spellCheck == null ? null : String(config.spellCheck),
+        writingsuggestions:
+          config.writingSuggestions == null ? null : String(config.writingSuggestions),
+        autocorrect: config.autoCorrect == null ? null : config.autoCorrect ? 'on' : 'off',
+        autocapitalize: config.autoCapitalize ?? null,
+        enterkeyhint: config.enterKeyHint ?? null,
+        dir: config.dir ?? null,
+        lang: config.lang ?? null,
+        'aria-label': config.ariaLabel ?? null,
+      }),
+      defineInline(config),
+    ]
+  }
   const editor = Wordgard.create({
     parent,
     doc: parse(options.initialMarkdown ?? ''),
@@ -56,18 +98,42 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       schema,
       options.extensions ?? [],
       history(),
-      GardState.readOnly.of(!!options.readOnly),
-      Wordgard.editable.of(!options.readOnly),
-      options.placeholder ? placeholder(options.placeholder) : [],
-      options.ariaLabel ? Wordgard.label(options.ariaLabel) : [],
+      appearance.of(viewOptions(options)),
+      defineFind(options),
+      Wordgard.domEventHandler('keydown', (event, view) => {
+        if (
+          event.isComposing ||
+          view.compositionStarted ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        )
+          return false
+        const { selection } = view.state
+        if (event.key === 'Escape' && !selection.empty) {
+          view.dispatch({ selection: GardSelection.cursor(selection.head) })
+          return true
+        }
+        if (
+          !options.onExitBoundary ||
+          !selection.empty ||
+          (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+        )
+          return false
+        const down = event.key === 'ArrowDown'
+        if (view.moveVertically(selection, down)) return false
+        return options.onExitBoundary({ direction: down ? 'down' : 'up', event }) !== false
+      }),
       options.singleParagraph ? [] : [tableEditing, codeEditing, listEditing],
       formattingKeys,
-      defineInline(options),
+
       Wordgard.transactionListener.of((transactions) => {
         if (transactions.some((transaction) => transaction.docChanged)) options.onDocChange?.()
       }),
     ],
   })
+  if (options.searchQuery) Command.dispatch(editor, setSearchQuery, options.searchQuery)
   function getMarkdown() {
     return options.singleParagraph
       ? docToParagraphMarkdown(editor.state.doc)
@@ -86,6 +152,12 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
   }
   return {
     getEditor: () => editor,
+    setSearchQuery: (query: string) => Command.dispatch(editor, setSearchQuery, query),
+    findNext: () => Command.dispatch(editor, findNext),
+    findPrevious: () => Command.dispatch(editor, findPrevious),
+    updateOptions(config: EditorOptions) {
+      editor.dispatch({ effects: appearance.reconfigure(viewOptions(config)) })
+    },
     getMarkdown,
     getSelection,
     setState,
@@ -97,7 +169,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       const block = doc.content[0]
       const content =
         doc.content.length === 1 && block?.isPlot && block.isTextblock
-          ? doc.slice(1, -1)
+          ? doc.slice(1, block.length - 1)
           : doc.slice(0)
       editor.dispatch({
         changes: editor.state.selection.replaceWith(content),

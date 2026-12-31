@@ -134,6 +134,7 @@ export function defineInlineCaret(options: InlineOptions): GardState.Extension {
       if (
         !(selection instanceof GardSelection.Text) ||
         transaction.isUserEvent('input.type.compose') ||
+        (!transaction.docChanged && selection.eq(transaction.startState.selection)) ||
         transaction.isUserEvent('select.search')
       )
         return null
