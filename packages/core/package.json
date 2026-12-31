@@ -67,10 +67,6 @@
   "devDependencies": {
     "@meowdown/vitest": "workspace:*",
     "@ocavue/tsconfig": "catalog:",
-    "@prosekit/core": "catalog:",
-    "@prosekit/extensions": "catalog:",
-    "@prosekit/pm": "catalog:",
-    "@prosekit/web": "catalog:",
     "@tsdown/css": "catalog:",
     "@types/hast": "catalog:",
     "@types/mdast": "catalog:",
@@ -78,11 +74,6 @@
     "commonmark.json": "catalog:",
     "dedent": "catalog:",
     "diffable-html-snapshot": "catalog:",
-    "prosemirror-enter-rules": "catalog:",
-    "prosemirror-flat-list": "catalog:",
-    "prosemirror-highlight": "catalog:",
-    "prosemirror-safari-ime-span": "catalog:",
-    "prosemirror-tables": "catalog:",
     "tsdown": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-commands": "catalog:"
