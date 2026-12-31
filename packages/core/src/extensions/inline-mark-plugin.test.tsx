@@ -1,10 +1,13 @@
 import type { EditorNode } from '@prosekit/pm/model'
 import { describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 
 import { findText } from '../testing/find-text.ts'
-import { setupFixture } from '../testing/index.ts'
+import { setupFixture, type Fixture } from '../testing/index.ts'
 import { marksAt } from '../testing/marks-at.ts'
 
+import type { EditorConfig } from './editor-config-types.ts'
+import { updateEditorConfig } from './editor-config.ts'
 import { flushPendingRestyle, getCacheStats, resetCacheStats } from './inline-mark-plugin.ts'
 import { isMarkOfType } from './mark-names.ts'
 
@@ -526,5 +529,42 @@ describe('inlineMarkPlugin', () => {
     fixture.view.dispatch(fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet'))
     flushPendingRestyle(fixture.view)
     expect(getLinkHref(fixture.doc, 'Doc')).toBe('/docs')
+  })
+})
+
+describe('configuration changes', () => {
+  const openingBracket = page.locate('.ProseMirror').getByText('[', { exact: true })
+  const referenceDefinitions = new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]])
+
+  function setup(text: string, options?: EditorConfig): Fixture {
+    const fixture = setupFixture({ extensionOptions: options })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph(text)))
+    return fixture
+  }
+
+  it('restyles existing references when `referenceDefinitions` changes', () => {
+    using fixture = setup('Read [doc].')
+    expect(getLinkHref(fixture.doc, 'doc')).toBeUndefined()
+
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    expect(getLinkHref(fixture.doc, 'doc')).toBe('/docs')
+  })
+
+  it('hides the syntax of a unit that a configuration change creates', async () => {
+    using fixture = setup('Re<a>ad [doc].', { markMode: 'focus' })
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).toBe('0px')
+  })
+
+  it('reveals a unit that a configuration change creates around the caret', async () => {
+    using fixture = setup('Read [d<a>oc].', { markMode: 'focus' })
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    flushPendingRestyle(fixture.view)
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).not.toBe('0px')
   })
 })
