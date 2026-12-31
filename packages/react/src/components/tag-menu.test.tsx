@@ -25,6 +25,18 @@ function searchTags(query: string): TagItem[] {
 }
 
 describe('TagMenu', () => {
+  it('keeps typing after the space inserted by tag completion', async () => {
+    const ref = createRef<EditorHandle>()
+    await render(<MarkdownEditor handleRef={ref} onTagSearch={searchTags} />)
+    ref.current?.focus()
+    await userEvent.keyboard('#mu')
+    await expect.element(menu.getByText('#music')).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    expect(ref.current?.getMarkdown()).toBe('#music \n')
+    await userEvent.keyboard('go')
+    expect(ref.current?.getMarkdown()).toBe('#music go\n')
+  })
+
   it('opens when typing "#" followed by text and lists the matching tags', async () => {
     await render(<ProseKitEditor onTagSearch={searchTags} />)
     await pmRoot.click()
