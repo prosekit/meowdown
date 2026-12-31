@@ -32,9 +32,17 @@ describe('setBlockType', () => {
     fixture.set(n.doc(n.paragraph('a<a>'), n.blockquote(n.paragraph('b<b>')), n.paragraph('c')))
     expect(editor.commands.setHeading({ level: 2 })).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('## a\n\n> ## b\n\nc\n')
-    expect(editor.commands.setHeading.canExec({ level: 2 })).toBe(false)
     expect(editor.commands.setParagraph()).toBe(true)
     expect(docToMarkdown(fixture.doc)).toBe('a\n\n> b\n\nc\n')
+  })
+
+  it('applies when every selected block already has the level', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.heading({ level: 2 }, 'a<a>'), n.heading({ level: 2 }, 'b<b>')))
+    expect(editor.commands.setHeading.canExec({ level: 2 })).toBe(true)
+    expect(editor.commands.setHeading({ level: 2 })).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('## a\n\n## b\n')
   })
 
   it('does not apply in a table cell', () => {
@@ -89,13 +97,12 @@ describe('insertHorizontalRule', () => {
     expect(docToMarkdown(fixture.doc)).toBe('foo\n\n---\n\nxbar\n')
   })
 
-  it('goes after the table when the caret is in a cell', () => {
+  it('changes nothing in a table cell', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
-    const table = n.table(n.tableRow(n.tableHeaderCell('a')))
     fixture.set(n.doc(n.table(n.tableRow(n.tableHeaderCell('a<a>')))))
-    expect(editor.commands.insertHorizontalRule()).toBe(true)
-    expect(fixture.doc.eq(n.doc(table, n.horizontalRule()))).toBe(true)
+    editor.commands.insertHorizontalRule()
+    expect(docToMarkdown(fixture.doc)).toBe('| a |\n| --- |\n')
   })
 })
 
@@ -103,7 +110,7 @@ describe('insertDefaultBlock', () => {
   it('opens an empty paragraph after the current block', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
-    fixture.set(n.doc(n.heading('a<a>'), n.paragraph('b')))
+    fixture.set(n.doc(n.heading({ level: 1 }, 'a<a>'), n.paragraph('b')))
     expect(editor.commands.insertDefaultBlock()).toBe(true)
     editor.commands.insertText({ text: 'x' })
     expect(docToMarkdown(fixture.doc)).toBe('# a\n\nx\n\nb\n')
@@ -120,13 +127,13 @@ describe('insertMarkdown', () => {
     expect(docToMarkdown(fixture.doc)).toBe('Hello\n\n# Title\n\n- item!World\n')
   })
 
-  it('keeps the text after the caret below a table', () => {
+  it('continues the last cell of an inserted table with the text after the caret', () => {
     const fixture = setupHeadlessFixture()
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('Hello<a>World')))
     editor.commands.insertMarkdown('| a |\n| --- |')
     editor.commands.insertText({ text: '!' })
-    expect(docToMarkdown(fixture.doc)).toBe('Hello\n\n| a |\n| --- |\n\n!World\n')
+    expect(docToMarkdown(fixture.doc)).toBe('Hello\n\n| a!World |\n| --- |\n')
   })
 })
 

@@ -344,6 +344,7 @@ describe('YouTube video resize', () => {
     )
   })
 
+  // The original kept the width: the snapshot rewrote the comment outside the history.
   it('undoes a resize that a saved snapshot followed', async () => {
     let settle!: (video: YouTubeVideo) => void
     const pending = new Promise<YouTubeVideo>((resolve) => {

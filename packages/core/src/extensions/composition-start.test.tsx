@@ -400,13 +400,24 @@ describe.skipIf(cannotCompose)('defineCompositionStart', () => {
     await expect.element(pmRoot.locate('strong')).toHaveTextContent('**bo你ld**')
   })
 
-  it('replaces a selection that ends inside a bold unit', async () => {
+  it('replaces a selection inside a bold unit', async () => {
     using fixture = setupComposition((n) => n.doc(n.paragraph('foo **b<a>ol<b>d**')))
 
     await compose('n')
     await compose('ni')
     await commit('你')
-    expect(getSelectionSnapshot(fixture.state)).toMatchInlineSnapshot(`"foo **b你┃d**"`)
+    expect(fixture.doc.textContent()).toBe('foo **b你d**')
+    await expect.element(pmRoot.locate('strong')).toHaveTextContent('**b你d**')
+  })
+
+  // The original moved the caret behind the text that follows the replaced selection.
+  it('keeps the caret after a composition that replaced a selection', async () => {
+    using fixture = setupComposition((n) => n.doc(n.paragraph('foo **b<a>ol<b>d**')))
+
+    await compose('n')
+    await compose('ni')
+    await commit('你')
+    expect(getSelectionSnapshot(fixture.state)).toBe('foo **b你┃d**')
   })
 
   it('restores the text when a composition is canceled', async () => {

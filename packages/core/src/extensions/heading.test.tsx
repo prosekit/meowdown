@@ -40,6 +40,15 @@ describe('keymap', () => {
     expect(docToMarkdown(fixture.doc)).toBe('title\n')
   })
 
+  it('turns a heading into a paragraph on Mod-Alt-0', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.heading({ level: 2 }, 'title<a>')))
+    fixture.view.focus()
+    await userEvent.keyboard('{ControlOrMeta>}{Alt>}0{/Alt}{/ControlOrMeta}')
+    expect(docToMarkdown(fixture.doc)).toBe('title\n')
+  })
+
   it('turns a heading back into a paragraph on Backspace at its start', async () => {
     using fixture = setupFixture()
     const { n } = fixture
@@ -61,6 +70,15 @@ describe('input rule', () => {
       expect(docToMarkdown(fixture.doc)).toBe(`${'#'.repeat(level)} My title\n`)
     })
   }
+
+  it('leaves seven hashes as typed text', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>title')))
+    fixture.view.focus()
+    await userEvent.keyboard('####### ')
+    expect(docToMarkdown(fixture.doc)).toBe('####### title\n')
+  })
 
   it('leaves the typed text in a single paragraph', async () => {
     using fixture = setupFixture({ extensionOptions: { singleParagraph: true } })

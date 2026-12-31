@@ -1,6 +1,5 @@
 import { Command, enter } from 'wordgard/command'
 import { Node, Plot } from 'wordgard/doc'
-import { history } from 'wordgard/history'
 import { GardSelection, GardState } from 'wordgard/state'
 
 import { chainCommands, toWordgardCommand, type EditorCommand } from '../editor/command.ts'
@@ -50,7 +49,6 @@ const createCodeBlockFromFence: EditorCommand = (state, dispatch, view) => {
     dispatch?.({
       changes: { from: block.before, to: head.pos, insert: [tag] },
       selection: GardSelection.cursor(block.start),
-      annotations: history.isolate.of(true),
       scrollIntoView: true,
     })
     return true

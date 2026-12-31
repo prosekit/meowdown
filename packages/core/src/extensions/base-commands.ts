@@ -303,18 +303,22 @@ export function setBlockType({ from, to, ...spec }: SetBlockTypeOptions): Editor
     const start = from ?? state.selection.from
     const end = Math.max(start, to ?? state.selection.to)
     const changes: ChangeSet.Change[] = []
+    let isApplicable = false
     doc.iterate(start, end, (node, position) => {
       if (!node.isPlot || !node.isTextblock) return true
+      // Attributes apply again to a block that already has them.
+      if (spec.attrs && node.type === tag.type) isApplicable = true
       const block = doc.resolveNode(position) as Pos.Plot
       if (!node.tag.eq(tag) && block.parent && schema.canContain(block.parent.type, tag.type)) {
         changes.push(
           { from: position, to: position + 1, insert: [tag] },
           ...clearNonFitting(schema, block, tag.type),
         )
+        isApplicable = true
       }
       return false
     })
-    if (changes.length === 0) return false
+    if (!isApplicable) return false
     dispatch?.({ changes, scrollIntoView: true, userEvent: 'settype' })
     return true
   }

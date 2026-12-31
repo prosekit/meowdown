@@ -1,8 +1,10 @@
+import { isChromium } from '@meowdown/vitest/helpers'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { cdp, userEvent } from 'vitest/browser'
 import { GardSelection } from 'wordgard/state'
 
 import { docToMarkdown } from '../converters/doc-to-md.ts'
+import { markdownToDoc } from '../converters/md-to-doc.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { getNodeAttrs } from './doc-json.ts'
@@ -740,7 +742,9 @@ describe('keymap', () => {
       """
     `)
   })
+})
 
+describe('selections that cross blocks', () => {
   it('Backspace on a selection from a list item to a paragraph deletes the text of both', async () => {
     using fixture = setupFixture()
     const { n } = fixture
@@ -807,5 +811,67 @@ describe('keymap', () => {
     expect(docToMarkdown(fixture.doc)).toBe('- one\n  - two\n')
     const { anchor, head } = fixture.state.selection
     expect(anchor - head).toBe(1)
+  })
+})
+
+describe('ordered list numbers', () => {
+  // The numbers come from CSS counters, so read what the browser renders.
+  async function getRenderedNumbers(): Promise<string[]> {
+    const { frameTree } = await cdp().send('Page.getFrameTree')
+    const frameId = frameTree.childFrames?.[0].frame.id
+    const { nodes } = await cdp().send('Accessibility.getFullAXTree', { frameId })
+    const names = nodes.map((node) =>
+      node.role?.value === 'StaticText' ? String(node.name?.value) : '',
+    )
+    return names.filter((name) => /^\d+$/.test(name))
+  }
+
+  it.runIf(isChromium())('counts consecutive items', async () => {
+    using fixture = setupFixture()
+    fixture.set(markdownToDoc('1. one\n2. two\n\ntext\n\n5. five\n6. six'))
+    expect(await getRenderedNumbers()).toEqual(['1', '2', '5', '6'])
+  })
+})
+
+describe('arrow keys around a collapsed item', () => {
+  function setupCollapsed(first: string, last: string) {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list(
+          { kind: 'bullet', collapsed: true },
+          n.paragraph(first),
+          n.list({ kind: 'bullet' }, n.paragraph('hidden')),
+        ),
+        n.list({ kind: 'bullet' }, n.paragraph(last)),
+      ),
+    )
+    fixture.view.focus()
+    return fixture
+  }
+
+  it('ArrowRight at the end of a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one<a>', 'two')
+    await userEvent.keyboard('{ArrowRight}')
+    expect(fixture.selectionSnapshot).toBe('\none\nhidden\n┃two\n')
+  })
+
+  it('ArrowLeft after a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one', '<a>two')
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(fixture.selectionSnapshot).toBe('\none┃\nhidden\ntwo\n')
+  })
+
+  it('ArrowDown from a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one<a>', 'two')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(fixture.selectionSnapshot).toBe('\none\nhidden\ntwo┃\n')
+  })
+
+  it('ArrowUp after a collapsed item skips the hidden item', async () => {
+    using fixture = setupCollapsed('one', 'two<a>')
+    await userEvent.keyboard('{ArrowUp}')
+    expect(fixture.selectionSnapshot).toBe('\none┃\nhidden\ntwo\n')
   })
 })

@@ -125,7 +125,6 @@ function insertBlocks(state: GardState, blocks: readonly Node[]): Transaction.Sp
 function getOpenDepth(node: Node): number {
   let depth = 0
   for (let current: Node | null = node; current?.isPlot; current = current.lastChild) {
-    if (current.type.isolating) return 0
     depth += 1
     if (current.isTextblock) return depth
   }

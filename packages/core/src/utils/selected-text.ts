@@ -19,12 +19,7 @@ export function getSelectedText(state: GardState): string {
     const doc = getSharedSchema().doc(content)
     return docToMarkdown(doc).replace(/\n+$/, '')
   } catch {
-    // Content the doc type cannot hold (e.g. a bare table row) falls back
-    // to plain text with block boundaries as blank lines.
-    return state.doc.textContent({
-      from: selection.from,
-      to: selection.to,
-      blockSeparator: '\n\n',
-    })
+    // Content the doc type cannot hold (e.g. a bare table row) has no Markdown.
+    return ''
   }
 }

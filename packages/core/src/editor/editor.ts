@@ -251,7 +251,11 @@ export class Editor<
   }
 
   focus(): void {
-    this.#view?.focus()
+    const view = this.#view
+    if (!view) return
+    // The browser focuses the content only after the view draws it as editable.
+    if (view.editable && view.contentDOM.contentEditable !== 'true') view.flush()
+    view.focus()
   }
 
   blur(): void {

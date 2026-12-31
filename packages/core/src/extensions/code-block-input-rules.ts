@@ -1,6 +1,5 @@
 import type { Plot } from 'wordgard/doc'
 import { InputRule } from 'wordgard/editor'
-import { history } from 'wordgard/history'
 import type { GardState } from 'wordgard/state'
 
 import { createCodeBlockTag } from './code-block-tag.ts'
@@ -21,7 +20,6 @@ function defineFenceInputRule(
       if (!block.parent || !state.schema.canContain(block.parent.type, tag.type)) return null
       return {
         changes: { from: block.before, to: to.pos, insert: [tag] },
-        annotations: history.isolate.of(true),
       }
     },
   }).extension

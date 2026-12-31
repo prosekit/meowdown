@@ -7,6 +7,7 @@ import type { EditorCommand } from '../editor/command.ts'
 import { defineBlockInputRule } from './block-rule.ts'
 import type { MeowdownHorizontalRuleAttrs } from './node-attrs.ts'
 import { HorizontalRule, Paragraph } from './schema.ts'
+import { findTable } from './table-utils.ts'
 
 export type { MeowdownHorizontalRuleAttrs } from './node-attrs.ts'
 
@@ -58,11 +59,13 @@ function applyHorizontalRule(
 
 /**
  * Insert a horizontal rule at the selection anchor. It splits a textblock when
- * the anchor is in the middle of its text, and replaces an empty one.
+ * the anchor is in the middle of its text, and replaces an empty one. In a
+ * table it applies but changes nothing.
  */
 export function insertHorizontalRule(): EditorCommand {
   return (state, dispatch) => {
     const { anchor } = state.sel
+    if (findTable(anchor)) return true
     const { schema } = state
     const rule = createHorizontalRule()
     const block = anchor.textblockParent

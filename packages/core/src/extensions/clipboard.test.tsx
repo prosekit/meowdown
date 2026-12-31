@@ -1,7 +1,7 @@
 import { readClipboard, writeClipboard } from '@meowdown/vitest/clipboard'
 import { formatHTML } from 'diffable-html-snapshot'
 import { describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import type { Plot } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
@@ -618,6 +618,112 @@ describe('plain text paste', () => {
   })
 })
 
+describe('cut', () => {
+  it('writes both clipboard flavors and removes the selection', async () => {
+    using fixture = setupPlainText('show', 'aaa <a>**bbb**<b> ccc')
+    fixture.view.focus()
+    await userEvent.cut()
+    expect(docToMarkdown(fixture.doc)).toBe('aaa  ccc\n')
+    const { html, text } = await readClipboard()
+    expect(text).toBe('**bbb**')
+    expect(html).toContain('<strong>bbb</strong>')
+  })
+
+  it('restores the text and the selection on undo', async () => {
+    using fixture = setupPlainText('show', 'aaa <a>bbb<b> ccc')
+    fixture.view.focus()
+    await userEvent.cut()
+    fixture.editor.commands.undo()
+    expect(fixture.selectionSnapshot).toBe('aaa ❰bbb❱ ccc')
+  })
+})
+
+describe('paste inside a list item', () => {
+  it('splits the item around copied partial items', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(
+        n.list({ kind: 'bullet' }, n.paragraph('o<a>ne')),
+        n.list({ kind: 'bullet' }, n.paragraph('tw<b>o')),
+      ),
+    )
+    fixture.view.focus()
+    await userEvent.copy()
+    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('it<a>em'))))
+    fixture.view.focus()
+    await userEvent.paste()
+    expect(docToMarkdown(fixture.doc)).toBe('- itne\n- twem\n')
+  })
+
+  it('replaces an empty list item with the pasted items', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('<a>'))))
+    await pastePlain(fixture, '- one\n- two')
+    expect(docToMarkdown(fixture.doc)).toBe('- one\n- two\n')
+  })
+})
+
+describe('plain text paste in a code block', () => {
+  it('keeps the lines and the Markdown source', async () => {
+    using fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(n.doc(n.codeBlock('a<a>b')))
+    await pastePlain(fixture, '# one\n\n- two')
+    expect(docToMarkdown(fixture.doc)).toBe('```\na# one\n\n- twob\n```\n')
+  })
+})
+
+describe('text drop', () => {
+  const pmRoot = page.locate('.ProseMirror')
+  const source = page.getByTestId('drag-source')
+
+  // A draggable element outside the editor whose drag carries only `text`.
+  function createDragSource(text: string): HTMLElement {
+    const element = document.createElement('div')
+    element.draggable = true
+    element.dataset.testid = 'drag-source'
+    element.textContent = 'drag me'
+    element.addEventListener('dragstart', (event) => {
+      event.dataTransfer?.setData('text/plain', text)
+    })
+    document.body.prepend(element)
+    return element
+  }
+
+  async function dropText(fixture: Fixture, text: string, pos: number): Promise<string> {
+    const element = createDragSource(text)
+    try {
+      const { left, top } = fixture.view.dom.getBoundingClientRect()
+      const target = fixture.view.coordsAtPos(pos)
+      await userEvent.dragAndDrop(source, pmRoot, {
+        targetPosition: { x: target.left - left + 1, y: (target.top + target.bottom) / 2 - top },
+      })
+    } finally {
+      element.remove()
+    }
+    return docToMarkdown(fixture.doc)
+  }
+
+  it('inserts inline text at the drop position', async () => {
+    using fixture = setupPlainText('show', 'one three')
+    expect(await dropText(fixture, 'two ', 5)).toBe('one two three\n')
+  })
+
+  it('parses dropped Markdown blocks', async () => {
+    using fixture = setupPlainText('show', 'before\n\nafter')
+    expect(await dropText(fixture, '# Title\n\n- item', 9)).toBe(
+      'before\n\n# Title\n\n- item\n\nafter\n',
+    )
+  })
+
+  it('keeps dropped Markdown as text in a code block', async () => {
+    using fixture = setupPlainText('show', '```\nab\n```')
+    expect(await dropText(fixture, '# one\n- two', 2)).toBe('```\na# one\n- twob\n```\n')
+  })
+})
+
 describe('plain text paste with shift', () => {
   // The last argument sets Wordgard's plain-text flag, the same path a
   // Shift-paste takes: every newline run becomes a paragraph break.
@@ -1075,57 +1181,7 @@ function firstTextblockDOM(fixture: Fixture, markdown: string): string {
   return formatHTML(element.outerHTML)
 }
 
-describe('cut', () => {
-  it('writes the clipboard flavors and removes the selection', () => {
-    using fixture = setupFixture({ extensionOptions: { markMode: 'show' } })
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('aaa <a>**bbb**<b> ccc')))
-    const clipboardData = new DataTransfer()
-    fixture.view.contentDOM.dispatchEvent(
-      new ClipboardEvent('cut', { clipboardData, bubbles: true, cancelable: true }),
-    )
-    expect(clipboardData.getData('text/plain')).toBe('**bbb**')
-    expect(clipboardData.getData('text/html')).toContain('<strong>bbb</strong>')
-    expect(docToMarkdown(fixture.view.state.doc)).toBe('aaa  ccc\n')
-  })
-})
-
-describe('paste position', () => {
-  it('keeps partial list items as siblings inside a list item', () => {
-    using source = setupFixture()
-    source.set(
-      source.n.doc(
-        source.n.list({ kind: 'bullet' }, source.n.paragraph('o<a>ne')),
-        source.n.list({ kind: 'bullet' }, source.n.paragraph('tw<b>o')),
-      ),
-    )
-    const { html } = serializeClipboardSelection(source.view.state)
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('it<a>em'))))
-    fixture.view.paste(html)
-    expect(docToMarkdown(fixture.view.state.doc)).toBe('- itne\n- twem\n')
-  })
-
-  it('replaces an empty list item with the pasted items', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('<a>'))))
-    fixture.view.paste('', '- one\n- two')
-    expect(docToMarkdown(fixture.view.state.doc)).toBe('- one\n- two\n')
-  })
-
-  it('keeps markdown source in a code block', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.codeBlock('a<a>b')))
-    fixture.view.paste('', '# one\r\n\r\n- two')
-    expect(fixture.view.state.doc.textContent()).toBe('a# one\n\n- twob')
-    expect(fixture.view.state.doc.content).toHaveLength(1)
-  })
-})
-
-describe('drop', () => {
+describe('text drop away from the caret', () => {
   function dropText(fixture: Fixture, target: string, text: string): string {
     const walker = document.createTreeWalker(fixture.view.contentDOM, NodeFilter.SHOW_TEXT)
     let node = walker.nextNode()
@@ -1149,13 +1205,6 @@ describe('drop', () => {
     )
     return docToMarkdown(fixture.view.state.doc)
   }
-
-  it('inserts inline text at the drop position', () => {
-    using fixture = setupFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.paragraph('<a>aaa'), n.paragraph('bbb ccc')))
-    expect(dropText(fixture, 'ccc', '**x**')).toBe('aaa\n\nbbb **x**ccc\n')
-  })
 
   it('inserts blocks next to the target block', () => {
     using fixture = setupFixture()

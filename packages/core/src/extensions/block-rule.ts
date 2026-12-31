@@ -1,7 +1,6 @@
 import { autoJoinBlocks, Command, enter, findWrappable, wrapBlockRange } from 'wordgard/command'
 import { Node, Plot, type ChangeSet, type Pos } from 'wordgard/doc'
 import { InputRule } from 'wordgard/editor'
-import { history } from 'wordgard/history'
 import { GardSelection, type GardState, type Transaction } from 'wordgard/state'
 
 import { getEditorConfig } from './editor-config.ts'
@@ -20,7 +19,7 @@ export function defineBlockInputRule(
     apply: (state, match) => {
       if (getEditorConfig(state).singleParagraph) return null
       const spec = handler(state, match)
-      return spec && { annotations: history.isolate.of(true), scrollIntoView: true, ...spec }
+      return spec && { scrollIntoView: true, ...spec }
     },
   }).extension
 }
@@ -38,7 +37,6 @@ function replaceTextblockStart(
   return {
     changes: { from: block.before, to, insert: [tag] },
     selection: GardSelection.cursor(block.start),
-    annotations: history.isolate.of(true),
     scrollIntoView: true,
   }
 }

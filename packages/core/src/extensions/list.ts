@@ -1,9 +1,11 @@
-import { Command, deleteUnit, enter } from 'wordgard/command'
+import { Command, deleteUnit, enter, splitTextblock } from 'wordgard/command'
+import { Wordgard } from 'wordgard/editor'
 import type { GardState } from 'wordgard/state'
 import { GardSelection } from 'wordgard/state'
 
 import { toWordgardCommand, type CommandCreator, type EditorCommand } from '../editor/command.ts'
 import { defineKeymap } from '../editor/keymap.ts'
+import { isMobile } from '../utils/is-mobile.ts'
 
 import {
   defineCollapsedSelectionGuard,
@@ -26,7 +28,7 @@ import { dedentList, indentList } from './list-indent.ts'
 import { defineListInputRules } from './list-input-rules.ts'
 import { getListAttrs, isListNode } from './list-transform.ts'
 import type { MeowdownListAttrs } from './node-attrs.ts'
-import { Heading } from './schema.ts'
+import { Heading, Paragraph } from './schema.ts'
 
 export type { ListMarker, MeowdownListAttrs } from './node-attrs.ts'
 
@@ -216,10 +218,31 @@ function defineListInputHandlers(): GardState.Extension {
   ]
 }
 
+/**
+ * Split a paragraph inside its item when a desktop browser asks for a new
+ * paragraph without an Enter key, for example for an editing command of the
+ * system. Only the key opens a new item there.
+ */
+function defineParagraphInput(): GardState.Extension {
+  return Wordgard.domEventHandler('beforeinput', (event, view) => {
+    const { state } = view
+    if (isMobile || event.inputType !== 'insertParagraph' || state.readOnly) return false
+    const { parent } = state.sel.from
+    if (parent.type !== Paragraph.type || !parent.parent || !isListNode(parent.parent.node)) {
+      return false
+    }
+    const spec = splitTextblock(state, false)
+    if (!spec) return false
+    view.dispatch(spec)
+    return true
+  })
+}
+
 export function defineMeowdownList(): GardState.Extension {
   return [
     defineListKeymap(),
     defineListInputHandlers(),
+    defineParagraphInput(),
     defineListInputRules(),
     defineCollapsedSelectionGuard(),
     defineListDOM(),

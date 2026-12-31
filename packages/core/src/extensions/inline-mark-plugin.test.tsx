@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
 import type { GardState } from 'wordgard/state'
 
 import { findText } from '../testing/find-text.ts'
@@ -506,7 +507,12 @@ describe('inlineMarkPlugin', () => {
   })
 })
 
-describe('inline configuration changes', () => {
+// The original restyled existing content only after its paragraph changed, and
+// `referenceDefinitions` after a debounce.
+describe('configuration changes', () => {
+  const openingBracket = page.locate('.ProseMirror').getByText('[', { exact: true })
+  const referenceDefinitions = new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]])
+
   function setup(text: string, options?: EditorConfig): Fixture {
     const fixture = setupFixture({ extensionOptions: options })
     const { n } = fixture
@@ -547,18 +553,27 @@ describe('inline configuration changes', () => {
     expect(getLinkHref(fixture.state, 'doc')).toBeUndefined()
 
     updateEditorConfig(fixture.editor, {
-      referenceDefinitions: new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]]),
+      referenceDefinitions,
     })
     expect(getLinkHref(fixture.state, 'doc')).toBe('/docs')
   })
 
-  it('reveals a unit that a configuration change creates around the caret', () => {
+  it('hides the syntax of a unit that a configuration change creates', async () => {
+    using fixture = setup('Re<a>ad [doc].', { markMode: 'focus' })
+    updateEditorConfig(fixture.editor, { referenceDefinitions })
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).toBe('0px')
+  })
+
+  it('reveals a unit that a configuration change creates around the caret', async () => {
     using fixture = setup('Read [d<a>oc].', { markMode: 'focus' })
     expect(getRevealedRanges(fixture.state)).toEqual([])
 
     updateEditorConfig(fixture.editor, {
-      referenceDefinitions: new Map([['DOC', { key: 'DOC', href: '/docs', title: '' }]]),
+      referenceDefinitions,
     })
     expect(getRevealedRanges(fixture.state)).toEqual([{ from: 6, to: 11 }])
+    await expect.element(openingBracket).toBeInTheDocument()
+    expect(getComputedStyle(openingBracket.element()).fontSize).not.toBe('0px')
   })
 })

@@ -3,11 +3,13 @@ import { userEvent } from 'vitest/browser'
 import { Leaf, type Plot } from 'wordgard/doc'
 import { GardSelection } from 'wordgard/state'
 
+import { docToMarkdown } from '../converters/doc-to-md.ts'
 import { setupFixture } from '../testing/index.ts'
 
 import { getNodeName } from './doc-json.ts'
 import { isNodeOfType, type NodeName } from './node-names.ts'
 import { Cell, HeaderCell, List, Paragraph, Table } from './schema.ts'
+import { isCellSelection } from './table-utils.ts'
 
 describe('table', () => {
   it('deletes the whole selected table when Backspace', async () => {
@@ -352,6 +354,154 @@ describe('table cell is inline-only', () => {
     expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'xy', '2'])
   })
 })
+
+describe('arrow keys in a table', () => {
+  it('ArrowRight at the end of a cell goes to the next cell', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    await userEvent.keyboard('{ArrowRight}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'Xb', '1', '2'])
+  })
+
+  it('ArrowLeft at the start of a cell goes to the previous cell', async () => {
+    using fixture = setupCaretTable('a', '<a>b')
+    await userEvent.keyboard('{ArrowLeft}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['aX', 'b', '1', '2'])
+  })
+
+  it('ArrowDown goes to the cell below', async () => {
+    using fixture = setupCaretTable('a', 'b<a>')
+    await userEvent.keyboard('{ArrowDown}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '1', 'X2'])
+  })
+
+  it('ArrowUp goes to the cell above', async () => {
+    using fixture = setupCaretTable('a', 'b', '1', '2<a>')
+    await userEvent.keyboard('{ArrowUp}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'Xb', '1', '2'])
+  })
+
+  it('Shift-ArrowRight at the end of a cell selects both cells', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}')
+    expect(isCellSelection(fixture.state.selection)).toBe(true)
+    await userEvent.keyboard('{Backspace}')
+    expect(getCellTexts(fixture.doc)).toEqual(['', '', '1', '2'])
+  })
+
+  it('Shift-ArrowDown selects the cell and the cell below', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}')
+    expect(isCellSelection(fixture.state.selection)).toBe(true)
+    await userEvent.keyboard('{Backspace}')
+    expect(getCellTexts(fixture.doc)).toEqual(['', 'b', '', '2'])
+  })
+})
+
+describe('Tab at the edges of a table', () => {
+  it('Tab in the last cell changes nothing', async () => {
+    using fixture = setupCaretTable('a', 'b', '1', '2<a>')
+    await userEvent.keyboard('{Tab}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', '1', '2X'])
+  })
+})
+
+describe('copy and paste of cells', () => {
+  it('pastes a copied row over another row', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    const { commands } = fixture.editor
+    commands.selectTableRow()
+    await userEvent.copy()
+    commands.selectText(getCellHitPositions(fixture.doc)[2])
+    await userEvent.paste()
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('pastes a copied row as a table below an empty paragraph', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    const { commands } = fixture.editor
+    commands.selectTableRow()
+    await userEvent.copy()
+    fixture.set(fixture.n.doc(fixture.n.paragraph('<a>')))
+    fixture.view.focus()
+    await userEvent.paste()
+    expect(docToMarkdown(fixture.doc)).toBe('\n| a | b |\n| --- | --- |\n')
+  })
+
+  it('adds the columns that a wider paste needs', async () => {
+    using fixture = setupCaretTable('a<a>', 'b')
+    const { commands } = fixture.editor
+    commands.selectTableRow()
+    await userEvent.copy()
+    commands.selectText(getCellHitPositions(fixture.doc)[3])
+    await userEvent.paste()
+    expect(docToMarkdown(fixture.doc)).toBe('| a | b |  |\n| --- | --- | --- |\n| 1 | a | b |\n')
+  })
+})
+
+describe('Backspace and Delete near a table', () => {
+  function setupAround(before: string, after: string) {
+    const fixture = setupFixture()
+    const { n } = fixture
+    fixture.set(
+      n.doc(n.paragraph(before), n.table(n.tableRow(n.tableHeaderCell('a'))), n.paragraph(after)),
+    )
+    fixture.view.focus()
+    return fixture
+  }
+
+  it('Backspace after a table selects the table, then deletes it', async () => {
+    using fixture = setupAround('before', '<a>after')
+    await userEvent.keyboard('{Backspace}')
+    expect(hasTable(fixture.doc)).toBe(true)
+    await userEvent.keyboard('{Backspace}')
+    expect(docToMarkdown(fixture.doc)).toBe('before\n\nafter\n')
+  })
+
+  it('Delete before a table selects the table, then deletes it', async () => {
+    using fixture = setupAround('before<a>', 'after')
+    await userEvent.keyboard('{Delete}')
+    expect(hasTable(fixture.doc)).toBe(true)
+    await userEvent.keyboard('{Delete}')
+    expect(docToMarkdown(fixture.doc)).toBe('before\n\nafter\n')
+  })
+
+  it('Backspace in an empty cell changes nothing', async () => {
+    using fixture = setupCaretTable('a', 'b', '<a>', '2')
+    await userEvent.keyboard('{Backspace}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
+  })
+
+  it('Delete in an empty cell changes nothing', async () => {
+    using fixture = setupCaretTable('a', 'b', '<a>', '2')
+    await userEvent.keyboard('{Delete}')
+    await userEvent.keyboard('X')
+    expect(getCellTexts(fixture.doc)).toEqual(['a', 'b', 'X', '2'])
+  })
+})
+
+/**
+ * A focused 2x2 table. One of the texts holds the caret.
+ */
+function setupCaretTable(a: string, b: string, c = '1', d = '2') {
+  const fixture = setupFixture()
+  const { n } = fixture
+  fixture.set(
+    n.doc(
+      n.table(
+        n.tableRow(n.tableHeaderCell(a), n.tableHeaderCell(b)),
+        n.tableRow(n.tableCell(c), n.tableCell(d)),
+      ),
+    ),
+  )
+  fixture.view.focus()
+  return fixture
+}
 
 /**
  * A header row plus a data row whose first cell holds the caret.

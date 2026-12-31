@@ -1,5 +1,4 @@
 import { InputRule } from 'wordgard/editor'
-import { history } from 'wordgard/history'
 import type { GardState } from 'wordgard/state'
 
 import { getEditorConfig } from './editor-config.ts'
@@ -31,7 +30,7 @@ function defineListInputRule(
         const { before, after } = transform.doc.resolve(from.pos).parent
         transform.wrap(before, after, attrs)
       }
-      return transform.toSpec({ annotations: history.isolate.of(true) })
+      return transform.toSpec()
     },
   }).extension
 }

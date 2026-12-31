@@ -156,13 +156,10 @@ describe('undo restores the raw link', () => {
     await expect.element(youtubeEmbed).toBeInTheDocument()
   })
 
-  it('keeps the caret behind a late snapshot and removes the snapshot with the embed', async () => {
-    let settle!: (video: YouTubeVideo) => void
-    const pending = new Promise<YouTubeVideo>((resolve) => {
-      settle = resolve
-    })
+  it('undo removes a late snapshot together with the embed', async () => {
+    const pending = Promise.withResolvers<YouTubeVideo>()
     using fixture = setupFixture({
-      extensionOptions: { embedPaste: true, resolveYouTubeVideo: () => pending },
+      extensionOptions: { embedPaste: true, resolveYouTubeVideo: () => pending.promise },
     })
     const { editor, n } = fixture
     fixture.set(n.doc(n.paragraph('<a>'), n.paragraph('tail')))
@@ -170,17 +167,29 @@ describe('undo restores the raw link', () => {
     pasteText(fixture.view, YT)
     await expect.element(youtubeEmbed).toBeInTheDocument()
 
-    settle(createYouTubeVideo())
+    pending.resolve(createYouTubeVideo())
     await expect.poll(() => fixture.doc.textContent()).toContain('"snapshot"')
-    await userEvent.keyboard('Z')
-    expect(fixture.doc.textContent()).toMatch(/-->Z\ntail$/)
-
-    editor.commands.undo()
-    expect(fixture.doc.textContent()).toMatch(/-->\ntail$/)
     editor.commands.undo()
     expect(fixture.doc.textContent()).toBe(`${YT}\ntail`)
     editor.commands.redo()
     expect(fixture.doc.textContent()).toMatch(/"snapshot".*-->\ntail$/)
+  })
+
+  it('types behind a snapshot that arrives after the paste', async () => {
+    const pending = Promise.withResolvers<YouTubeVideo>()
+    using fixture = setupFixture({
+      extensionOptions: { embedPaste: true, resolveYouTubeVideo: () => pending.promise },
+    })
+    const { n } = fixture
+    fixture.set(n.doc(n.paragraph('<a>')))
+    fixture.view.focus()
+    pasteText(fixture.view, YT)
+    await expect.element(youtubeEmbed).toBeInTheDocument()
+
+    pending.resolve(createYouTubeVideo())
+    await expect.poll(() => fixture.doc.textContent()).toContain('"snapshot"')
+    await userEvent.keyboard('Z')
+    expect(fixture.doc.textContent()).toMatch(/"snapshot".*-->Z$/)
   })
 
   it('takes exactly two undo steps (proves the two-transaction split)', () => {

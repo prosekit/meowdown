@@ -402,6 +402,9 @@ describe('image resize', () => {
     // The box is on whole pixels again after the drag.
     expect(Math.abs(resizable.element().getBoundingClientRect().width - width)).toBeLessThan(1)
     expect(resizable.element()).not.toHaveAttribute('data-resizing')
+
+    fixture.editor.commands.undo()
+    expect(fixture.doc.textContent()).toBe('![cat](u)<!-- {"width":200,"height":100} -->')
   })
 
   it('shows a loading placeholder until the image loads', async () => {
