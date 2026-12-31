@@ -141,6 +141,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       Wordgard.theme({
         'wg-cursor': { borderLeftColor: 'var(--meowdown-caret)' },
       }),
+      Wordgard.editorAttributes.of({ class: 'meowdown-editor' }),
       Wordgard.contentAttributes.of({
         class: ['meowdown-content', config.editorClassName].filter(Boolean).join(' '),
         'data-mark-mode': config.markMode ?? 'focus',

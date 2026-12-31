@@ -1398,7 +1398,7 @@
   }
 }
 
-wordgard-editor:has(> wg-scroller > wg-content.meowdown-content) {
+wordgard-editor.meowdown-editor {
   border: none;
 
   &.wg-focused {
