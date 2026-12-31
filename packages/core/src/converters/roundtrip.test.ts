@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
+import { Leaf, type Node } from 'wordgard/doc'
 
-import { setupHeadlessFixture } from '../testing/headless.ts'
+import { markdownToDoc, docToMarkdown } from '../wordgard/converters.ts'
+import {
+  documentSchema,
+  Paragraph,
+  Heading,
+  Blockquote,
+  ListItem,
+  type ListItemAttrs,
+} from '../wordgard/schema.ts'
 
-import { markdownToDoc } from './md-to-pm.ts'
-import { docToMarkdown } from './pm-to-md.ts'
-
-const { n } = setupHeadlessFixture()
+const n = {
+  doc: (...children: Node[]) => documentSchema.doc(children),
+  paragraph: (text = '') => Paragraph.create(text ? [Leaf.text(text)] : []),
+  heading: ({ level }: { level: number }, text: string) => {
+    return Heading.of(level).create([Leaf.text(text)])
+  },
+  blockquote: (...children: Node[]) => Blockquote.create(children),
+  list: (attrs: Pick<ListItemAttrs, 'kind' | 'marker'>, ...children: Node[]) => {
+    return ListItem.of({ checked: false, collapsed: false, markerGap: 1, ...attrs }).create(
+      children,
+    )
+  },
+}
 
 function roundtrip(markdown: string, options?: { frontmatter?: boolean }): string {
   return docToMarkdown(markdownToDoc(markdown, options), options)
@@ -845,7 +863,7 @@ describe('soft breaks', () => {
     const doc2 = n.doc(n.paragraph('foo'), n.heading({ level: 1 }, 'bar'))
     const markdown = docToMarkdown(doc1)
     expect(markdown).toBe('foo\n# bar\n')
-    expect(markdownToDoc(markdown, { nodes: n }).eq(doc2)).toBe(true)
+    expect(markdownToDoc(markdown).eq(doc2)).toBe(true)
   })
 
   // A blank line ends a paragraph in CommonMark, so a paragraph can never hold
@@ -856,7 +874,7 @@ describe('soft breaks', () => {
     const doc2 = n.doc(n.paragraph('foo'), n.paragraph('bar'))
     const markdown = docToMarkdown(doc1)
     expect(markdown).toBe('foo\n\nbar\n')
-    expect(markdownToDoc(markdown, { nodes: n }).eq(doc2)).toBe(true)
+    expect(markdownToDoc(markdown).eq(doc2)).toBe(true)
   })
 
   it('drops a break with nothing after it', () => {
@@ -983,9 +1001,9 @@ describe('escapes and whitespace', () => {
     const markdown = docToMarkdown(doc)
     expect(markdown).toBe('- x\n\n')
     const reparsed = markdownToDoc(markdown)
-    expect(reparsed.childCount).toBe(2)
-    expect(reparsed.child(0).type.name).toBe('list')
-    expect(reparsed.child(1).toJSON()).toEqual({ type: 'paragraph' })
+    expect(reparsed.content.length).toBe(2)
+    expect(reparsed.content[0].type).toBe(ListItem)
+    expect(reparsed.content[1].eq(Paragraph.create())).toBe(true)
     expect(docToMarkdown(reparsed)).toBe(markdown)
   })
 

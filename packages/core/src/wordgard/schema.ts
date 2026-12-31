@@ -1,0 +1,125 @@
+import type {
+  MarkdownCodeBlock,
+  MarkdownDocument,
+  MarkdownHeading,
+  MarkdownListItem,
+  MarkdownTableCell,
+} from '@meowdown/markdown'
+import { Elt, Leaf, Mark, Node, Plot, Schema } from 'wordgard/doc'
+import { GardState } from 'wordgard/state'
+import {
+  BlockCell,
+  BlockHeaderCell,
+  Blockquote,
+  CodeBlock,
+  CodeBlockLanguage,
+  Doc,
+  Heading,
+  HorizontalRule,
+  LineBreak,
+  Paragraph,
+  Table,
+  TableRow,
+} from 'wordgard/types'
+
+export {
+  BlockCell,
+  BlockHeaderCell,
+  Blockquote,
+  CodeBlock,
+  CodeBlockLanguage,
+  Doc,
+  Heading,
+  HorizontalRule,
+  LineBreak,
+  Paragraph,
+  Table,
+  TableRow,
+}
+
+export type ListItemAttrs = Omit<MarkdownListItem, 'type' | 'position' | 'children'>
+
+export const ListItem = Plot.Type.define<ListItemAttrs>('ListItem', {
+  group: Node.Group.Content,
+  blockContent: Node.Group.Content,
+  defining: true,
+  defaultParam: { kind: 'bullet', checked: false, collapsed: false },
+  shape: {
+    element: 'div',
+    selector: 'div[data-list-kind]',
+    attributes(item) {
+      const attrs: Record<string, string> = { 'data-list-kind': item.kind, role: 'listitem' }
+      if (item.kind === 'task') attrs['data-checked'] = String(item.checked)
+      if (item.collapsed) attrs['data-collapsed'] = 'true'
+      if (item.order != null) attrs['data-order'] = String(item.order)
+      return attrs
+    },
+  },
+})
+
+export const CellAlign = Mark.Type.define<NonNullable<MarkdownTableCell['align']>>('CellAlign', {
+  target: Node.Group.TableCell,
+  shape: { attribute: 'data-align', value: 0 },
+})
+
+export const HeadingSyntax = Mark.Type.define<
+  Pick<MarkdownHeading, 'setextUnderline' | 'closingHashes'>
+>('HeadingSyntax', {
+  target: Heading,
+  keepOnSplit: false,
+  shape: { attributes: {} },
+})
+
+export const Fence = Mark.Type.define<Pick<MarkdownCodeBlock, 'fenceLength' | 'fenceStyle'>>(
+  'Fence',
+  {
+    target: CodeBlock,
+    shape: { attributes: {} },
+  },
+)
+
+export const RuleMarker = Mark.Type.define<string>('RuleMarker', {
+  target: HorizontalRule,
+  validate: 'string',
+  shape: { attribute: 'data-marker', value: 0 },
+})
+
+export const HTMLComment = Leaf.Type.define<string>('HTMLComment', {
+  group: Node.Group.Content,
+  validate: 'string',
+  selectable: true,
+  shape: { structure: (value) => Elt.mk('div', { 'data-html-comment': '' }, [value]) },
+  toText: (node) => String(node.param),
+})
+
+export const Frontmatter = Leaf.Type.define<
+  Pick<MarkdownDocument, 'frontmatter' | 'frontmatterTight'>
+>('Frontmatter', {
+  group: Node.Group.Content,
+  shape: { structure: Elt.mk('div', { hidden: '', 'data-frontmatter': '' }, []) },
+  toText: () => '',
+})
+
+const elements = [
+  Doc,
+  Paragraph,
+  Heading,
+  HeadingSyntax,
+  Blockquote,
+  ListItem,
+  CodeBlock,
+  CodeBlockLanguage,
+  Fence,
+  HorizontalRule,
+  RuleMarker,
+  HTMLComment,
+  Frontmatter,
+  Table,
+  TableRow,
+  BlockCell,
+  BlockHeaderCell,
+  CellAlign,
+  LineBreak,
+]
+export const documentSchema = Schema.define(elements)
+export const schema = GardState.schemaElement.of(elements)

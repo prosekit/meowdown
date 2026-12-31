@@ -651,6 +651,9 @@ importers:
       '@vitest/browser-playwright':
         specifier: 'catalog:'
         version: 5.1.2(playwright@1.66.0)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
+      commonmark.json:
+        specifier: 'catalog:'
+        version: 0.31.0
       dedent:
         specifier: 'catalog:'
         version: 1.7.2
