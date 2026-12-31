@@ -1,9 +1,9 @@
 import { parseMarkdownAst } from '@meowdown/markdown'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
 
-import type { TypedNodeBuilders } from '../extensions/schema.ts'
+import type { NodeBuilders } from '../extensions/builders.ts'
 
-import { astToDoc } from './ast-to-pm.ts'
+import { astToDoc } from './ast-to-doc.ts'
 
 /**
  * Options for {@link markdownToDoc}.
@@ -12,7 +12,7 @@ export interface MarkdownToDocOptions {
   /**
    * Node builders to build the document with. Defaults to the shared schema's builders.
    */
-  nodes?: TypedNodeBuilders | undefined
+  nodes?: NodeBuilders | undefined
 
   /**
    * Whether to peel a leading `---` frontmatter block onto the doc's `frontmatter` attribute. Off by default.
@@ -21,7 +21,7 @@ export interface MarkdownToDocOptions {
 }
 
 /**
- * Convert a markdown string into a ProseMirror document node.
+ * Convert a markdown string into a document node.
  *
  * By default the document is built with the shared schema's node builders, so
  * no editor is required. When the result will be loaded into a specific editor,
@@ -34,9 +34,6 @@ export interface MarkdownToDocOptions {
  * inline marks because the markdown stays literal text - emphasis / link /
  * inline-code characters survive verbatim.
  */
-export function markdownToDoc(
-  markdown: string,
-  options: MarkdownToDocOptions = {},
-): ProseMirrorNode {
-  return astToDoc(parseMarkdownAst(markdown, options), options.nodes)
+export function markdownToDoc(markdown: string, options: MarkdownToDocOptions = {}): Plot.Doc {
+  return astToDoc(parseMarkdownAst(markdown, options), options.nodes) as Plot.Doc
 }

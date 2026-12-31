@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { isNodeOfType } from '../extensions/node-names.ts'
 import type { MeowdownTableCellAttrs, TableColumnAlign } from '../extensions/table-column-align.ts'
 
-import { markdownToDoc } from './md-to-pm.ts'
+import { markdownToDoc } from './md-to-doc.ts'
 import { sampleContent, sampleContentMarkdown } from './sample-content.ts'
 
 function tableAligns(markdown: string): Array<Array<TableColumnAlign | null | undefined>> {

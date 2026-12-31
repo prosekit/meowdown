@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { getNodeBuilders, getNodeBuildersForSchema } from '../extensions/schema.ts'
 
-import { markdownToDoc } from './md-to-pm.ts'
+import { markdownToDoc } from './md-to-doc.ts'
 import { docToParagraphMarkdown, paragraphMarkdownToDoc } from './paragraph.ts'
 
 describe('paragraph content', () => {

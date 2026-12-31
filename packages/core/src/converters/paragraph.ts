@@ -1,16 +1,16 @@
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Plot } from 'wordgard/doc'
 
-import { getNodeBuilders, type TypedNodeBuilders } from '../extensions/schema.ts'
+import { getNodeBuilders, type NodeBuilders } from '../extensions/builders.ts'
 
-import { astToDoc } from './ast-to-pm.ts'
+import { astToDoc } from './ast-to-doc.ts'
 
 /**
  * Build one paragraph without interpreting block-opening Markdown.
  */
 export function paragraphMarkdownToDoc(
   markdown: string,
-  nodes: TypedNodeBuilders = getNodeBuilders(),
-): ProseMirrorNode {
+  nodes: NodeBuilders = getNodeBuilders(),
+): Plot.Doc {
   return astToDoc(
     {
       type: 'document',
@@ -22,17 +22,17 @@ export function paragraphMarkdownToDoc(
       ],
     },
     nodes,
-  )
+  ) as Plot.Doc
 }
 
 /**
  * Flatten textblocks into one paragraph's source content.
  */
-export function docToParagraphMarkdown(doc: ProseMirrorNode): string {
+export function docToParagraphMarkdown(doc: Plot): string {
   const paragraphs: string[] = []
-  doc.descendants((node) => {
-    if (!node.isTextblock) return true
-    paragraphs.push(node.textContent)
+  doc.iterate((node) => {
+    if (!node.isPlot || !node.isTextblock) return true
+    paragraphs.push(node.textContent())
     return false
   })
   return paragraphs.join('\n').replaceAll(/\n[ \t]*\n+/g, '\n')

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { setupHeadlessFixture } from '../testing/headless.ts'
 
-import { markdownToDoc } from './md-to-pm.ts'
-import { docToMarkdown } from './pm-to-md.ts'
+import { markdownToDoc } from './md-to-doc.ts'
+import { docToMarkdown } from './doc-to-md.ts'
 
 const { n } = setupHeadlessFixture()
 

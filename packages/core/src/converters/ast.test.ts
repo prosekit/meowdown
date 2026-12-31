@@ -9,10 +9,10 @@ import { describe, expect, it } from 'vitest'
 
 import { getNodeBuilders, getNodeBuildersForSchema } from '../extensions/schema.ts'
 
-import { astToDoc } from './ast-to-pm.ts'
-import { markdownToDoc } from './md-to-pm.ts'
-import { docToAst } from './pm-to-ast.ts'
-import { docToMarkdown } from './pm-to-md.ts'
+import { astToDoc } from './ast-to-doc.ts'
+import { markdownToDoc } from './md-to-doc.ts'
+import { docToAst } from './doc-to-ast.ts'
+import { docToMarkdown } from './doc-to-md.ts'
 
 const shared = getNodeBuilders().doc().type.schema
 

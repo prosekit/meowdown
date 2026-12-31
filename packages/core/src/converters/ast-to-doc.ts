@@ -1,21 +1,18 @@
 import type { MarkdownNode } from '@meowdown/markdown'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Node } from 'wordgard/doc'
 
-import { getNodeBuilders, type TypedNodeBuilders } from '../extensions/schema.ts'
+import { getNodeBuilders, type NodeBuilders } from '../extensions/builders.ts'
 
 /**
  * Build nodes with the caller's schema; Markdown inline syntax remains literal text.
  */
-export function astToDoc(
-  node: MarkdownNode,
-  nodes: TypedNodeBuilders = getNodeBuilders(),
-): ProseMirrorNode {
+export function astToDoc(node: MarkdownNode, nodes: NodeBuilders = getNodeBuilders()): Node {
   const children = node.children?.map((child) => astToDoc(child, nodes)) || []
   switch (node.type) {
     case 'document':
       return nodes.doc(
         { frontmatter: node.frontmatter ?? null, frontmatterTight: !!node.frontmatterTight },
-        children,
+        ...children,
       )
     case 'paragraph':
       return nodes.paragraph(node.value)
@@ -29,7 +26,7 @@ export function astToDoc(
         node.value,
       )
     case 'blockquote':
-      return nodes.blockquote(children)
+      return nodes.blockquote(...children)
     case 'listItem':
       return nodes.list(
         {
@@ -41,7 +38,7 @@ export function astToDoc(
           taskMarker: node.taskMarker,
           markerGap: node.markerGap,
         },
-        children,
+        ...children,
       )
     case 'codeBlock':
       return nodes.codeBlock(
@@ -57,13 +54,13 @@ export function astToDoc(
     case 'htmlComment':
       return nodes.htmlComment({ content: node.value })
     case 'table':
-      return nodes.table(children)
+      return nodes.table(...children)
     case 'tableRow':
-      return nodes.tableRow(children)
+      return nodes.tableRow(...children)
     case 'tableCell':
       return node.header
-        ? nodes.tableHeaderCell({ align: node.align ?? null }, children)
-        : nodes.tableCell({ align: node.align ?? null }, children)
+        ? nodes.tableHeaderCell({ align: node.align ?? null }, ...children)
+        : nodes.tableCell({ align: node.align ?? null }, ...children)
     case 'text':
       return nodes.text(node.value)
     case 'ignored':

@@ -3,7 +3,7 @@ import { test } from 'vitest'
 
 import { defineEditorExtension } from '../extensions/extension.ts'
 
-import { docToMarkdown } from './pm-to-md.ts'
+import { docToMarkdown } from './doc-to-md.ts'
 import { sampleContent } from './sample-content.ts'
 
 // Run with:  pnpm bench
