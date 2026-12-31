@@ -8,5 +8,6 @@ declare const styles = {
   'Viewport': '' as string,
   'Positioner': '' as string,
   'Popup': '' as string,
+  'Popup': '' as string,
 } as const;
 export default styles;
