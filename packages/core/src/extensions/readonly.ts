@@ -1,9 +1,5 @@
-import { returnTrue } from '@ocavue/utils'
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { Plugin, type EditorState } from '@prosekit/pm/state'
+import { GardState } from 'wordgard/state'
 
-export function defineReadonly(
-  getReadonly: (state: EditorState) => boolean = returnTrue,
-): PlainExtension {
-  return definePlugin(new Plugin({ props: { editable: (state) => !getReadonly(state) } }))
+export function defineReadonly(getReadonly: (state: GardState) => boolean): GardState.Extension {
+  return GardState.readOnly.from(getReadonly)
 }

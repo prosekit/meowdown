@@ -7,133 +7,165 @@ import type {
   MarkdownTableCell,
   MarkdownTableRow,
 } from '@meowdown/markdown'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Node, Plot } from 'wordgard/doc'
 
-import type { MeowdownCodeBlockAttrs } from '../extensions/code-block.ts'
-import type { Frontmatter } from '../extensions/frontmatter.ts'
-import type { MeowdownHeadingAttrs } from '../extensions/heading.ts'
-import type { MeowdownHorizontalRuleAttrs } from '../extensions/horizontal-rule.ts'
-import type { MeowdownHTMLCommentAttrs } from '../extensions/html-comment.ts'
-import type { MeowdownListAttrs } from '../extensions/list.ts'
-import { isNodeOfType, type NodeName } from '../extensions/node-names.ts'
-import type { MeowdownTableCellAttrs } from '../extensions/table-column-align.ts'
+import { isNodeOfType } from '../extensions/node-names.ts'
+import {
+  getDocFrontmatter,
+  getPlotText,
+  getTableCellAlign,
+  isLineBreakLeaf,
+  isTextLeaf,
+  MeowdownFrontmatter,
+  type MeowdownCodeBlockParam,
+  type MeowdownHeadingParam,
+  type MeowdownHorizontalRuleParam,
+  type MeowdownHTMLCommentParam,
+  type MeowdownListParam,
+} from '../schema/index.ts'
 
 /**
- * Read persisted block data. Editor marks do not add Markdown delimiters.
+ * Read persisted block data from a Wordgard document node.
  */
-export function docToAst(node: ProseMirrorNode): MarkdownNode {
+export function docToAst(node: Node): MarkdownNode {
   if (isNodeOfType(node, 'doc')) {
-    const frontmatter = node.attrs.frontmatter as Frontmatter | undefined
+    const doc = node as Plot.Doc
+    const { frontmatter, frontmatterTight } = getDocFrontmatter(doc)
+    const first = doc.content[0]
+    const blocks =
+      first && first.isLeaf && first.type === MeowdownFrontmatter
+        ? doc.content.slice(1).map(readBlock)
+        : readBlocks(doc)
     return {
       type: 'document',
       frontmatter: frontmatter ?? undefined,
-      frontmatterTight: node.attrs.frontmatterTight ? true : undefined,
-      children: readBlocks(node),
+      frontmatterTight: frontmatterTight ? true : undefined,
+      children: blocks,
     } satisfies MarkdownDocument
   }
-  if (isNodeOfType(node, 'tableRow')) return readTableRow(node)
-  if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell'))
-    return readTableCell(node)
+  if (isNodeOfType(node, 'tableRow')) return readTableRow(node as Plot)
+  if (isNodeOfType(node, 'tableCell') || isNodeOfType(node, 'tableHeaderCell')) {
+    return readTableCell(node as Plot)
+  }
   return readBlock(node)
 }
 
-function readBlocks(node: ProseMirrorNode): MarkdownBlock[] {
-  return node.content.content.map(readBlock)
+function readBlocks(plot: Plot): MarkdownBlock[] {
+  return plot.content.map(readBlock)
 }
 
-function readBlock(node: ProseMirrorNode): MarkdownBlock {
-  switch (node.type.name as NodeName) {
-    case 'paragraph': {
-      const inline = readInline(node)
-      return { type: 'paragraph', value: inline.value, segments: inline.segments }
-    }
-    case 'heading': {
-      const attrs = node.attrs as MeowdownHeadingAttrs
-      const inline = readInline(node)
-      return {
-        type: 'heading',
-        level: attrs.level,
-        setextUnderline: attrs.setextUnderline ?? undefined,
-        closingHashes: attrs.closingHashes ?? undefined,
-        value: inline.value,
-        segments: inline.segments,
-      }
-    }
-    case 'blockquote':
-      return { type: 'blockquote', children: readBlocks(node) }
-    case 'list': {
-      const attrs = node.attrs as MeowdownListAttrs
-      return {
-        type: 'listItem',
-        kind: attrs.kind === 'ordered' || attrs.kind === 'task' ? attrs.kind : 'bullet',
-        order: attrs.order ?? undefined,
-        checked: !!attrs.checked,
-        collapsed: !!attrs.collapsed,
-        marker: attrs.marker ?? undefined,
-        taskMarker: attrs.taskMarker ?? undefined,
-        markerGap: attrs.markerGap,
-        children: readBlocks(node),
-      }
-    }
-    case 'codeBlock': {
-      const attrs = node.attrs as MeowdownCodeBlockAttrs
-      return {
-        type: 'codeBlock',
-        language: attrs.language || '',
-        fenceStyle: attrs.fenceStyle ?? undefined,
-        fenceLength: attrs.fenceLength ?? undefined,
-        value: node.textContent,
-      }
-    }
-    case 'horizontalRule':
-      return {
-        type: 'horizontalRule',
-        marker: (node.attrs as MeowdownHorizontalRuleAttrs).marker ?? undefined,
-      }
-    case 'htmlComment':
-      return { type: 'htmlComment', value: (node.attrs as MeowdownHTMLCommentAttrs).content }
-    case 'table': {
-      return readTable(node)
-    }
-    case 'text':
-      return { type: 'text', value: node.text ?? '' }
-    default:
-      return { type: 'ignored', value: node.textContent, hasContent: node.content.size > 0 }
+function readBlock(node: Node): MarkdownBlock {
+  if (isNodeOfType(node, 'paragraph')) {
+    const inline = readInline(node as Plot)
+    return { type: 'paragraph', value: inline.value, segments: inline.segments }
   }
+  if (isNodeOfType(node, 'heading')) {
+    const plot = node as Plot
+    const param = plot.tag.param as MeowdownHeadingParam
+    const inline = readInline(plot)
+    return {
+      type: 'heading',
+      level: param.level,
+      setextUnderline: param.setextUnderline ?? undefined,
+      closingHashes: param.closingHashes ?? undefined,
+      value: inline.value,
+      segments: inline.segments,
+    }
+  }
+  if (isNodeOfType(node, 'blockquote')) {
+    return { type: 'blockquote', children: readBlocks(node as Plot) }
+  }
+  if (isNodeOfType(node, 'list')) {
+    const plot = node as Plot
+    const param = plot.tag.param as MeowdownListParam
+    return {
+      type: 'listItem',
+      kind: param.kind === 'ordered' || param.kind === 'task' ? param.kind : 'bullet',
+      order: param.order ?? undefined,
+      checked: !!param.checked,
+      collapsed: !!param.collapsed,
+      marker: param.marker ?? undefined,
+      taskMarker: param.taskMarker ?? undefined,
+      markerGap: param.markerGap,
+      children: readBlocks(plot),
+    }
+  }
+  if (isNodeOfType(node, 'codeBlock')) {
+    const plot = node as Plot
+    const param = plot.tag.param as MeowdownCodeBlockParam
+    return {
+      type: 'codeBlock',
+      language: param.language || '',
+      fenceStyle: param.fenceStyle ?? undefined,
+      fenceLength: param.fenceLength ?? undefined,
+      value: getPlotText(plot),
+    }
+  }
+  if (isNodeOfType(node, 'horizontalRule')) {
+    const param = node.param as MeowdownHorizontalRuleParam
+    return {
+      type: 'horizontalRule',
+      marker: param.marker ?? undefined,
+    }
+  }
+  if (isNodeOfType(node, 'htmlComment')) {
+    const param = node.param as MeowdownHTMLCommentParam
+    return {
+      type: 'htmlComment',
+      value: param.content,
+    }
+  }
+  if (isNodeOfType(node, 'table')) {
+    return readTable(node as Plot)
+  }
+  if (isTextLeaf(node)) {
+    return { type: 'text', value: node.param }
+  }
+  if (node.isPlot) {
+    return { type: 'ignored', value: getPlotText(node), hasContent: node.content.length > 0 }
+  }
+  return { type: 'ignored', value: '', hasContent: false }
 }
 
-function readInline(node: ProseMirrorNode): MarkdownInline {
-  const content = node.content.content
+function readInline(plot: Plot): MarkdownInline {
+  const content = plot.content
   const count = content.length
   if (count === 0) return { value: '', segments: undefined }
 
-  const first = node.child(0)
-  if (count === 1 && first.isText) return { value: first.text ?? '', segments: undefined }
+  const first = content[0]
+  if (count === 1 && isTextLeaf(first)) {
+    return { value: first.param, segments: undefined }
+  }
 
-  const chunks: Array<string | undefined> = new Array<string | undefined>(count)
   let value = ''
   for (let i = 0; i < count; i++) {
     const child = content[i]
-    const text = child.isText ? child.text : undefined
-    chunks[i] = text
-    if (text) value += text
+    if (isTextLeaf(child)) value += child.param
+    else if (isLineBreakLeaf(child)) value += '\n'
   }
-  return { value, segments: { value, chunks, textContent: node.textContent } }
+  return { value, segments: undefined }
 }
 
-function readTable(node: ProseMirrorNode): MarkdownTable {
-  return { type: 'table', children: node.content.content.map(readTableRow) }
+function readTable(plot: Plot): MarkdownTable {
+  return {
+    type: 'table',
+    children: plot.content.map((row) => readTableRow(row as Plot)),
+  }
 }
 
-function readTableRow(node: ProseMirrorNode): MarkdownTableRow {
-  return { type: 'tableRow', children: node.content.content.map(readTableCell) }
+function readTableRow(plot: Plot): MarkdownTableRow {
+  return {
+    type: 'tableRow',
+    children: plot.content.map((cell) => readTableCell(cell as Plot)),
+  }
 }
 
-function readTableCell(node: ProseMirrorNode): MarkdownTableCell {
+function readTableCell(plot: Plot): MarkdownTableCell {
+  const inline = readInline(plot)
   return {
     type: 'tableCell',
-    header: isNodeOfType(node, 'tableHeaderCell'),
-    align: (node.attrs as MeowdownTableCellAttrs).align ?? undefined,
-    children: readBlocks(node),
+    header: isNodeOfType(plot, 'tableHeaderCell'),
+    align: getTableCellAlign(plot) ?? undefined,
+    children: [{ type: 'paragraph', value: inline.value, segments: inline.segments }],
   }
 }

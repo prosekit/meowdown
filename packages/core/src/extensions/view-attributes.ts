@@ -1,13 +1,8 @@
-import { definePlugin, type PlainExtension } from '@prosekit/core'
-import { type EditorState, Plugin } from '@prosekit/pm/state'
+import { Wordgard } from 'wordgard/editor'
+import type { GardState } from 'wordgard/state'
 
-/**
- * Add DOM attributes to the editable root. `class` and `style` values from
- * every such extension are combined, so applying this more than once adds
- * classes instead of replacing them.
- */
 export function defineViewAttributes(
-  attributes: { [name: string]: string } | ((state: EditorState) => { [name: string]: string }),
-): PlainExtension {
-  return definePlugin(new Plugin({ props: { attributes } }))
+  getAttributes: (state: GardState) => Record<string, string>,
+): GardState.Extension {
+  return Wordgard.contentAttributes.from(getAttributes)
 }

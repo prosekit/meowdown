@@ -1,14 +1,25 @@
-import { PluginKey, type EditorState } from '@prosekit/pm/state'
+import { GardState, Transaction } from 'wordgard/state'
 
 import type { EditorConfig } from './editor-config-types.ts'
 
-const defaultConfig: Readonly<EditorConfig> = Object.freeze({})
+export const updateEditorConfigEffect = Transaction.Effect.define<Partial<EditorConfig>>({
+  name: 'meowdown-update-editor-config',
+})
 
-export const configKey = new PluginKey<{ config: Readonly<EditorConfig> }>('meowdown-editor-config')
+export const editorConfigField = GardState.Field.define<EditorConfig>({
+  name: 'meowdown-editor-config',
+  create: () => ({}),
+  update(value, tr) {
+    let next = value
+    for (const effect of tr.effects) {
+      if (effect.is(updateEditorConfigEffect)) {
+        next = { ...next, ...effect.value }
+      }
+    }
+    return next
+  },
+})
 
-/**
- * Read the current configuration. Callback values are live, not historical state snapshots.
- */
-export function getEditorConfig(state: EditorState): Readonly<EditorConfig> {
-  return configKey.getState(state)?.config ?? defaultConfig
+export function getEditorConfig(state: GardState): EditorConfig {
+  return state.field(editorConfigField, false) ?? {}
 }

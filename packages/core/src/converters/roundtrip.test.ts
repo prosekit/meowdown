@@ -983,9 +983,9 @@ describe('escapes and whitespace', () => {
     const markdown = docToMarkdown(doc)
     expect(markdown).toBe('- x\n\n')
     const reparsed = markdownToDoc(markdown)
-    expect(reparsed.childCount).toBe(2)
-    expect(reparsed.child(0).type.name).toBe('list')
-    expect(reparsed.child(1).toJSON()).toEqual({ type: 'paragraph' })
+    expect(reparsed.content.length).toBe(2)
+    expect(reparsed.content[0].type.name).toBe('list')
+    expect(reparsed.content[1].toJSON()).toEqual({ type: 'paragraph', content: [] })
     expect(docToMarkdown(reparsed)).toBe(markdown)
   })
 

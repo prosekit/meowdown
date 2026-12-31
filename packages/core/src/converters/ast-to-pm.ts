@@ -1,71 +1,96 @@
 import type { MarkdownNode } from '@meowdown/markdown'
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Node, Plot, Schema } from 'wordgard/doc'
 
-import { getNodeBuilders, type TypedNodeBuilders } from '../extensions/schema.ts'
+import {
+  Cell,
+  getMeowdownSchema,
+  HeaderCell,
+  MeowdownBlockquote,
+  MeowdownCodeBlock,
+  MeowdownFrontmatter,
+  MeowdownHeading,
+  MeowdownHorizontalRule,
+  MeowdownHTMLComment,
+  MeowdownList,
+  MeowdownParagraph,
+  Table,
+  TableCellAlign,
+  TableRow,
+  textToInlineLeaves,
+} from '../schema/index.ts'
 
 /**
- * Build nodes with the caller's schema; Markdown inline syntax remains literal text.
+ * Build Wordgard document nodes from a Markdown AST; Markdown inline syntax remains literal text.
  */
-export function astToDoc(
-  node: MarkdownNode,
-  nodes: TypedNodeBuilders = getNodeBuilders(),
-): ProseMirrorNode {
-  const children = node.children?.map((child) => astToDoc(child, nodes)) || []
+export function astToDoc(node: MarkdownNode, schema: Schema = getMeowdownSchema()): Plot.Doc {
+  if (node.type !== 'document') {
+    throw new Error(`Expected document root, got ${node.type}`)
+  }
+  const children = node.children.map((child) => astNodeToWg(child))
+  if (node.frontmatter != null) {
+    children.unshift(
+      MeowdownFrontmatter.of({
+        frontmatter: node.frontmatter,
+        frontmatterTight: !!node.frontmatterTight,
+      }),
+    )
+  }
+  return schema.doc(children)
+}
+
+export function astNodeToWg(node: MarkdownNode): Node {
   switch (node.type) {
     case 'document':
-      return nodes.doc(
-        { frontmatter: node.frontmatter ?? null, frontmatterTight: !!node.frontmatterTight },
-        children,
-      )
+      return astToDoc(node)
     case 'paragraph':
-      return nodes.paragraph(node.value)
+      return MeowdownParagraph.create(textToInlineLeaves(node.value))
     case 'heading':
-      return nodes.heading(
-        {
-          level: node.level,
-          setextUnderline: node.setextUnderline ?? null,
-          closingHashes: node.closingHashes ?? null,
-        },
-        node.value,
-      )
+      return MeowdownHeading.of({
+        level: node.level,
+        setextUnderline: node.setextUnderline ?? null,
+        closingHashes: node.closingHashes ?? null,
+      }).create(textToInlineLeaves(node.value))
     case 'blockquote':
-      return nodes.blockquote(children)
+      return MeowdownBlockquote.create(node.children.map(astNodeToWg))
     case 'listItem':
-      return nodes.list(
-        {
-          kind: node.kind,
-          order: node.order ?? null,
-          checked: node.checked,
-          collapsed: node.collapsed,
-          marker: node.marker ?? null,
-          taskMarker: node.taskMarker,
-          markerGap: node.markerGap,
-        },
-        children,
-      )
+      return MeowdownList.of({
+        kind: node.kind,
+        order: node.order ?? null,
+        checked: node.checked,
+        collapsed: node.collapsed,
+        marker: node.marker ?? null,
+        taskMarker: node.taskMarker ?? null,
+        markerGap: node.markerGap ?? 1,
+      }).create(node.children.map(astNodeToWg))
     case 'codeBlock':
-      return nodes.codeBlock(
-        {
-          language: node.language,
-          fenceStyle: node.fenceStyle ?? null,
-          fenceLength: node.fenceLength ?? null,
-        },
-        node.value,
-      )
+      return MeowdownCodeBlock.of({
+        language: node.language,
+        fenceStyle: node.fenceStyle ?? null,
+        fenceLength: node.fenceLength ?? null,
+      }).create(textToInlineLeaves(node.value))
     case 'horizontalRule':
-      return nodes.horizontalRule({ marker: node.marker ?? null })
+      return MeowdownHorizontalRule.of({ marker: node.marker ?? null })
     case 'htmlComment':
-      return nodes.htmlComment({ content: node.value })
+      return MeowdownHTMLComment.of({ content: node.value })
     case 'table':
-      return nodes.table(children)
+      return Table.create(node.children.map(astNodeToWg))
     case 'tableRow':
-      return nodes.tableRow(children)
-    case 'tableCell':
-      return node.header
-        ? nodes.tableHeaderCell({ align: node.align ?? null }, children)
-        : nodes.tableCell({ align: node.align ?? null }, children)
-    case 'text':
-      return nodes.text(node.value)
+      return TableRow.create(node.children.map(astNodeToWg))
+    case 'tableCell': {
+      // GFM table cells hold inline content directly in Wordgard (`cellContent: 'inline'`).
+      const inlineText = node.children
+        .map((child) => (child.type === 'paragraph' ? child.value : ''))
+        .join('\n')
+      const leaves = textToInlineLeaves(inlineText)
+      const baseTag = node.header ? HeaderCell : Cell
+      const tag = node.align ? baseTag.withMarks([TableCellAlign.of(node.align)]) : baseTag
+      return tag.create(leaves)
+    }
+    case 'text': {
+      const leaves = textToInlineLeaves(node.value)
+      if (leaves.length === 1) return leaves[0]
+      return MeowdownParagraph.create(leaves)
+    }
     case 'ignored':
       throw new Error('Cannot reconstruct an unsupported editor node from Markdown')
   }

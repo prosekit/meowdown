@@ -1,11 +1,9 @@
-import type { ProseMirrorNode } from '@prosekit/pm/model'
+import type { Node } from 'wordgard/doc'
 
-/**
- * Every ProseMirror node name the editor schema knows about.
- */
 export const NODE_NAMES = [
   'doc',
   'text',
+  'lineBreak',
   'paragraph',
   'heading',
   'blockquote',
@@ -21,6 +19,23 @@ export const NODE_NAMES = [
 
 export type NodeName = (typeof NODE_NAMES)[number]
 
-export function isNodeOfType(node: ProseMirrorNode, name: NodeName): boolean {
-  return node.type.name === name
+const WG_TYPE_NAME_MAP: Record<NodeName, string> = {
+  doc: 'Doc',
+  text: 'Text',
+  lineBreak: 'LineBreak',
+  paragraph: 'paragraph',
+  heading: 'heading',
+  blockquote: 'blockquote',
+  list: 'list',
+  codeBlock: 'codeBlock',
+  horizontalRule: 'horizontalRule',
+  htmlComment: 'htmlComment',
+  table: 'Table',
+  tableRow: 'TableRow',
+  tableCell: 'Cell',
+  tableHeaderCell: 'HeaderCell',
+}
+
+export function isNodeOfType(node: Node, name: NodeName): boolean {
+  return node.type.name === WG_TYPE_NAME_MAP[name]
 }
