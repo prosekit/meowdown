@@ -10,6 +10,7 @@ import { page, userEvent } from 'vitest/browser'
 import { markdownToDoc } from '../converters/md-to-pm.ts'
 import { docToMarkdown } from '../converters/pm-to-md.ts'
 import { findText } from '../testing/find-text.ts'
+import { setupHeadlessFixture } from '../testing/headless.ts'
 import { setupFixture, type Fixture } from '../testing/index.ts'
 
 import { isNodeOfType, type NodeName } from './node-names.ts'
@@ -504,6 +505,27 @@ function getFirstDataCellPos(doc: EditorNode): number {
 }
 
 describe('insertTable', () => {
+  it('inserts below the paragraph', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo<a>'), n.paragraph('bar')))
+    expect(editor.commands.insertTable({ row: 2, col: 2, header: true })).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe(`foo\n\n${EMPTY_TABLE}\nbar\n`)
+    expect(getCellTypes(fixture)).toEqual([
+      ['tableHeaderCell', 'tableHeaderCell'],
+      ['tableCell', 'tableCell'],
+    ])
+  })
+
+  it('goes above an empty last paragraph', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.paragraph('foo'), n.paragraph('<a>')))
+    expect(editor.commands.insertTable({ row: 2, col: 2, header: true })).toBe(true)
+    editor.commands.insertText({ text: 'x' })
+    expect(docToMarkdown(fixture.doc)).toBe(`foo\n\n${EMPTY_TABLE}\nx\n`)
+  })
+
   // TODO: Chromium types the text into a new paragraph before the table.
   it.runIf(isChromium()).fails('types after the inserted table', async () => {
     using fixture = setupFixture()
@@ -682,3 +704,115 @@ function setupCaretTable(a: string, b: string, c = '1', d = '2') {
   fixture.view.focus()
   return fixture
 }
+
+const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |\n'
+const EMPTY_TABLE = '|  |  |\n| --- | --- |\n|  |  |\n'
+
+function setupTable() {
+  const fixture = setupHeadlessFixture()
+  const { n } = fixture
+  fixture.set(
+    n.doc(
+      n.table(
+        n.tableRow(n.tableHeaderCell(n.paragraph('a<a>')), n.tableHeaderCell(n.paragraph('b'))),
+        n.tableRow(n.tableCell(n.paragraph('1')), n.tableCell(n.paragraph('2'))),
+      ),
+      n.paragraph('after'),
+    ),
+  )
+  return fixture
+}
+
+function getCellTypes(fixture: ReturnType<typeof setupHeadlessFixture>): string[][] {
+  const rows: string[][] = []
+  fixture.doc.descendants((node) => {
+    if (!isNodeOfType(node, 'tableRow')) return true
+    rows.push(node.children.map((cell) => cell.type.name))
+    return false
+  })
+  return rows
+}
+
+describe('exitTable', () => {
+  it('opens a paragraph after the table', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    expect(editor.commands.exitTable()).toBe(true)
+    editor.commands.insertText({ text: 'x' })
+    expect(docToMarkdown(fixture.doc)).toBe(`${TABLE}\nx\n\nafter\n`)
+  })
+})
+
+describe('moveTableRow', () => {
+  it('moves the header row down and keeps the header cells in the first row', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    expect(editor.commands.moveTableRow({ from: 0, to: 1 })).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('| 1 | 2 |\n| --- | --- |\n| a | b |\n\nafter\n')
+    expect(getCellTypes(fixture)).toEqual([
+      ['tableHeaderCell', 'tableHeaderCell'],
+      ['tableCell', 'tableCell'],
+    ])
+  })
+
+  it('selects the moved row', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    editor.commands.moveTableRow({ from: 0, to: 1 })
+    editor.commands.deleteCellSelection()
+    expect(docToMarkdown(fixture.doc)).toBe('| 1 | 2 |\n| --- | --- |\n|  |  |\n\nafter\n')
+  })
+})
+
+describe('moveTableColumn', () => {
+  it('moves a column to the right', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    expect(editor.commands.moveTableColumn({ from: 0, to: 1 })).toBe(true)
+    expect(docToMarkdown(fixture.doc)).toBe('| b | a |\n| --- | --- |\n| 2 | 1 |\n\nafter\n')
+  })
+
+  it('selects the moved column', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    editor.commands.moveTableColumn({ from: 0, to: 1 })
+    editor.commands.deleteCellSelection()
+    expect(docToMarkdown(fixture.doc)).toBe('| b |  |\n| --- | --- |\n| 2 |  |\n\nafter\n')
+  })
+})
+
+describe('addTableColumnBefore and addTableColumnAfter', () => {
+  it('gives the new column a header cell in the header row', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    editor.commands.addTableColumnBefore()
+    editor.commands.addTableColumnAfter()
+    expect(docToMarkdown(fixture.doc)).toBe(
+      '|  | a |  | b |\n| --- | --- | --- | --- |\n|  | 1 |  | 2 |\n\nafter\n',
+    )
+    expect(getCellTypes(fixture)).toEqual([
+      ['tableHeaderCell', 'tableHeaderCell', 'tableHeaderCell', 'tableHeaderCell'],
+      ['tableCell', 'tableCell', 'tableCell', 'tableCell'],
+    ])
+  })
+})
+
+describe('deleteTableRow and deleteTableColumn', () => {
+  it('keeps the table when every cell is selected', () => {
+    const fixture = setupTable()
+    const { editor } = fixture
+    editor.commands.selectTable()
+    expect(editor.commands.deleteTableRow()).toBe(false)
+    expect(editor.commands.deleteTableColumn()).toBe(false)
+    expect(docToMarkdown(fixture.doc)).toBe(`${TABLE}\nafter\n`)
+  })
+
+  it('keeps the only row and the only column', () => {
+    const fixture = setupHeadlessFixture()
+    const { editor, n } = fixture
+    fixture.set(n.doc(n.table(n.tableRow(n.tableHeaderCell(n.paragraph('a<a>'))))))
+    expect(editor.commands.deleteTableRow()).toBe(false)
+    expect(editor.commands.deleteTableColumn()).toBe(false)
+    expect(docToMarkdown(fixture.doc)).toBe('| a |\n| --- |\n')
+  })
+})
