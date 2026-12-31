@@ -35,6 +35,7 @@ const defaultOnFileSaveError: FileSaveErrorHandler = (error) => {
 }
 
 interface SlashMenuProps {
+  singleParagraph?: boolean | undefined
   /**
    * The clock format the "Now" item inserts. Defaults to '12'.
    */
@@ -57,6 +58,7 @@ interface SlashMenuProps {
 }
 
 export function SlashMenu({
+  singleParagraph,
   timeFormat = '12',
   onSlashMenuSearch,
   onFilePaste,
@@ -87,7 +89,7 @@ export function SlashMenu({
         }
       }
 
-      if (markdown.length === 0) return
+      if (markdown.length === 0 || editor.state.readOnly) return
       editor.focus()
       replaceText(
         editor,
@@ -100,7 +102,7 @@ export function SlashMenu({
   )
 
   const rows: (MenuRow & { keywords?: string[] | undefined })[] = []
-  if (menu.match && !isSelectionInTableCell(editor.state)) {
+  if (menu.match && !singleParagraph && !isSelectionInTableCell(editor.state)) {
     rows.push({
       label: 'Text',
       keywords: ['paragraph', 'plain'],
@@ -167,7 +169,7 @@ export function SlashMenu({
       },
     )
   }
-  rows.push({ label: 'Now', text: formatNowTime(timeFormat) })
+  rows.push({ label: 'Now', text: () => formatNowTime(timeFormat) })
   if (onFilePaste)
     rows.push({
       label: 'Attach file',

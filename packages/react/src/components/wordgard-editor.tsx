@@ -60,7 +60,11 @@ function headingLookupKey(value: string): string {
   return value.normalize('NFKC').trim().replaceAll(/\s+/g, ' ').toLowerCase()
 }
 
-function findHeadingPosition(doc: Plot.Doc, fragment: string): number | undefined {
+function findHeadingPosition(
+  doc: Plot.Doc,
+  fragment: string,
+  options: EditorOptions,
+): number | undefined {
   const decodedTarget = decodeHeadingFragment(fragment)
   const target = headingLookupKey(decodedTarget)
   if (!target) return
@@ -70,7 +74,7 @@ function findHeadingPosition(doc: Plot.Doc, fragment: string): number | undefine
   doc.iterate((node, pos) => {
     if (match != null) return false
     if (!node.isPlot || node.type !== Heading) return true
-    const displayText = getTextblockDisplayText(node, undefined, doc)
+    const displayText = getTextblockDisplayText(node, options, doc)
     const slug = slugger.slug(displayText)
     if (
       headingLookupKey(node.textContent()) === target ||
@@ -113,6 +117,26 @@ export interface EditorProps extends EditorOptions {
   children?: ReactNode | undefined
 }
 
+function useSelectionMenu(
+  mountedRef: { current: EditorHandle | undefined },
+  selectionEnabled: boolean,
+) {
+  const [selection, setSelection] = useState<SelectionMenuContext>()
+  if (!selectionEnabled && selection) setSelection(undefined)
+  const selectionEnabledRef = useRef(selectionEnabled)
+  useLayoutEffect(() => {
+    selectionEnabledRef.current = selectionEnabled
+  }, [selectionEnabled])
+  const openSelectionMenu = useCallback(() => {
+    const editor = mountedRef.current
+    if (!editor || !selectionEnabledRef.current || editor.getEditor().state.readOnly) return
+    const { from, to, empty } = editor.getEditor().state.selection
+    if (!empty) setSelection({ from, to, selectedText: editor.getSelectedText() })
+  }, [mountedRef])
+  const closeSelectionMenu = useCallback(() => setSelection(undefined), [])
+  return { selection, openSelectionMenu, closeSelectionMenu }
+}
+
 export function MarkdownEditor({
   CodeBlockView,
   blockHandle = true,
@@ -121,6 +145,9 @@ export function MarkdownEditor({
   onSlashMenuSearch,
   timeFormat,
   mode = 'focus',
+  linkPaste = true,
+  embedPaste = true,
+  substitution = true,
   handleRef,
   collisionBoundary,
   onSelectionMenuSearch,
@@ -128,31 +155,18 @@ export function MarkdownEditor({
   pendingReplacementActions,
   onPendingReplacementResolve,
   wrapperClassName,
-
   children,
   ...props
 }: EditorProps) {
-  const options = { linkPaste: true, embedPaste: true, substitution: true, ...props }
+  const options = { ...props, linkPaste, embedPaste, substitution }
   const hostRef = useRef<HTMLDivElement>(null)
   const mountedRef = useRef<EditorHandle | undefined>(undefined)
   const [handle, setHandle] = useState<EditorHandle>()
-  const [selection, setSelection] = useState<SelectionMenuContext>()
-  const openSelectionMenu = useCallback(() => {
-    const editor = mountedRef.current
-    if (!editor) return
-    const { from, to, empty } = editor.getEditor().state.selection
-    if (!empty) setSelection({ from, to, selectedText: editor.getSelectedText() })
-  }, [])
-  const closeSelectionMenu = useCallback(() => setSelection(undefined), [])
-  const tagRef = useRef(options.onTagClick)
-  const handleTagClick = useCallback<NonNullable<EditorOptions['onTagClick']>>(
-    (payload) => tagRef.current?.(payload),
-    [],
+  const { selection, openSelectionMenu, closeSelectionMenu } = useSelectionMenu(
+    mountedRef,
+    !!onSelectionMenuSearch && !options.readOnly,
   )
-  const initialRef = useRef({ ...options, markMode: mode, onTagClick: handleTagClick })
-  useLayoutEffect(() => {
-    tagRef.current = options.onTagClick
-  }, [options.onTagClick])
+  const initialRef = useRef({ ...options, markMode: mode })
   const searchRef = useRef(options.onSearchChange)
   const boundaryRef = useRef(options.onExitBoundary)
   const onChangeRef = useRef(options.onDocChange)
@@ -161,20 +175,26 @@ export function MarkdownEditor({
     boundaryRef.current = options.onExitBoundary
     onChangeRef.current = options.onDocChange
   }, [options.onDocChange, options.onSearchChange, options.onExitBoundary])
+  const callbacksRef = useRef<
+    Pick<EditorOptions, 'onSearchChange' | 'onExitBoundary' | 'onDocChange'>
+  >({
+    onSearchChange: (status) => searchRef.current?.(status),
+    onExitBoundary: (payload) => (boundaryRef.current ? boundaryRef.current(payload) : false),
+    onDocChange: () => onChangeRef.current?.(),
+  })
   useLayoutEffect(() => {
     const parent = hostRef.current
     if (!parent) return
-    const mounted = mountEditor(parent, {
-      ...initialRef.current,
-      onSearchChange: (status) => searchRef.current?.(status),
-      onExitBoundary: (payload) => (boundaryRef.current ? boundaryRef.current(payload) : false),
-      onDocChange: () => onChangeRef.current?.(),
-    })
+    const mounted = mountEditor(parent, { ...initialRef.current, ...callbacksRef.current })
     mountedRef.current = {
       ...mounted,
       openSelectionMenu,
       revealHeading(fragment) {
-        const position = findHeadingPosition(mounted.getEditor().state.doc, fragment)
+        const position = findHeadingPosition(
+          mounted.getEditor().state.doc,
+          fragment,
+          mounted.getOptions(),
+        )
         if (position == null) return false
         mounted.setSelection({ anchor: position })
         return true
@@ -186,15 +206,10 @@ export function MarkdownEditor({
       mountedRef.current = undefined
     }
   }, [openSelectionMenu])
-  const queryRef = useRef(options.searchQuery)
   useLayoutEffect(() => {
-    if (queryRef.current === options.searchQuery) return
-    queryRef.current = options.searchQuery
-    mountedRef.current?.setSearchQuery(options.searchQuery ?? '')
-  }, [options.searchQuery])
-  useLayoutEffect(() => {
-    const next = { ...options, markMode: mode, onTagClick: handleTagClick }
+    const next = { ...options, markMode: mode }
     const keys = [
+      'searchQuery',
       'resolveFileInfo',
       'resolveImageUrl',
       'resolveXPost',
@@ -206,6 +221,10 @@ export function MarkdownEditor({
       'markMode',
       'editorClassName',
       'embedPaste',
+      'bulletAfterHeading',
+      'backspaceDeletesEmptyFirstBlock',
+      'frontmatter',
+      'onTagClick',
       'linkPaste',
       'substitution',
       'onFilePaste',
@@ -234,7 +253,7 @@ export function MarkdownEditor({
     ] as const
     if (keys.some((key) => next[key] !== initialRef.current[key])) {
       initialRef.current = next
-      mountedRef.current?.updateOptions(next)
+      mountedRef.current?.updateOptions({ ...next, ...callbacksRef.current })
     }
   })
   useImperativeHandle(handleRef, () => {
@@ -263,29 +282,32 @@ export function MarkdownEditor({
                 <DropIndicator />
               </>
             )}
-            {!options.singleParagraph && !options.readOnly && (
-              <SlashMenu
-                timeFormat={timeFormat}
-                onSlashMenuSearch={onSlashMenuSearch}
-                onFilePaste={options.onFilePaste}
-                onFileSaveError={options.onFileSaveError}
-              />
+            {!options.readOnly && (
+              <>
+                <SlashMenu
+                  singleParagraph={options.singleParagraph}
+                  timeFormat={timeFormat}
+                  onSlashMenuSearch={onSlashMenuSearch}
+                  onFilePaste={options.onFilePaste}
+                  onFileSaveError={options.onFileSaveError}
+                />
+                {onTagSearch && <TagMenu onTagSearch={onTagSearch} />}
+                {onWikilinkSearch && <WikilinkMenu onWikilinkSearch={onWikilinkSearch} />}
+                {onSelectionMenuSearch && (
+                  <SelectionMenu
+                    onSelectionMenuSearch={onSelectionMenuSearch}
+                    context={selection}
+                    onOpen={openSelectionMenu}
+                    onClose={closeSelectionMenu}
+                    affordance={selectionMenuAffordance}
+                  />
+                )}
+                <PendingReplacementPreview
+                  actions={pendingReplacementActions}
+                  {...(onPendingReplacementResolve && { onResolve: onPendingReplacementResolve })}
+                />
+              </>
             )}
-            {onTagSearch && <TagMenu onTagSearch={onTagSearch} />}
-            {onWikilinkSearch && <WikilinkMenu onWikilinkSearch={onWikilinkSearch} />}
-            {onSelectionMenuSearch && (
-              <SelectionMenu
-                onSelectionMenuSearch={onSelectionMenuSearch}
-                context={selection}
-                onOpen={openSelectionMenu}
-                onClose={closeSelectionMenu}
-                affordance={selectionMenuAffordance}
-              />
-            )}
-            <PendingReplacementPreview
-              actions={pendingReplacementActions}
-              {...(onPendingReplacementResolve && { onResolve: onPendingReplacementResolve })}
-            />
           </CollisionBoundaryContext>
         </EditorContext>
       )}

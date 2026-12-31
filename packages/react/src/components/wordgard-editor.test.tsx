@@ -47,3 +47,21 @@ it('inserts inline Markdown at the current caret', async () => {
   handle.insertMarkdown('**two**')
   expect(handle.getMarkdown()).toBe('one**two**\n')
 })
+
+it('dismisses autocomplete when editing becomes read-only', async () => {
+  const props = { onTagSearch: () => [{ tag: 'music' }] }
+  const screen = await render(<MarkdownEditor {...props} />)
+  await root.click()
+  await userEvent.keyboard('#m')
+  await expect.element(page.getByTestId('tag-menu')).toBeVisible()
+  await screen.rerender(<MarkdownEditor {...props} readOnly />)
+  await expect.element(page.getByTestId('tag-menu')).not.toBeInTheDocument()
+})
+
+it('preserves the YAML header when changing Markdown through the handle', async () => {
+  const ref = createRef<EditorHandle>()
+  await render(<MarkdownEditor handleRef={ref} frontmatter />)
+  const source = '---\ntitle: Example\n---\n\nBody\n'
+  ref.current?.setMarkdown(source)
+  expect(ref.current?.getMarkdown()).toBe(source)
+})

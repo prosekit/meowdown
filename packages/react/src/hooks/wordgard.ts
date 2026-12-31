@@ -16,6 +16,13 @@ export function useExtension(extension: GardState.Extension | null) {
   }, [handle, extension])
 }
 
+const precedence = [
+  GardState.prec.lowest,
+  GardState.prec.low,
+  GardState.prec.default,
+  GardState.prec.high,
+  GardState.prec.highest,
+]
 export function useKeymap(
   bindings: Record<string, () => boolean>,
   options?: { priority?: number },
@@ -23,7 +30,8 @@ export function useKeymap(
   const priority = options?.priority
   const extension = useMemo(() => {
     const keys = Object.entries(bindings).map(([key, run]) => KeyBinding.of({ key, run }))
-    return priority == null ? keys : GardState.prec.high(keys)
+    const apply = priority == null ? undefined : precedence[priority]
+    return apply ? apply(keys) : keys
   }, [bindings, priority])
   useExtension(extension)
 }

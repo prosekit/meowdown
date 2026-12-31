@@ -138,8 +138,7 @@ export function renderImage(
     const card = document.createElement('meowdown-embed-x')
     card.mediaUrlProtocols = options.mediaUrlProtocols ?? null
     card.resolver = options.resolveXPost ?? defaultResolveXPost
-    if (options.onXPostMediaClick)
-      card.addEventListener(X_POST_MEDIA_CLICK, options.onXPostMediaClick)
+    card.addEventListener(X_POST_MEDIA_CLICK, (event) => options.onXPostMediaClick?.(event))
     card.url = src
     element.append(card, button)
     return
@@ -157,8 +156,7 @@ export function renderImage(
       if (saved && url === src) save({ snapshot: saved })
       return data
     }
-    if (options.onYouTubeVideoClick)
-      card.addEventListener(YOUTUBE_VIDEO_CLICK, options.onYouTubeVideoClick)
+    card.addEventListener(YOUTUBE_VIDEO_CLICK, (event) => options.onYouTubeVideoClick?.(event))
     card.url = src
 
     const root = resizable(true, save, editor)

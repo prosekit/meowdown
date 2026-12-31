@@ -23,7 +23,7 @@ export interface MenuRow {
   label: string
   detail?: string | undefined
   kbd?: string | undefined
-  text?: string | undefined
+  text?: string | (() => string) | undefined
   onSelect?: VoidFunction | undefined
 }
 
@@ -80,8 +80,9 @@ export function AutocompleteMenu({
     [editor, match],
   )
   function choose(row: MenuRow) {
-    if (!match) return
-    replaceText(editor, match.from, match.to, row.text ?? '')
+    if (!match || editor.state.readOnly) return
+    const text = typeof row.text === 'function' ? row.text() : row.text
+    replaceText(editor, match.from, match.to, text ?? '')
     close()
     editor.focus()
     row.onSelect?.()
@@ -109,6 +110,7 @@ export function AutocompleteMenu({
     function onInput(event: InputEvent) {
       if (
         !match ||
+        editor.state.readOnly ||
         !event.cancelable ||
         event.inputType !== 'insertText' ||
         !event.data ||
