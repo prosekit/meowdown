@@ -311,7 +311,7 @@ function CodeBlockMenuPopup({
   canDelete,
 }: CodeBlockMenuPopupProps): ReactElement {
   return (
-    <ActionMenuPopup finalFocus={getFinalFocus}>
+    <ActionMenuPopup finalFocus={getFinalFocus} testId="code-block-menu-popup">
       <ActionMenuItem
         icon="braces"
         label="Change language"
