@@ -1,42 +1,45 @@
-import { getSearchStatus } from '@prosekit/extensions/search'
+import '../testing/locator.ts'
+
 import { describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
+import { Command } from 'wordgard/command'
 
-import { LINK_URI_MARK_CLASS } from '../class-names.ts'
-import { resolveWikilinkAlias, setupFixture, type Fixture } from '../testing/index.ts'
+import { mountEditor, getSearchStatus, setSearchQuery } from '../wordgard.ts'
 
-function setupFind(markdown: string): Fixture {
-  const fixture = setupFixture({ extensionOptions: { resolveWikilink: resolveWikilinkAlias } })
-  const { n } = fixture
-  fixture.set(n.doc(n.paragraph(markdown)))
-  return fixture
-}
-
-function getSelectedText(fixture: Fixture): string {
-  const { from, to } = fixture.state.selection
-  return fixture.state.doc.textBetween(from, to)
+function setupFind(initialMarkdown: string) {
+  const handle = mountEditor(document.body, {
+    initialMarkdown,
+    resolveWikilink: ({ target }) => {
+      const [name, display] = target.split('|')
+      return { target: name, display }
+    },
+  })
+  return { editor: handle.getEditor(), [Symbol.dispose]: handle.destroy }
 }
 
 describe('find over hidden source', () => {
-  const linkDestination = page.locate(`.ProseMirror .${LINK_URI_MARK_CLASS}`)
-  const activeMatch = page.locate('.ProseMirror .ProseMirror-active-search-match')
-
-  it('counts a match inside a hidden link destination and reveals it', () => {
+  it('counts a match inside a hidden link destination and reveals it', async () => {
     using fixture = setupFind('a [label](https://example.com)')
-    expect(getComputedStyle(linkDestination.element()).fontSize).toBe('0px')
-
-    fixture.editor.commands.setSearchQuery({ search: 'example.com', literal: true })
-
-    expect(getSearchStatus(fixture.state)).toEqual({ total: 1, active: 1 })
-    expect(getComputedStyle(activeMatch.element()).fontSize).not.toBe('0px')
+    const { editor } = fixture
+    const destination = page
+      .locate('wg-content [data-md-syntax]')
+      .elements()
+      .find((el) => el.textContent?.includes('example.com'))
+    expect(destination).toBeDefined()
+    expect(destination!.getClientRects().length).toBe(0)
+    Command.dispatch(editor, setSearchQuery, { search: 'example.com', literal: true })
+    expect(getSearchStatus(editor.state)).toEqual({ total: 1, active: 1 })
+    const active = page.locate('wg-content [data-search-match="active"]')
+    await expect.element(active).toBeVisible()
+    await expect.element(active).toHaveTextContent('example.com')
   })
-
-  it('matches a wiki link by the alias its preview shows', () => {
+  it('matches a wiki link by the alias its preview shows', async () => {
     using fixture = setupFind('see [[target|Shown label]] here')
-
-    fixture.editor.commands.setSearchQuery({ search: 'shown label', literal: true })
-
-    expect(getSearchStatus(fixture.state)).toEqual({ total: 1, active: 1 })
-    expect(getSelectedText(fixture)).toBe('Shown label')
+    const { editor } = fixture
+    await expect.element(page.getByTestId('wikilink')).toHaveTextContent('Shown label')
+    Command.dispatch(editor, setSearchQuery, { search: 'shown label', literal: true })
+    expect(getSearchStatus(editor.state)).toEqual({ total: 1, active: 1 })
+    const { from, to } = editor.state.selection
+    expect(editor.state.doc.textContent({ from, to })).toBe('Shown label')
   })
 })

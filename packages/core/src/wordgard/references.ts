@@ -57,8 +57,13 @@ export function updateReferences(transaction: Transaction) {
   if (existing) return existing !== previous
   let refresh = false
   function inspect(doc: Plot.Doc, from: number, to: number) {
-    doc.iterate(from, to, (node) => {
-      if (!node.isPlot || node.type !== Paragraph.type) return
+    doc.iterate(from, to, (node, pos) => {
+      if (!node.isPlot) return
+      if (pos >= from && pos < to && node.tag.is(ListItem) && node.tag.param.kind === 'task') {
+        const first = node.firstChild
+        if (first?.isPlot && first.type === Paragraph.type && definitionFor(first)) refresh = true
+      }
+      if (node.type !== Paragraph.type) return
       if (node.textContent().includes(']:')) refresh = true
       return false
     })

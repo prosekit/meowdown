@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { GardState } from 'wordgard/state'
 
-import { markdownToDoc } from '../converters/md-to-pm.ts'
-import { setupHeadlessFixture } from '../testing/headless.ts'
-
-import {
-  collectReferenceDefinitions,
-  normalizeReferenceLabel,
-  parseReferenceDefinition,
-  updateReferenceDefinitions,
-} from './reference-links.ts'
+import { markdownToDoc } from '../wordgard/converters.ts'
+import { normalizeReferenceLabel, parseReferenceDefinition } from '../wordgard/inline-parser.ts'
+import { defineInline } from '../wordgard/inline.ts'
+import { collectReferenceDefinitions, references } from '../wordgard/references.ts'
+import { schema, ListItem, type ListItemAttrs } from '../wordgard/schema.ts'
 
 describe('normalizeReferenceLabel', () => {
   it('collapses whitespace and applies Unicode case folding', () => {
@@ -136,30 +133,34 @@ describe('collectReferenceDefinitions', () => {
   })
 })
 
-describe('updateReferenceDefinitions', () => {
-  it('rebuilds after a list kind AttrStep changes definition eligibility', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'task' }, n.paragraph('[doc]: /docs'))))
-    const previous = collectReferenceDefinitions(fixture.doc)
-    expect(previous.definitions.has('DOC')).toBe(false)
+describe('updateReferences', () => {
+  function updateList(source: string, attrs: Partial<ListItemAttrs>) {
+    const state = GardState.create({ doc: markdownToDoc(source), config: [schema, defineInline()] })
+    const previous = references(state.doc)
+    const item = state.doc.content[0]
+    if (!item.isPlot || !item.tag.is(ListItem)) throw new Error('Expected list item')
+    const next = state.update({
+      changes: { from: 0, to: 1, insert: [ListItem.of({ ...item.tag.param, ...attrs })] },
+    }).state
+    return { previous, current: references(next.doc) }
+  }
 
-    const transaction = fixture.state.tr.setNodeAttribute(0, 'kind', 'bullet')
-    const current = updateReferenceDefinitions(previous, transaction, transaction.doc)
-
+  it('rebuilds when changing a list kind makes its definition eligible', () => {
+    const { previous, current } = updateList('- [ ] [doc]: /docs', { kind: 'bullet' })
+    expect(previous.has('DOC')).toBe(false)
     expect(current).not.toBe(previous)
-    expect(current.definitions.get('DOC')?.href).toBe('/docs')
+    expect(current.get('DOC')?.href).toBe('/docs')
   })
 
-  it('reuses the index after an unrelated list AttrStep', () => {
-    const fixture = setupHeadlessFixture()
-    const { n } = fixture
-    fixture.set(n.doc(n.list({ kind: 'bullet' }, n.paragraph('[doc]: /docs'))))
-    const previous = collectReferenceDefinitions(fixture.doc)
+  it('removes a definition when a bullet becomes a task', () => {
+    const { previous, current } = updateList('- [doc]: /docs', { kind: 'task' })
+    expect(previous.has('DOC')).toBe(true)
+    expect(current.has('DOC')).toBe(false)
+  })
 
-    const transaction = fixture.state.tr.setNodeAttribute(0, 'checked', true)
-    const current = updateReferenceDefinitions(previous, transaction, transaction.doc)
-
+  it('reuses the index after an unrelated list attribute edit', () => {
+    const { previous, current } = updateList('- [doc]: /docs', { checked: true })
+    expect(previous.has('DOC')).toBe(true)
     expect(current).toBe(previous)
   })
 })
