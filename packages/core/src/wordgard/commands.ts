@@ -58,3 +58,22 @@ export const deleteBlock: Command.Pure<number> = ({ state }, pos) => {
     scrollIntoView: true,
   }
 }
+
+export const selectTextBetween: Command.Pure<{
+  anchor: number
+  head: number
+  bias?: 1 | -1
+}> = ({ state }, { anchor, head, bias }) => {
+  if (Math.min(anchor, head) < 0 || Math.max(anchor, head) > state.doc.length) return false
+  return {
+    selection(context) {
+      const direction = bias ?? (anchor <= head ? 1 : -1)
+      const end = GardSelection.near(context, head, direction, direction)
+      if (anchor === head) return end
+      const opposite = direction === 1 ? -1 : 1
+      const start = GardSelection.near(context, anchor, opposite, opposite)
+      if (start.head < end.head !== anchor < head) return end
+      return GardSelection.range(start.head, end.head)
+    },
+  }
+}

@@ -4,7 +4,12 @@ import { Command } from 'wordgard/command'
 import { undo } from 'wordgard/history'
 
 import { setupFixture } from '../wordgard/blocks-fixture.ts'
-import { insertMarkdown, turnIntoText, deleteBlock } from '../wordgard/commands.ts'
+import {
+  insertMarkdown,
+  turnIntoText,
+  deleteBlock,
+  selectTextBetween,
+} from '../wordgard/commands.ts'
 import { docToMarkdown } from '../wordgard/converters.ts'
 import { insertTrigger } from '../wordgard/links-trigger.ts'
 
@@ -584,4 +589,15 @@ it('keeps frontmatter when deleting the only visible block', () => {
   expect(fixture.doc.content).toHaveLength(2)
   expect(fixture.editor.insertMarkdown('Text')).toBe(true)
   expect(fixture.editor.getMarkdown()).toBe('---\ntitle: test\n---\n\nText\n')
+})
+
+it('selects text between the outer document edges in reverse', () => {
+  using fixture = setupFixture()
+  const { n, view } = fixture
+  fixture.set(n.doc(n.paragraph('one<a>'), n.paragraph('two')))
+  expect(Command.dispatch(view, selectTextBetween, { anchor: fixture.doc.length, head: 0 })).toBe(
+    true,
+  )
+  expect(view.state.selection.anchor).toBe(fixture.doc.length - 1)
+  expect(view.state.selection.head).toBe(1)
 })

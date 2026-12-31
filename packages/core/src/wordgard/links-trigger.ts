@@ -84,8 +84,9 @@ export function openWikilink(editor: Wordgard, event: KeyboardEvent) {
   return true
 }
 
-export function defineWikilinkTrigger() {
+export function defineWikilinkTrigger(enabled?: (state: GardState) => boolean) {
   return Wordgard.domEventHandler('keydown', (event, editor) => {
+    if (enabled && !enabled(editor.state)) return false
     return !event.isComposing && !editor.compositionStarted && openWikilink(editor, event)
   })
 }

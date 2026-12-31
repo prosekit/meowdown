@@ -210,6 +210,7 @@ export function MarkdownEditor({
     const next = { ...options, markMode: mode }
     const keys = [
       'searchQuery',
+      'wikilinkEnabled',
       'resolveFileInfo',
       'resolveImageUrl',
       'resolveXPost',

@@ -37,6 +37,7 @@ import {
 } from './wordgard/find.ts'
 import { formattingKeys } from './wordgard/formatting.ts'
 import { defineInline } from './wordgard/inline.ts'
+import { defineWikilinkTrigger } from './wordgard/links-trigger.ts'
 import { listEditing } from './wordgard/list.ts'
 import {
   pendingEditing,
@@ -68,6 +69,7 @@ export type SelectionHint = SelectionTarget | ((doc: Plot.Doc) => SelectionTarge
 
 export interface EditorOptions
   extends InteractionOptions, FilePasteOptions, PasteOptions, SubstitutionOptions {
+  wikilinkEnabled?: boolean | undefined
   bulletAfterHeading?: boolean | undefined
   backspaceDeletesEmptyFirstBlock?: boolean | undefined
   editorClassName?: string | undefined
@@ -210,6 +212,7 @@ export function mountEditor(parent: HTMLElement, options: EditorOptions = {}) {
       defineFind({ onSearchChange: (status) => currentOptions.onSearchChange?.(status) }),
       options.singleParagraph ? [] : [defineCrossEditorDrag(), tableEditing, codeEditing],
       defineCommandOptions(behavior),
+      defineWikilinkTrigger(() => !!behavior.wikilinkEnabled),
       defineBlocks(behavior),
       options.singleParagraph ? [] : listEditing,
       formattingKeys,

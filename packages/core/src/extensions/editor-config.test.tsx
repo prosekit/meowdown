@@ -257,3 +257,12 @@ it('restores a table cell selection from saved state', () => {
   handle.setState(...saved)
   expect(handle.getState()).toEqual(saved)
 })
+
+it('enables the wikilink keyboard shortcut on a mounted editor', async () => {
+  using fixture = configuredEditor({ initialMarkdown: 'word' })
+  fixture.handle.patchConfig({ wikilinkEnabled: true })
+  fixture.editor.focus()
+  fixture.handle.setSelection({ anchor: 1, head: 5 })
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}k{/Shift}{/ControlOrMeta}')
+  expect(fixture.handle.getMarkdown()).toBe('[[word\n')
+})
